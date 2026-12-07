@@ -13,7 +13,9 @@ export interface Sandbox {
 
 /** Creates a temp folder holding `root` and `outside` subfolders (removed after the file's tests). */
 export function makeSandbox(): Sandbox {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'bbmcp-node-')));
+  // .native: the JS realpath keeps 8.3 short names (CI Windows TEMP is C:\Users\RUNNER~1\...),
+  // while the guard returns the long canonical form.
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'bbmcp-node-')));
   const root = join(base, 'root');
   const outside = join(base, 'outside');
   mkdirSync(root);

@@ -136,7 +136,8 @@ describe('headless server over real stdio', () => {
     const attempts: Array<[string, Record<string, unknown>]> = [
       ['model_inspect', { file: '../secret.bbmodel' }],
       ['model_inspect', { file: secret }],
-      ['model_inspect', { file: '..\\..\\secret.bbmodel' }],
+      // A backslash separates folders only on Windows (elsewhere it is part of a file name).
+      ...(process.platform === 'win32' ? [['model_inspect', { file: '..\\..\\secret.bbmodel' }] as [string, Record<string, unknown>]] : []),
       ['model_create', { file: '../escaped.bbmodel', template: 'generic' }],
       ['model_list', { glob: '../**/*.bbmodel' }],
       ['model_render', { file: 'mobs/critter.bbmodel', reference: join(outside.dir, 'secret.png') }],

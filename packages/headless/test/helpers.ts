@@ -13,7 +13,8 @@ export const CLI = join(HEADLESS_DIR, 'dist', 'cli.js');
 export const REPO_ROOT = resolve(HEADLESS_DIR, '..', '..');
 
 export function tempRoot(prefix = 'bbmcp-headless-'): { dir: string; cleanup: () => void } {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  // .native: the JS realpath keeps 8.3 short names (CI Windows TEMP is C:\Users\RUNNER~1\...).
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
   return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 

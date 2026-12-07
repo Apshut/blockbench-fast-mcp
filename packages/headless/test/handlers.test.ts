@@ -60,7 +60,8 @@ describe('open_in_desktop', () => {
     expect(() => findBlockbench(env([]), 'missing.exe')).toThrow(/does not exist/);
   });
 
-  it('finds a custom install folder through the uninstall registry entries (Windows)', () => {
+  // Registry output holds Windows paths and is only read on Windows (node:path parses them there).
+  it.runIf(process.platform === 'win32')('finds a custom install folder through the uninstall registry entries (Windows)', () => {
     // Output shape of `reg query ... /s /f Blockbench /d` (the footer line is localized).
     const reg = [
       '',

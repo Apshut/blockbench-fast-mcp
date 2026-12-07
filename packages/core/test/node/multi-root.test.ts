@@ -228,7 +228,12 @@ describe('escapes against a two-root setup', () => {
     await expectCode(t.guard.resolveRead('@other/.bbmcp/index.json'), 'PATH_OUTSIDE_ROOT');
     await expectCode(t.guard.resolveRead(join(t.other, '.bbmcp', 'index.json')), 'PATH_OUTSIDE_ROOT');
     await expectCode(t.guard.resolveWrite('@other/.bbmcp/x.json'), 'PATH_OUTSIDE_ROOT');
-    await expectCode(t.guard.resolveWrite('@other/.BBMCP/x.json'), 'PATH_OUTSIDE_ROOT');
+    if (t.guard.caseInsensitive) {
+      await expectCode(t.guard.resolveWrite('@other/.BBMCP/x.json'), 'PATH_OUTSIDE_ROOT');
+    } else {
+      // Case-sensitive file system (Linux): ".BBMCP" is another folder, not the history.
+      expect(await t.guard.resolveWrite('@other/.BBMCP/x.json')).toBe(join(t.other, '.BBMCP', 'x.json'));
+    }
   });
   it('enforces the write extension allowlist in every root', async () => {
     const t = await twoRoots();
