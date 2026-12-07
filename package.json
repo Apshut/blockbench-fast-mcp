@@ -1,0 +1,30 @@
+{
+  "name": "blockbench-mcp",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Blockbench MCP for AI agents: headless stdio server and Blockbench desktop plugin sharing one tool contract.",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "tsc -b && npm run bundle -w @bbmcp/plugin",
+    "typecheck": "tsc -b",
+    "test": "tsc -b && vitest run && vitest run --config vitest.perf.config.ts",
+    "test:unit": "vitest run",
+    "test:perf": "vitest run --config vitest.perf.config.ts",
+    "test:watch": "vitest",
+    "eval": "node packages/headless/eval/round-trip.mjs",
+    "clean": "tsc -b --clean"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "@types/pngjs": "^6.0.5",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

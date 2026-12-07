@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    env:
+      # blockbench-types depends on electron; only its type declarations are needed.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      # Unit and integration tests gate the build (typecheck already built dist for the stdio tests).
+      - run: npm run test:unit
+      # The perf budgets are measured on this machine class only for information: shared runners are
+      # noisy, so a slow run is reported without failing the job. Run npm test locally for the gate.
+      - name: Performance budgets (informational)
+        run: npm run test:perf
+        continue-on-error: true
+      - run: npm run build
+      - name: Upload plugin bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: blockbench_mcp-plugin-${{ matrix.os }}
+          path: packages/plugin/dist/blockbench_mcp.js
+          if-no-files-found: error

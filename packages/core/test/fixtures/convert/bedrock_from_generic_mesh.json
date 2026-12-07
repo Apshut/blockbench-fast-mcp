@@ -1,0 +1,136 @@
+{
+	"json": {
+		"format_version": "1.12.0",
+		"minecraft:geometry": [
+			{
+				"description": {
+					"identifier": "geometry.statue",
+					"texture_width": 32,
+					"texture_height": 32,
+					"visible_bounds_width": 2,
+					"visible_bounds_height": 1.5,
+					"visible_bounds_offset": [
+						0,
+						0.25,
+						0
+					]
+				},
+				"bones": [
+					{
+						"name": "statue",
+						"pivot": [
+							0,
+							0,
+							0
+						],
+						"cubes": [
+							{
+								"origin": [
+									-8,
+									0,
+									-8
+								],
+								"size": [
+									16,
+									4,
+									16
+								],
+								"uv": {
+									"north": {
+										"uv": [
+											0,
+											0
+										],
+										"uv_size": [
+											16,
+											4
+										]
+									},
+									"east": {
+										"uv": [
+											0,
+											0
+										],
+										"uv_size": [
+											16,
+											4
+										]
+									},
+									"south": {
+										"uv": [
+											0,
+											0
+										],
+										"uv_size": [
+											16,
+											4
+										]
+									},
+									"west": {
+										"uv": [
+											0,
+											0
+										],
+										"uv_size": [
+											16,
+											4
+										]
+									},
+									"up": {
+										"uv": [
+											16,
+											16
+										],
+										"uv_size": [
+											-16,
+											-16
+										]
+									}
+								}
+							}
+						]
+					},
+					{
+						"name": "top",
+						"parent": "statue",
+						"pivot": [
+							0,
+							4,
+							0
+						],
+						"rotation": [
+							0,
+							0,
+							10
+						],
+						"locators": {
+							"tip": [
+								0,
+								14,
+								0
+							]
+						}
+					}
+				]
+			}
+		]
+	},
+	"lossy": [
+		{
+			"step": "cube_names_dropped",
+			"detail": "Bedrock geometry stores no cube names (cubes import under their bone name): \"base\""
+		},
+		{
+			"step": "mesh_dropped",
+			"detail": "meshes are not part of Bedrock geometry and were dropped: \"statue/top/pyramid\" (bone \"top\")"
+		}
+	],
+	"textures": [
+		{
+			"fileName": "rock.png",
+			"ref": "textures/entity/rock",
+			"width": 32,
+			"height": 32
+		}
+	]
+}

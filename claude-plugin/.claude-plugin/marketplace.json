@@ -1,0 +1,12 @@
+{
+  "name": "blockbench-mcp-local",
+  "description": "Local marketplace for the Blockbench MCP Claude Code plugin (this folder is both the marketplace and the plugin).",
+  "owner": { "name": "Blockbench MCP contributors" },
+  "plugins": [
+    {
+      "name": "blockbench-mcp",
+      "source": "./",
+      "description": "Headless Blockbench MCP server plus the blockbench-modeling skill."
+    }
+  ]
+}

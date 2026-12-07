@@ -1,0 +1,309 @@
+{
+	"json": {
+		"format_version": "1.21.11",
+		"textures": {
+			"0": "block/lantern",
+			"1": "block/chain",
+			"particle": "block/lantern"
+		},
+		"elements": [
+			{
+				"name": "body",
+				"from": [
+					5,
+					0,
+					5
+				],
+				"to": [
+					11,
+					7,
+					11
+				],
+				"faces": {
+					"north": {
+						"uv": [
+							0,
+							2,
+							6,
+							9
+						],
+						"texture": "#0"
+					},
+					"east": {
+						"uv": [
+							0,
+							2,
+							6,
+							9
+						],
+						"texture": "#0"
+					},
+					"south": {
+						"uv": [
+							0,
+							2,
+							6,
+							9
+						],
+						"texture": "#0"
+					},
+					"west": {
+						"uv": [
+							0,
+							2,
+							6,
+							9
+						],
+						"texture": "#0"
+					},
+					"up": {
+						"uv": [
+							0,
+							9,
+							6,
+							15
+						],
+						"texture": "#0"
+					},
+					"down": {
+						"uv": [
+							0,
+							9,
+							6,
+							15
+						],
+						"texture": "#0",
+						"cullface": "down"
+					}
+				}
+			},
+			{
+				"name": "lid",
+				"from": [
+					6,
+					7,
+					6
+				],
+				"to": [
+					10,
+					9,
+					10
+				],
+				"faces": {
+					"north": {
+						"uv": [
+							0,
+							0,
+							4,
+							2
+						],
+						"texture": "#0"
+					},
+					"east": {
+						"uv": [
+							0,
+							0,
+							4,
+							2
+						],
+						"texture": "#0"
+					},
+					"south": {
+						"uv": [
+							0,
+							0,
+							4,
+							2
+						],
+						"texture": "#0"
+					},
+					"west": {
+						"uv": [
+							0,
+							0,
+							4,
+							2
+						],
+						"texture": "#0"
+					},
+					"up": {
+						"uv": [
+							0,
+							9,
+							4,
+							13
+						],
+						"texture": "#0"
+					},
+					"down": {
+						"uv": [
+							0,
+							9,
+							4,
+							13
+						],
+						"texture": "#0"
+					}
+				}
+			},
+			{
+				"name": "chain_a",
+				"from": [
+					6.5,
+					9,
+					8
+				],
+				"to": [
+					9.5,
+					16,
+					8
+				],
+				"rotation": {
+					"angle": 45,
+					"axis": "y",
+					"origin": [
+						8,
+						8,
+						8
+					]
+				},
+				"faces": {
+					"north": {
+						"uv": [
+							16,
+							0,
+							13,
+							7
+						],
+						"texture": "#1"
+					},
+					"south": {
+						"uv": [
+							13,
+							0,
+							16,
+							7
+						],
+						"texture": "#1"
+					}
+				}
+			},
+			{
+				"name": "chain_b",
+				"from": [
+					8,
+					9,
+					6.5
+				],
+				"to": [
+					8,
+					16,
+					9.5
+				],
+				"rotation": {
+					"angle": 45,
+					"axis": "y",
+					"origin": [
+						8,
+						8,
+						8
+					]
+				},
+				"faces": {
+					"east": {
+						"uv": [
+							16,
+							0,
+							13,
+							7
+						],
+						"texture": "#1"
+					},
+					"west": {
+						"uv": [
+							13,
+							0,
+							16,
+							7
+						],
+						"texture": "#1"
+					}
+				}
+			}
+		],
+		"display": {
+			"thirdperson_righthand": {
+				"rotation": [
+					75,
+					45,
+					0
+				],
+				"translation": [
+					0,
+					2.5,
+					0
+				],
+				"scale": [
+					0.375,
+					0.375,
+					0.375
+				]
+			},
+			"gui": {
+				"rotation": [
+					30,
+					225,
+					0
+				],
+				"scale": [
+					0.625,
+					0.625,
+					0.625
+				]
+			}
+		},
+		"groups": [
+			{
+				"name": "lantern",
+				"origin": [
+					8,
+					8,
+					8
+				],
+				"color": 0,
+				"children": [
+					0,
+					1,
+					{
+						"name": "chain",
+						"origin": [
+							8,
+							8,
+							8
+						],
+						"color": 2,
+						"children": [
+							2,
+							3
+						]
+					}
+				]
+			}
+		]
+	},
+	"lossy": [],
+	"textures": [
+		{
+			"fileName": "lantern.png",
+			"ref": "block/lantern",
+			"width": 16,
+			"height": 16
+		},
+		{
+			"fileName": "chain.png",
+			"ref": "block/chain",
+			"width": 16,
+			"height": 16
+		}
+	]
+}

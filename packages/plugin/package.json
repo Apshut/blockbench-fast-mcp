@@ -1,0 +1,19 @@
+{
+  "name": "@bbmcp/plugin",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Blockbench desktop plugin serving the Blockbench MCP tools over Streamable HTTP on 127.0.0.1.",
+  "type": "module",
+  "scripts": {
+    "bundle": "node build.mjs"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@bbmcp/core": "0.2.0",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "blockbench-types": "^5.2.1"
+  }
+}

@@ -1,0 +1,835 @@
+{
+  "protocol": "2026-07-28",
+  "calls": [
+    {
+      "tool": "model_create",
+      "review": false,
+      "ms": 414,
+      "ok": true,
+      "images": 0,
+      "args": {
+        "file": "iron_lantern.bbmodel",
+        "template": "java_block",
+        "texture_size": 16,
+        "overwrite": true
+      },
+      "text": "Created iron_lantern.bbmodel (java_block, 16x16 texture space), revision b8343d770504.\nblock #c0d1234b 0,0,0→16,16,16 t:iron_lantern"
+    },
+    {
+      "tool": "texture_edit",
+      "review": false,
+      "ms": 61,
+      "ok": true,
+      "images": 1,
+      "args": {
+        "file": "iron_lantern.bbmodel",
+        "ops": [
+          {
+            "op": "fill",
+            "color": "transparent"
+          },
+          {
+            "op": "pixels",
+            "palette": {
+              "k": "#1b1a26",
+              "d": "#2e3140",
+              "m": "#474d5e",
+              "l": "#6b7487",
+              "h": "#9aa6b5",
+              "r": "#8a2d1e",
+              "o": "#d0612a",
+              "y": "#f39c3c",
+              "w": "#ffd27a",
+              "c": "#fff3c4"
+            },
+            "rows": [
+              "dmmmmdlh........",
+              "royyorlm........",
+              "oyywyom.........",
+              "oywcyom.........",
+              "oyccyom.........",
+              "royyord.........",
+              "dkkkkdk.........",
+              "dmmmmmmd........",
+              "dmmmmddmmdlmlh",
+              "hllllllllmhlm",
+              "lmmmmdlmmdlmm",
+              "lmddmdlmmd..d",
+              "lmddmdmddk",
+              "lmmmmd",
+              "mddddk"
+            ]
+          },
+          {
+            "op": "pixels",
+            "x": 8,
+            "y": 0,
+            "palette": {
+              "k": "#1b1a26",
+              "d": "#2e3140",
+              "m": "#474d5e",
+              "l": "#6b7487",
+              "h": "#9aa6b5"
+            },
+            "rows": [
+              "hlllllll",
+              "lmmmmmmm",
+              "lmddddmm",
+              "lmddddmm",
+              "lmddddmm",
+              "lmddddmm",
+              "lmmmmmmm",
+              "lmmmmmmd"
+            ]
+          },
+          {
+            "op": "pixels",
+            "x": 12,
+            "y": 12,
+            "palette": {
+              "k": "#1b1a26",
+              "d": "#2e3140",
+              "m": "#474d5e",
+              "l": "#6b7487",
+              "h": "#9aa6b5"
+            },
+            "rows": [
+              "hllm"
+            ]
+          }
+        ]
+      },
+      "text": "Applied 4 texture op(s) to iron_lantern.bbmodel; revision b264e2cd72f1.\n#0 fill: filled [0,0 16x16] of \"iron_lantern.png\" with transparent\n#1 pixels: painted 132 pixels on \"iron_lantern.png\" at 0,0\n#2 pixels: painted 64 pixels on \"iron_lantern.png\" at 8,0\n#3 pixels: painted 4 pixels on \"iron_lantern.png\" at 12,12"
+    },
+    {
+      "tool": "model_edit",
+      "review": false,
+      "ms": 277,
+      "ok": true,
+      "images": 1,
+      "args": {
+        "file": "iron_lantern.bbmodel",
+        "render": "sheet",
+        "ops": [
+          {
+            "op": "delete",
+            "target": "block"
+          },
+          {
+            "op": "add_tree",
+            "mirror": "x",
+            "nodes": [
+              {
+                "group": "lantern",
+                "origin": [
+                  8,
+                  0,
+                  8
+                ],
+                "children": [
+                  {
+                    "cube": "base",
+                    "from": [
+                      4,
+                      0,
+                      4
+                    ],
+                    "to": [
+                      12,
+                      1,
+                      12
+                    ],
+                    "texture": "iron_lantern",
+                    "faces": {
+                      "north": {
+                        "uv": [
+                          0,
+                          7,
+                          8,
+                          8
+                        ]
+                      },
+                      "south": {
+                        "uv": [
+                          0,
+                          7,
+                          8,
+                          8
+                        ]
+                      },
+                      "east": {
+                        "uv": [
+                          0,
+                          7,
+                          8,
+                          8
+                        ]
+                      },
+                      "west": {
+                        "uv": [
+                          0,
+                          7,
+                          8,
+                          8
+                        ]
+                      },
+                      "up": {
+                        "uv": [
+                          8,
+                          0,
+                          16,
+                          8
+                        ]
+                      },
+                      "down": {
+                        "uv": [
+                          8,
+                          0,
+                          16,
+                          8
+                        ],
+                        "cullface": "down"
+                      }
+                    }
+                  },
+                  {
+                    "cube": "glass",
+                    "from": [
+                      5,
+                      1,
+                      5
+                    ],
+                    "to": [
+                      11,
+                      8,
+                      11
+                    ],
+                    "texture": "iron_lantern",
+                    "faces": {
+                      "north": {
+                        "uv": [
+                          0,
+                          0,
+                          6,
+                          7
+                        ]
+                      },
+                      "south": {
+                        "uv": [
+                          0,
+                          0,
+                          6,
+                          7
+                        ]
+                      },
+                      "east": {
+                        "uv": [
+                          0,
+                          0,
+                          6,
+                          7
+                        ]
+                      },
+                      "west": {
+                        "uv": [
+                          0,
+                          0,
+                          6,
+                          7
+                        ]
+                      },
+                      "up": {
+                        "uv": [
+                          1,
+                          10,
+                          5,
+                          14
+                        ]
+                      },
+                      "down": {
+                        "uv": [
+                          1,
+                          10,
+                          5,
+                          14
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "cube": "post_front",
+                    "from": [
+                      11,
+                      1,
+                      4
+                    ],
+                    "to": [
+                      12,
+                      8,
+                      5
+                    ],
+                    "texture": "iron_lantern",
+                    "faces": {
+                      "north": {
+                        "uv": [
+                          6,
+                          0,
+                          7,
+                          7
+                        ]
+                      },
+                      "south": {
+                        "uv": [
+                          6,
+                          0,
+                          7,
+                          7
+                        ]
+                      },
+                      "east": {
+                        "uv": [
+                          6,
+                          0,
+                          7,
+                          7
+                        ]
+                      },
+                      "west": {
+                        "uv": [
+                          6,
+                          0,
+                          7,
+                          7
+                        ]
+                      },
+                      "up": {
+                        "uv": [
+                          7,
+                          0,
+                          8,
+                          1
+                        ]
+                      },
+                      "down": {
+                        "uv": [
+                          7,
+                          0,
+                          8,
+                          1
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "cube": "post_back",
+                    "from": [
+                      11,
+                      1,
+                      11
+                    ],
+                    "to": [
+                      12,
+                      8,
+                      12
+                    ],
+                    "texture": "iron_lantern",
+                    "faces": {
+                      "north": {
+                        "uv": [
+                          6,
+                          0,
+                          7,
+                          7
+                        ]
+                      },
+                      "south": {
+                        "uv": [
+                          6,
+                          0,
+                          7,
+                          7
+                        ]
+                      },
+                      "east": {
+                        "uv": [
+                          6,
+                          0,
+                          7,
+                          7
+                        ]
+                      },
+                      "west": {
+                        "uv": [
+                          6,
+                          0,
+                          7,
+                          7
+                        ]
+                      },
+                      "up": {
+                        "uv": [
+                          7,
+                          0,
+                          8,
+                          1
+                        ]
+                      },
+                      "down": {
+                        "uv": [
+                          7,
+                          0,
+                          8,
+                          1
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "cube": "lid",
+                    "from": [
+                      4,
+                      8,
+                      4
+                    ],
+                    "to": [
+                      12,
+                      9,
+                      12
+                    ],
+                    "texture": "iron_lantern",
+                    "faces": {
+                      "north": {
+                        "uv": [
+                          0,
+                          7,
+                          8,
+                          8
+                        ]
+                      },
+                      "south": {
+                        "uv": [
+                          0,
+                          7,
+                          8,
+                          8
+                        ]
+                      },
+                      "east": {
+                        "uv": [
+                          0,
+                          7,
+                          8,
+                          8
+                        ]
+                      },
+                      "west": {
+                        "uv": [
+                          0,
+                          7,
+                          8,
+                          8
+                        ]
+                      },
+                      "up": {
+                        "uv": [
+                          8,
+                          0,
+                          16,
+                          8
+                        ]
+                      },
+                      "down": {
+                        "uv": [
+                          8,
+                          0,
+                          16,
+                          8
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "cube": "cap",
+                    "from": [
+                      6,
+                      9,
+                      6
+                    ],
+                    "to": [
+                      10,
+                      10,
+                      10
+                    ],
+                    "texture": "iron_lantern",
+                    "faces": {
+                      "north": {
+                        "uv": [
+                          6,
+                          8,
+                          10,
+                          9
+                        ]
+                      },
+                      "south": {
+                        "uv": [
+                          6,
+                          8,
+                          10,
+                          9
+                        ]
+                      },
+                      "east": {
+                        "uv": [
+                          6,
+                          8,
+                          10,
+                          9
+                        ]
+                      },
+                      "west": {
+                        "uv": [
+                          6,
+                          8,
+                          10,
+                          9
+                        ]
+                      },
+                      "up": {
+                        "uv": [
+                          6,
+                          9,
+                          10,
+                          13
+                        ]
+                      },
+                      "down": {
+                        "uv": [
+                          6,
+                          9,
+                          10,
+                          13
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "cube": "knob",
+                    "from": [
+                      7,
+                      10,
+                      7
+                    ],
+                    "to": [
+                      9,
+                      11,
+                      9
+                    ],
+                    "texture": "iron_lantern",
+                    "faces": {
+                      "north": {
+                        "uv": [
+                          10,
+                          8,
+                          12,
+                          9
+                        ]
+                      },
+                      "south": {
+                        "uv": [
+                          10,
+                          8,
+                          12,
+                          9
+                        ]
+                      },
+                      "east": {
+                        "uv": [
+                          10,
+                          8,
+                          12,
+                          9
+                        ]
+                      },
+                      "west": {
+                        "uv": [
+                          10,
+                          8,
+                          12,
+                          9
+                        ]
+                      },
+                      "up": {
+                        "uv": [
+                          10,
+                          9,
+                          12,
+                          11
+                        ]
+                      },
+                      "down": {
+                        "uv": [
+                          10,
+                          9,
+                          12,
+                          11
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "cube": "bail_side",
+                    "from": [
+                      9,
+                      10,
+                      7.5
+                    ],
+                    "to": [
+                      10,
+                      14,
+                      8.5
+                    ],
+                    "texture": "iron_lantern",
+                    "faces": {
+                      "north": {
+                        "uv": [
+                          12,
+                          8,
+                          13,
+                          12
+                        ]
+                      },
+                      "south": {
+                        "uv": [
+                          12,
+                          8,
+                          13,
+                          12
+                        ]
+                      },
+                      "east": {
+                        "uv": [
+                          12,
+                          8,
+                          13,
+                          12
+                        ]
+                      },
+                      "west": {
+                        "uv": [
+                          12,
+                          8,
+                          13,
+                          12
+                        ]
+                      },
+                      "up": {
+                        "uv": [
+                          13,
+                          8,
+                          14,
+                          9
+                        ]
+                      },
+                      "down": {
+                        "uv": [
+                          13,
+                          8,
+                          14,
+                          9
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "cube": "bail_top",
+                    "from": [
+                      6,
+                      14,
+                      7.5
+                    ],
+                    "to": [
+                      10,
+                      15,
+                      8.5
+                    ],
+                    "texture": "iron_lantern",
+                    "faces": {
+                      "north": {
+                        "uv": [
+                          12,
+                          12,
+                          16,
+                          13
+                        ]
+                      },
+                      "south": {
+                        "uv": [
+                          12,
+                          12,
+                          16,
+                          13
+                        ]
+                      },
+                      "east": {
+                        "uv": [
+                          13,
+                          8,
+                          14,
+                          9
+                        ]
+                      },
+                      "west": {
+                        "uv": [
+                          13,
+                          8,
+                          14,
+                          9
+                        ]
+                      },
+                      "up": {
+                        "uv": [
+                          12,
+                          12,
+                          16,
+                          13
+                        ]
+                      },
+                      "down": {
+                        "uv": [
+                          12,
+                          12,
+                          16,
+                          13
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "text": "Applied 2 op(s) to iron_lantern.bbmodel; revision 4a43e4dcb08b.\ndelete \"block\"\nadd_tree: 1 group, 12 cubes, mirror x=8 (3 pairs) at root\nBounds: [4, 0, 4] -> [12, 15, 12] (size [8, 15, 8] px)\nLints: 0 warning(s)"
+    },
+    {
+      "tool": "model_render",
+      "review": true,
+      "ms": 249,
+      "ok": true,
+      "images": 1,
+      "args": {
+        "file": "iron_lantern.bbmodel",
+        "views": [
+          "front",
+          "right",
+          "top",
+          "iso"
+        ],
+        "silhouette": true
+      },
+      "text": "iron_lantern.bbmodel revision 4a43e4dcb08b: 4 views 1024x1024, 12 elements, bounds 8x15x8 px, silhouette"
+    },
+    {
+      "tool": "model_render",
+      "review": true,
+      "ms": 395,
+      "ok": true,
+      "images": 1,
+      "args": {
+        "file": "iron_lantern.bbmodel",
+        "views": [
+          "iso"
+        ],
+        "uv": true
+      },
+      "text": "iron_lantern.bbmodel revision 4a43e4dcb08b: 2 views 1024x512, 12 elements, bounds 8x15x8 px"
+    },
+    {
+      "tool": "model_validate",
+      "review": false,
+      "ms": 401,
+      "ok": true,
+      "images": 0,
+      "args": {
+        "file": "iron_lantern.bbmodel"
+      },
+      "text": "OK in iron_lantern.bbmodel: 0 errors, 0 warnings, 4 info (java_block rules).\ninfo lint.uv_inverted lantern/post_front_r: Cube \"post_front_r\": faces north, east, south, west, up, down have flipped UVs (the texture is mirrored there). Intended?\ninfo lint.uv_inverted lantern/post_back_r: Cube \"post_back_r\": faces north, east, south, west, up, down have flipped UVs (the texture is mirrored there). Intended?\ninfo lint.uv_inverted lantern/bail_side_r: Cube \"bail_side_r\": faces north, east, south, west, up, down have flipped UVs (the texture is mirrored there). Intended?\ninfo java.particle_texture: No texture is marked as particle texture; break particles use the missing texture. Enable \"particle\" on one texture."
+    },
+    {
+      "tool": "model_convert",
+      "review": false,
+      "ms": 15,
+      "ok": true,
+      "images": 0,
+      "args": {
+        "file": "iron_lantern.bbmodel",
+        "format": "java_block",
+        "overwrite": true
+      },
+      "text": "Exported java_block from iron_lantern.bbmodel: iron_lantern.json, iron_lantern.png."
+    },
+    {
+      "tool": "model_render",
+      "review": true,
+      "ms": 204,
+      "ok": true,
+      "images": 1,
+      "args": {
+        "file": "iron_lantern.bbmodel"
+      },
+      "text": "iron_lantern.bbmodel revision 4a43e4dcb08b: 4 views 1024x1024, 12 elements, bounds 8x15x8 px"
+    },
+    {
+      "tool": "model_render",
+      "review": true,
+      "ms": 33,
+      "ok": true,
+      "images": 1,
+      "args": {
+        "file": "iron_lantern.bbmodel",
+        "views": [
+          "iso"
+        ],
+        "layout": "single",
+        "size": 512
+      },
+      "text": "iron_lantern.bbmodel revision 4a43e4dcb08b: 1 view 512x512, 12 elements, bounds 8x15x8 px"
+    },
+    {
+      "tool": "model_render",
+      "review": true,
+      "ms": 30,
+      "ok": true,
+      "images": 1,
+      "args": {
+        "file": "iron_lantern.bbmodel",
+        "views": [
+          "iso_back"
+        ],
+        "layout": "single",
+        "size": 512
+      },
+      "text": "iron_lantern.bbmodel revision 4a43e4dcb08b: 1 view 512x512, 12 elements, bounds 8x15x8 px"
+    },
+    {
+      "tool": "model_render",
+      "review": true,
+      "ms": 31,
+      "ok": true,
+      "images": 1,
+      "args": {
+        "file": "iron_lantern.bbmodel",
+        "views": [
+          "iso"
+        ],
+        "layout": "single",
+        "size": 512,
+        "background": "transparent",
+        "grid": false,
+        "axes": false
+      },
+      "text": "iron_lantern.bbmodel revision 4a43e4dcb08b: 1 view 512x512, 12 elements, bounds 8x15x8 px"
+    }
+  ]
+}

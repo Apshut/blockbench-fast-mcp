@@ -1,0 +1,284 @@
+{
+	"json": {
+		"format_version": "1.12.0",
+		"minecraft:geometry": [
+			{
+				"description": {
+					"identifier": "geometry.creature",
+					"texture_width": 64,
+					"texture_height": 64,
+					"visible_bounds_width": 2,
+					"visible_bounds_height": 2.25,
+					"visible_bounds_offset": [
+						0,
+						0.875,
+						0
+					]
+				},
+				"bones": [
+					{
+						"name": "root",
+						"pivot": [
+							0,
+							0,
+							0
+						]
+					},
+					{
+						"name": "body",
+						"parent": "root",
+						"pivot": [
+							0,
+							10,
+							0
+						],
+						"cubes": [
+							{
+								"origin": [
+									-4,
+									6,
+									-7
+								],
+								"size": [
+									8,
+									6,
+									14
+								],
+								"uv": [
+									0,
+									0
+								]
+							}
+						]
+					},
+					{
+						"name": "head",
+						"parent": "body",
+						"pivot": [
+							0,
+							12,
+							-6
+						],
+						"rotation": [
+							-10,
+							0,
+							0
+						],
+						"cubes": [
+							{
+								"origin": [
+									-3,
+									10,
+									-12
+								],
+								"size": [
+									6,
+									6,
+									6
+								],
+								"uv": [
+									0,
+									20
+								]
+							},
+							{
+								"origin": [
+									-1.5,
+									10,
+									-14
+								],
+								"size": [
+									3,
+									3,
+									2
+								],
+								"inflate": 0.25,
+								"uv": [
+									24,
+									20
+								]
+							},
+							{
+								"origin": [
+									-4,
+									15,
+									-9
+								],
+								"size": [
+									2,
+									2,
+									1
+								],
+								"pivot": [
+									-3,
+									15,
+									-9
+								],
+								"rotation": [
+									0,
+									0,
+									-15
+								],
+								"uv": [
+									30,
+									26
+								]
+							},
+							{
+								"origin": [
+									2,
+									15,
+									-9
+								],
+								"size": [
+									2,
+									2,
+									1
+								],
+								"pivot": [
+									3,
+									15,
+									-9
+								],
+								"rotation": [
+									0,
+									0,
+									15
+								],
+								"uv": [
+									30,
+									26
+								],
+								"mirror": true
+							}
+						]
+					},
+					{
+						"name": "leg_front_left",
+						"parent": "root",
+						"pivot": [
+							-3,
+							6,
+							-5
+						],
+						"cubes": [
+							{
+								"origin": [
+									-4,
+									0,
+									-6
+								],
+								"size": [
+									2,
+									6,
+									2
+								],
+								"uv": [
+									0,
+									40
+								]
+							}
+						]
+					},
+					{
+						"name": "leg_front_right",
+						"parent": "root",
+						"pivot": [
+							3,
+							6,
+							-5
+						],
+						"cubes": [
+							{
+								"origin": [
+									2,
+									0,
+									-6
+								],
+								"size": [
+									2,
+									6,
+									2
+								],
+								"uv": [
+									0,
+									40
+								],
+								"mirror": true
+							}
+						]
+					},
+					{
+						"name": "leg_back_left",
+						"parent": "root",
+						"pivot": [
+							-3,
+							6,
+							5
+						],
+						"cubes": [
+							{
+								"origin": [
+									-4,
+									0,
+									4
+								],
+								"size": [
+									2,
+									6,
+									2
+								],
+								"uv": [
+									8,
+									40
+								]
+							}
+						]
+					},
+					{
+						"name": "leg_back_right",
+						"parent": "root",
+						"pivot": [
+							3,
+							6,
+							5
+						],
+						"cubes": [
+							{
+								"origin": [
+									2,
+									0,
+									4
+								],
+								"size": [
+									2,
+									6,
+									2
+								],
+								"uv": [
+									8,
+									40
+								],
+								"mirror": true
+							}
+						]
+					}
+				]
+			}
+		]
+	},
+	"lossy": [
+		{
+			"step": "cube_names_dropped",
+			"detail": "Bedrock geometry stores no cube names (cubes import under their bone name): \"torso\"; \"skull\"; \"snout\"; \"ear_left\"; \"ear_right\"; \"leg\" (and 3 more)"
+		}
+	],
+	"textures": [
+		{
+			"fileName": "creature.png",
+			"ref": "textures/entity/creature",
+			"width": 64,
+			"height": 64
+		}
+	]
+}

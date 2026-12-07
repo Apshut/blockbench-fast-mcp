@@ -1,0 +1,209 @@
+/**
+ * Headless handlers through the SDK client over the in-memory transport (same server as stdio):
+ * CLI parsing, open_in_desktop (injected launcher: never starts a real app), import with texture
+ * lookup, texture import_png, compare:"previous", inline export, FILE_EXISTS, render defaults.
+ */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createImage, encodePng } from '@bbmcp/core';
+import { HELP, candidatePaths, findBlockbench, parseArgs, registryCandidates, type LaunchEnv } from '../src/index.js';
+import { connectInMemory, imagesOf, pngSize, structured, tempRoot, textOf } from './helpers.js';
+
+const cleanups: Array<() => unknown> = [];
+afterEach(async () => {
+  for (const c of cleanups.splice(0).reverse()) await c();
+});
+
+async function setup(opts: Record<string, unknown> = {}, launch?: Parameters<typeof connectInMemory>[1]) {
+  const root = tempRoot();
+  const conn = await connectInMemory({ root: root.dir, ...opts }, launch);
+  cleanups.push(root.cleanup, conn.close);
+  const call = (name: string, args: Record<string, unknown>) => conn.client.callTool({ name, arguments: args });
+  return { root: root.dir, call, client: conn.client };
+}
+
+const code = (res: unknown) => structured<{ error?: { code: string } }>(res).error?.code;
+
+describe('CLI options', () => {
+  it('parses every flag and refuses bad input', () => {
+    expect(parseArgs(['--root', 'm', '--read-only', '--render-default=sheet', '--history-limit', '5', '--max-file-mb', '8', '--blockbench', 'bb.exe'])).toEqual({
+      kind: 'run',
+      options: { root: 'm', readOnly: true, renderDefault: 'sheet', historyLimit: 5, maxFileMb: 8, blockbenchPath: 'bb.exe' },
+    });
+    expect(parseArgs([]).kind).toBe('error');
+    expect(parseArgs(['--root']).kind).toBe('error');
+    expect(parseArgs(['--root', 'm', '--render-default', 'big']).kind).toBe('error');
+    expect(parseArgs(['--root', 'm', '--history-limit', '-1']).kind).toBe('error');
+    expect(parseArgs(['--root', 'm', '--nope']).kind).toBe('error');
+    const scripts = parseArgs(['--root', 'm', '--allow-scripts']);
+    expect(scripts.kind === 'error' && scripts.message).toContain('phase-2');
+    expect(parseArgs(['--help']).kind).toBe('help');
+    for (const flag of ['--root', '--read-only', '--render-default', '--history-limit', '--max-file-mb', '--blockbench', '--allow-scripts', '--help', '--version']) {
+      expect(HELP).toContain(flag);
+    }
+  });
+});
+
+describe('open_in_desktop', () => {
+  const env = (files: string[], platform: NodeJS.Platform = 'win32'): LaunchEnv => ({
+    platform,
+    env: { LOCALAPPDATA: 'C:\\Users\\u\\AppData\\Local', ProgramFiles: 'C:\\Program Files' },
+    homedir: 'C:\\Users\\u',
+    isFile: (p) => files.includes(p),
+  });
+
+  it('finds Blockbench in the standard locations per OS', () => {
+    expect(candidatePaths(env([]))[0]).toBe(join('C:\\Users\\u\\AppData\\Local', 'Programs', 'Blockbench', 'Blockbench.exe'));
+    expect(candidatePaths(env([], 'darwin'))[0]).toBe('/Applications/Blockbench.app/Contents/MacOS/Blockbench');
+    expect(() => findBlockbench(env([]))).toThrow(/No installed Blockbench/);
+    expect(() => findBlockbench(env([]), 'missing.exe')).toThrow(/does not exist/);
+  });
+
+  it('finds a custom install folder through the uninstall registry entries (Windows)', () => {
+    // Output shape of `reg query ... /s /f Blockbench /d` (the footer line is localized).
+    const reg = [
+      '',
+      'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\f73268a5-4451-5bb0-b2b7-a92a16ee01d9',
+      '    DisplayName    REG_SZ    Blockbench 5.2.4',
+      '    UninstallString    REG_SZ    "E:\\BlockBench\\Uninstall Blockbench.exe" /currentuser',
+      '    DisplayIcon    REG_SZ    E:\\BlockBench\\Blockbench.exe,0',
+      '',
+      'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\other',
+      '    DisplayName    REG_SZ    Not Blockbench Helper',
+      '    DisplayIcon    REG_SZ    C:\\evil\\Blockbench.exe',
+      '',
+      'Fin de la recherche : 8 correspondance(s) trouvée(s).',
+    ].join('\r\n');
+    expect(registryCandidates(reg)).toEqual(['E:\\BlockBench\\Blockbench.exe', join('E:\\BlockBench', 'Blockbench.exe')].filter((v, i, a) => a.indexOf(v) === i));
+    expect(registryCandidates('    InstallLocation    REG_SZ    D:\\Apps\\BB\n')).toEqual([]); // no key line, no entry
+    expect(registryCandidates('HKEY_X\n    DisplayName    REG_SZ    Blockbench\n    InstallLocation    REG_SZ    "D:\\Apps\\BB"\n')).toEqual([join('D:\\Apps\\BB', 'Blockbench.exe')]);
+    let queried = 0;
+    const withReg = (files: string[]): LaunchEnv => ({ ...env(files), queryRegistry: () => (queried++, reg) });
+    expect(findBlockbench(withReg(['E:\\BlockBench\\Blockbench.exe']))).toBe('E:\\BlockBench\\Blockbench.exe');
+    // A standard location wins without querying the registry.
+    queried = 0;
+    const std = join('C:\\Users\\u\\AppData\\Local', 'Programs', 'Blockbench', 'Blockbench.exe');
+    expect(findBlockbench(withReg([std, 'E:\\BlockBench\\Blockbench.exe']))).toBe(std);
+    expect(queried).toBe(0);
+    expect(() => findBlockbench(withReg([]))).toThrow(/No installed Blockbench/);
+  });
+
+  it('discovers the Blockbench installed on this machine (real registry, no launch)', async (ctx) => {
+    const { defaultLaunchEnv } = await import('../src/launcher.js');
+    if (process.platform !== 'win32') return ctx.skip();
+    let exe: string;
+    try {
+      exe = findBlockbench(defaultLaunchEnv());
+    } catch {
+      return ctx.skip(); // no Blockbench on this machine (e.g. CI)
+    }
+    expect(exe.toLowerCase()).toMatch(/blockbench\.exe$/);
+  });
+
+  it('spawns the executable directly with the root-confined file, and refuses files outside the root', async () => {
+    const exe = join('C:\\Program Files', 'Blockbench', 'Blockbench.exe');
+    const spawned: Array<{ exe: string; args: string[] }> = [];
+    const { call, root } = await setup({}, { launch: { env: env([exe]), spawner: (e, a) => (spawned.push({ exe: e, args: a }), { pid: 42 }) } });
+    await call('model_create', { file: 'a b/lamp.bbmodel', template: 'java_block' });
+    const res = await call('app_control', { action: 'open_in_desktop', file: 'a b/lamp.bbmodel' });
+    expect(res.isError, textOf(res)).toBeFalsy();
+    expect(spawned).toEqual([{ exe, args: [join(root, 'a b', 'lamp.bbmodel')] }]);
+    const out = await call('app_control', { action: 'open_in_desktop', file: '../lamp.bbmodel' });
+    expect(code(out)).toBe('PATH_OUTSIDE_ROOT');
+    expect(spawned).toHaveLength(1);
+  });
+});
+
+describe('headless tools', () => {
+  it('honours --render-default and the per-call render option', async () => {
+    const { call } = await setup({ renderDefault: 'none' });
+    await call('model_create', { file: 'm.bbmodel', template: 'generic' });
+    const ops = [{ op: 'add_cube', name: 'c', from: [0, 0, 0], size: [4, 4, 4] }];
+    expect(imagesOf(await call('model_edit', { file: 'm.bbmodel', ops }))).toHaveLength(0);
+    const sheet = imagesOf(await call('model_edit', { file: 'm.bbmodel', ops, render: 'sheet' }));
+    expect(pngSize(sheet[0]!.data!)).toEqual({ width: 1024, height: 1024 });
+  });
+
+  it('imports a PNG into a texture, compares with the previous revision and exports inline', async () => {
+    const { call, root } = await setup();
+    await call('model_create', { file: 'm.bbmodel', template: 'java_block' });
+    writeFileSync(join(root, 'paint.png'), encodePng(createImage(16, 16, [200, 40, 40, 255])));
+    const tex = await call('texture_edit', { file: 'm.bbmodel', ops: [{ op: 'import_png', path: 'paint.png', replace: 'm' }] });
+    expect(tex.isError, textOf(tex)).toBeFalsy();
+    expect(imagesOf(tex)).toHaveLength(1);
+
+    const cmp = await call('model_render', { file: 'm.bbmodel', compare: 'previous', views: ['iso'] });
+    expect(cmp.isError, textOf(cmp)).toBeFalsy();
+    expect(structured<{ views: string[] }>(cmp).views.length).toBe(2);
+
+    const inline = await call('model_convert', { file: 'm.bbmodel', format: 'java_block', inline: true });
+    expect(structured<{ json: { elements: unknown[] } }>(inline).json.elements).toHaveLength(1);
+
+    const first = await call('model_convert', { file: 'm.bbmodel', format: 'java_block' });
+    expect(structured<{ written: Array<{ path: string }> }>(first).written.map((w) => w.path)).toEqual(['m.json', 'm.png']);
+    const again = await call('model_convert', { file: 'm.bbmodel', format: 'java_block' });
+    expect(code(again)).toBe('FILE_EXISTS');
+  });
+
+  it('imports Java JSON with its textures from the resource-pack layout', async () => {
+    const { call, root } = await setup();
+    mkdirSync(join(root, 'assets/demo/models/block'), { recursive: true });
+    mkdirSync(join(root, 'assets/demo/textures/block'), { recursive: true });
+    writeFileSync(join(root, 'assets/demo/textures/block/crate.png'), encodePng(createImage(16, 16, [120, 80, 40, 255])));
+    writeFileSync(
+      join(root, 'assets/demo/models/block/crate.json'),
+      JSON.stringify({ textures: { all: 'demo:block/crate' }, elements: [{ from: [2, 0, 2], to: [14, 12, 14], faces: { north: { texture: '#all', uv: [0, 0, 12, 12] } } }] }),
+    );
+    const res = await call('model_convert', { action: 'import', format: 'java_block', source: 'assets/demo/models/block/crate.json' });
+    expect(res.isError, textOf(res)).toBeFalsy();
+    expect(structured<{ file: string }>(res).file).toBe('assets/demo/models/block/crate.bbmodel');
+    expect(JSON.stringify(structured(res))).not.toContain('texture_missing');
+    const insp = await call('model_inspect', { file: 'assets/demo/models/block/crate.bbmodel', detail: 'summary' });
+    expect(structured<{ textures: Array<{ width: number }> }>(insp).textures[0]!.width).toBe(16);
+  });
+
+  it('validate suggestions apply unchanged through model_edit', async () => {
+    const { call } = await setup();
+    await call('model_create', { file: 'j.bbmodel', template: 'java_block' });
+    await call('model_edit', { file: 'j.bbmodel', ops: [{ op: 'add_cube', name: 'spike', from: [6, 16, 6], to: [10, 40, 10] }], validate: false, render: 'none' });
+    const v = await call('model_validate', { file: 'j.bbmodel', java_version: '1.20.1' });
+    const fixes = structured<{ issues: Array<{ rule: string; suggested_ops?: unknown[] }> }>(v).issues.filter((i) => i.suggested_ops);
+    expect(fixes.map((i) => i.rule)).toContain('java.element_bounds');
+    const apply = await call('model_edit', { file: 'j.bbmodel', ops: fixes.flatMap((i) => i.suggested_ops!), render: 'none' });
+    expect(apply.isError, textOf(apply)).toBeFalsy();
+    const again = await call('model_validate', { file: 'j.bbmodel', rules: ['java.element_bounds'] });
+    expect(structured<{ counts: { error: number } }>(again).counts.error).toBe(0);
+  });
+});
+
+describe('parallel mutations on one file (agent-UX F5)', () => {
+  it('runs model_edit and texture_edit on the same file one after another, both succeed', async () => {
+    const { call } = await setup();
+    await call('model_create', { file: 'par.bbmodel', template: 'java_block' });
+    for (let round = 0; round < 3; round++) {
+      const [a, b] = await Promise.all([
+        call('model_edit', { file: 'par.bbmodel', ops: [{ op: 'add_cube', name: `c${round}`, from: [0, 0, 0], size: [1, 1, 1] }], render: 'none' }),
+        call('texture_edit', { file: 'par.bbmodel', ops: [{ op: 'fill', color: round % 2 ? '#ff0000' : '#00ff00' }], preview: false }),
+      ]);
+      expect(a.isError, textOf(a)).toBeFalsy();
+      expect(b.isError, textOf(b)).toBeFalsy();
+    }
+    const insp = await call('model_inspect', { file: 'par.bbmodel' });
+    expect(textOf(insp)).toMatch(/c0[\s\S]*c1[\s\S]*c2/);
+  });
+});
+
+describe('Bedrock export then import round trip keeps the texture (fidelity F3)', () => {
+  it('finds the PNG the exporter wrote, named after the texture', async () => {
+    const { call } = await setup();
+    await call('model_create', { file: 'crit.bbmodel', template: 'bedrock_entity' });
+    await call('model_edit', { file: 'crit.bbmodel', ops: [{ op: 'add_cube', name: 'body', parent: 'root', from: [-4, 0, -4], size: [8, 8, 8], texture: 'crit' }], render: 'none' });
+    const ex = await call('model_convert', { file: 'crit.bbmodel', action: 'export', format: 'bedrock_geometry', out: 'rt/crit_model.geo.json' });
+    expect(ex.isError, textOf(ex)).toBeFalsy();
+    const im = await call('model_convert', { action: 'import', format: 'bedrock_geometry', source: 'rt/crit_model.geo.json', out: 'rt/back.bbmodel' });
+    expect(im.isError, textOf(im)).toBeFalsy();
+    const insp = structured<{ counts: { textures: number } }>(await call('model_inspect', { file: 'rt/back.bbmodel', detail: 'summary' }));
+    expect(insp.counts.textures).toBe(1);
+  });
+});

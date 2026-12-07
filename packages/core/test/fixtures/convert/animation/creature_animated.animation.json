@@ -1,0 +1,89 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.creature.walk": {
+			"loop": true,
+			"animation_length": 1,
+			"bones": {
+				"leg_front_left": {
+					"rotation": {
+						"0.0": [-30, 0, 0],
+						"0.5": [30, 0, 0],
+						"1.0": [-30, 0, 0]
+					}
+				},
+				"leg_front_right": {
+					"rotation": {
+						"0.0": [30, 0, 0],
+						"0.5": [-30, 0, 0],
+						"1.0": [30, 0, 0]
+					}
+				},
+				"body": {
+					"position": {
+						"0.0": {"post": [0, 0, 0], "lerp_mode": "catmullrom"},
+						"0.25": {"post": [-0.2, 0.5, 0], "lerp_mode": "catmullrom"},
+						"0.5": {"post": [0, 0, 0], "lerp_mode": "catmullrom"},
+						"0.75": {"post": [0.2, 0.5, 0], "lerp_mode": "catmullrom"},
+						"1.0": {"post": [0, 0, 0], "lerp_mode": "catmullrom"}
+					}
+				},
+				"head": {
+					"rotation": [-2, "-math.sin(query.anim_time * 360) * 5", 0],
+					"position": {
+						"0.0": [0, 0, 0],
+						"0.5": {"pre": [0, 0, 0], "post": [0, 1, 0]}
+					}
+				}
+			},
+			"sound_effects": {
+				"0.0": {"effect": "mob.creature.step"}
+			},
+			"timeline": {
+				"0.5": "v.step = 1;"
+			}
+		},
+		"animation.creature.idle": {
+			"loop": true,
+			"animation_length": 2,
+			"anim_time_update": "query.anim_time + query.delta_time",
+			"blend_weight": 0.5,
+			"bones": {
+				"body": {
+					"scale": {
+						"0.0": [1, 1, 1],
+						"1.0": [1.05, 1.05, 1.05],
+						"2.0": [1, 1, 1]
+					}
+				},
+				"head": {
+					"rotation": {
+						"0.5": {"pre": [-5, -10, 0], "post": [-5, -10, 0], "lerp_mode": "catmullrom"},
+						"1.5": {"post": [5, 10, 0], "lerp_mode": "catmullrom"}
+					}
+				},
+				"root": {
+					"rotation": [0, -10, 0]
+				},
+				"leg_back_left": {
+					"scale": 1.1
+				}
+			}
+		},
+		"animation.creature.attack": {
+			"loop": "hold_on_last_frame",
+			"animation_length": 0.5,
+			"override_previous_animation": true,
+			"start_delay": 0.1,
+			"bones": {
+				"head": {
+					"rotation": {
+						"0.0": [0, 0, 0],
+						"0.25": {"pre": [20, 0, 0], "post": [-10, 0, 0]},
+						"0.5": [0, 0, 0]
+					}
+				}
+			}
+		}
+	}
+}

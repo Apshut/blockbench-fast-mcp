@@ -1,0 +1,11 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/core" },
+    { "path": "packages/core/test" },
+    { "path": "packages/headless" },
+    { "path": "packages/headless/test" },
+    { "path": "packages/plugin" },
+    { "path": "packages/plugin/test" }
+  ]
+}

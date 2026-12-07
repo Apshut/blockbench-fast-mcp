@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+.bbmcp/
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+*.log
+packages/core/test/render/__out__/

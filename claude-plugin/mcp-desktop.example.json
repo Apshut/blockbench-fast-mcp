@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "blockbench-desktop": {
+      "type": "http",
+      "url": "http://127.0.0.1:${BLOCKBENCH_MCP_PORT:-37425}/mcp",
+      "headers": {
+        "Authorization": "Bearer ${BLOCKBENCH_MCP_TOKEN}"
+      }
+    }
+  }
+}

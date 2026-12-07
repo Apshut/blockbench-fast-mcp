@@ -1,0 +1,160 @@
+# Changelog
+
+All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/).
+
+## 0.2.0 - unreleased
+
+Not published yet (no npm package, no plugin release URL).
+
+### Added
+- **Several roots (headless).** `--root` can be repeated. The first root is primary; another root
+  is addressed as `@name/relative/path` (name = folder basename, made unique with `-2`, `-3`);
+  absolute paths inside any root work. Results and `model_list` print paths in that form, so they
+  can be passed back unchanged; a glob starting with `@name/` lists one root. Every single-root
+  guarantee holds per root, each root keeps its own `.bbmcp/history`, and links may not cross
+  roots. With one root nothing changes.
+- **Bedrock animations.** `model_convert` format `bedrock_animation`: export writes
+  `<model>.animation.json` (Blockbench 5.2.4's "Export Animations" format, `format_version`
+  1.8.0) and import adds the animations of a `.animation.json` to an existing model, bones matched
+  to groups by name (`animations` picks some, `animation_mode` `replace` (default) or `add`).
+  Headless saves the import as a new revision; desktop applies it to the open project as one undo
+  step and refreshes the Animate tab. Every lossy step is listed.
+- `model_inspect` lists a model's animations (name, loop, length, keyframes, bones), in the
+  structured result and as one text line.
+- Five animation lints: `lint.anim_empty`, `lint.anim_target_missing`, `lint.anim_keyframe_time`,
+  `lint.anim_duplicate_keyframe`, `lint.anim_non_finite`.
+- **Desktop renderer.** `model_render`, the `model_edit` image and `model_convert` format `png`
+  are drawn by Blockbench's own WebGL renderer in a hidden offscreen preview (the user's viewport,
+  camera and selection are untouched), framed and decorated exactly like the software renderer.
+  New setting **Renderer: Blockbench (default) / Software**. The software renderer is used for
+  `silhouette`, `labels`, `bounds`, `compare`, dry runs, other modes and view modes, and as an
+  automatic fallback (recorded in the diagnostics). Results name the renderer (`renderer` in
+  `model_render`'s structured result).
+- Integration tests over real stdio for two roots (create, edit, list, history, exports, cross-root
+  reads, escapes) and for the animation round trip through `model_convert`.
+
+### Changed
+- Tool descriptions mention `@name/` addressing and Bedrock animations; the instructions name
+  `bedrock_animation`. The upfront size of the three always-loaded tools grew by 570 characters
+  (1.9 %), and a test caps it.
+- The plugin bundle binds pngjs's `process.nextTick` calls to an injected stub: no free `process`
+  reference is left (Blockbench hides it from plugins).
+
+### Fixed
+- Several roots: a link inside one root could reach another root when the path before the link
+  was spelled differently (8.3 short name such as `ALPHA_~1`, an alias junction living outside the
+  roots), for reads and writes. The guard now judges every component of the path where it really is.
+- Several roots: a Java model imported from the top of a root whose name contains "models" failed
+  with "Unknown root" (or read a PNG from a root named "textures"); texture lookup now stays in the
+  source's own root.
+- Bedrock animation export rounds every number to 5 decimals like Blockbench's writer (baked bezier
+  curves were written with 17 digits).
+- Imported animations are stored as saved to their source file (`saved: true`), as Blockbench's own
+  import leaves them.
+- Desktop renderer: billboard elements face each render camera (they faced the user's viewport
+  camera); a WebGL preview that cannot be created is tried once per plugin load (Blockbench opens a
+  "GPU Information" window on each failure); no render preview is created after the plugin unloads.
+- Desktop HTTP: a request on an idle keep-alive connection was dropped (ECONNRESET) when a tool
+  call blocked the event loop longer than the head timeout.
+- Desktop: a client that resets its connection is no longer logged as an error (it filled the
+  diagnostics log).
+- UV overlay (`texture_edit {uv_overlay}`, `model_render {uv}`): labels no longer spill out of narrow
+  faces or pile up on stacked ones. `element:face` is written only where it fits; otherwise the
+  element name, then the face name or its initial (N/E/S/W/U/D). Labels stay inside their face's
+  outline box (or, for an element name next to its faces, clear of every outline), never touch each
+  other, and are drawn after all outlines. In a render
+  sheet, the corner under the "uv" caption takes no label.
+
+### Checked in real Blockbench 5.2.4 (Windows, 2026-12-07)
+- Script checks over HTTP: `model_render`, the `model_edit` image and the PNG export report
+  "Blockbench (WebGL)"; in front, right, top and iso the model's pixel box on a transparent
+  background equals the software silhouette's (the script allows 2 px; the boxes measured equal);
+  transparent background with antialiased edges; perspective, `highlight` and `only` keep the
+  WebGL renderer and highlight tints pixels orange; the `uv` sheet notes its software overlay;
+  silhouette, labels, bounds and dry run fall back to software with their reason; a texture filled
+  just before a render shows in it.
+- Seen in the saved images: highlight leaves the part hidden behind the body untinted; `only`
+  draws just the chosen group.
+- Observed on screen: the camera angle, selection and Edit mode were unchanged after the renders;
+  the Renderer setting shows "Blockbench (default)".
+- Animations, script: import of the golden file into a live Bedrock project (3 animations, nothing
+  lossy); `model_inspect` and `model_history` list them; re-export equals the golden file bone for
+  bone; add mode. Observed: Ctrl+Z undoes each import in one step (checked with `model_inspect`
+  between key presses; Blockbench switched back from Animate to Edit mode on undo), Ctrl+Y
+  restores both; imported animations show the "saved" mark.
+- Golden file: Blockbench's own Save of the three imported animations (Save in the animation's
+  context menu, not Animation > Export Animations) wrote a file equal to
+  `creature_animated.animation.json` as JSON: same keys, order and numbers; whitespace differs.
+
+### Known limits
+- Not yet run in real Blockbench (MANUAL_TEST.md): the Renderer setting set to Software (6.1; the
+  comparison above used the software silhouette path), the checker background and
+  `compare: "previous"` (6.2), Animate/Display mode and Solid view fallbacks, Paint mode and
+  preview scenes (6.4), billboards (6.4b), projects in other tabs (6.5), forced WebGL error, blank
+  render and failed preview creation (6.6), playback in the Animate tab and reverting an import
+  through `model_history` (7.1), bezier keyframes against Blockbench's export (7.2).
+- Animation controllers are not supported.
+- `compare: "previous"` still uses the software renderer on desktop.
+
+## 0.1.0 - unreleased
+
+First version. Not published to npm and no plugin release URL exists yet.
+
+### Fixed after the first run in real Blockbench 5.2.4 (Windows)
+- Plugin startup: `Settings.addCategory` rebuilds the settings sidebar and throws until the settings
+  dialog has been opened once; the category is now registered directly in that case. The menu and
+  settings were missing and the server never started.
+- PNG encoding no longer constructs `new PNG()` (pngjs starts an async stream that calls
+  `process.nextTick`, and Blockbench hides `process` from plugins): `model_create` and every image
+  failed with "process is not defined" in the desktop plugin.
+- Startup is now fault tolerant: the server starts before the UI, a UI failure is shown in a dialog,
+  and startup events are recorded in localStorage (`blockbench_mcp.diagnostics`).
+- Edit results in the desktop plugin printed created labels as `$$name`.
+- Verified live over HTTP: auth (401), foreign Origin (403), the 10 tools, create, add_tree with
+  mirror, texture, render, validate, history, live viewport update, and Ctrl+Z / Ctrl+Y undoing and
+  redoing one whole MCP batch per step.
+
+### Fixed after review (see docs/DECISIONS.md, "Fixer pass")
+- Security: history refuses links anywhere under `.bbmcp`; exact path containment after realpath;
+  bounded inflate for interlaced PNGs; bounded texture coordinates and names; desktop exports refuse
+  links in the export folder and are written atomically; the desktop HTTP layer caps buffering,
+  chunk lines and trailers, parses chunked bodies linearly and times out incomplete heads.
+- Fidelity: UV space follows Blockbench (per-texture UV size only in free/optifine/multi-file
+  Bedrock); java_block ignores group rotation like Blockbench; Java export keeps editor metadata
+  (element colour, group rotation); new `java.display_limits` rule; Bedrock export/import round trip
+  keeps the texture.
+- Agent experience: size-preserving `java.element_bounds` fix; implicit texture growth is reported
+  and fills new texels; new `lint.face_transparent`; texture_edit `delete` and `set` ops; more
+  suggested fixes (`suggested_texture_ops`, `other_id`); per-file queue for parallel edits; one
+  REVISION_MISMATCH shape; character-budget paging; capped edit results; no highlight tint on a
+  first build; unique duplicate names; clearer history labels.
+- Font descenders ("top" no longer reads "toP"); Blockbench discovery through the Windows
+  uninstall registry; faster serialization (200-op save path about 120 ms).
+
+### Added
+- **Shared core** (`@bbmcp/core`): lossless `.bbmodel` parser/serializer that keeps unknown fields, a
+  document model with short ids and name paths, the atomic op engine (`add_group`, `add_cube`,
+  `add_mesh`, `add_tree`, `update`, `delete`, `reparent`, `rename`, `set_pivot`, `duplicate`, `mirror`,
+  `auto_uv`, `set_uv`, `assign_texture`) with `$label` references, a software renderer (single views
+  and labeled contact sheets), texture ops (`create`, `resize`, `import_png`, `fill`, `rect`, `line`,
+  `outline`, `pixels`, `gradient`, `ramp`), validation rules and lints with `suggested_ops`, and
+  Java block/item and Bedrock geometry export/import with a list of every lossy step.
+- **One tool contract** for both modes, ten tools: `model_list`, `model_create`, `model_inspect`,
+  `model_edit`, `texture_edit`, `model_render`, `model_validate`, `model_convert`, `model_history`,
+  `app_control`. Zod input and output schemas, annotations, `structuredContent` plus a text summary,
+  and a rendered image in every `model_edit` result by default.
+- **Headless server** (`blockbench-mcp-headless`): stdio MCP server confined to `--root`, with
+  `--read-only`, `--render-default`, `--history-limit`, `--max-file-mb`, `--blockbench`; parsed-model
+  cache, atomic saves, history snapshots, resources (`bbmodel://`, reference sheets, style guide)
+  and prompts (`new-model`, `review`, `texture-pass`).
+- **Desktop plugin** (`blockbench_mcp.js`, Blockbench 5): MCP over Streamable HTTP on
+  `127.0.0.1:37425/mcp`, bearer token, Host/Origin checks, one undo step per `model_edit`, settings
+  category, Tools menu dialog with "Copy config" snippets and an activity log.
+- Round-trip eval (`npm run eval`), unit/integration/perf tests, GitHub Actions CI.
+
+### Known limits
+- `model_script`, noise/dither texture ops, `paint_face`, glTF/OBJ export and history diffs are
+  phase 2 and not included.
+- The plugin was run once in a real Blockbench 5.2.4 (Windows) for the checks listed above; the
+  rest of `packages/plugin/MANUAL_TEST.md` (install from URL, port change, export folder, the other
+  clients' snippets, MCP Inspector) has not been run yet.

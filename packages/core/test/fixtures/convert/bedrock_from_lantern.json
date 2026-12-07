@@ -1,0 +1,308 @@
+{
+	"json": {
+		"format_version": "1.12.0",
+		"minecraft:geometry": [
+			{
+				"description": {
+					"identifier": "geometry.lantern",
+					"texture_width": 16,
+					"texture_height": 16,
+					"visible_bounds_width": 3,
+					"visible_bounds_height": 2.5,
+					"visible_bounds_offset": [
+						0,
+						0.75,
+						0
+					]
+				},
+				"bones": [
+					{
+						"name": "lantern",
+						"pivot": [
+							-8,
+							8,
+							8
+						],
+						"cubes": [
+							{
+								"origin": [
+									-11,
+									0,
+									5
+								],
+								"size": [
+									6,
+									7,
+									6
+								],
+								"uv": {
+									"north": {
+										"uv": [
+											0,
+											2
+										],
+										"uv_size": [
+											6,
+											7
+										]
+									},
+									"east": {
+										"uv": [
+											0,
+											2
+										],
+										"uv_size": [
+											6,
+											7
+										]
+									},
+									"south": {
+										"uv": [
+											0,
+											2
+										],
+										"uv_size": [
+											6,
+											7
+										]
+									},
+									"west": {
+										"uv": [
+											0,
+											2
+										],
+										"uv_size": [
+											6,
+											7
+										]
+									},
+									"up": {
+										"uv": [
+											6,
+											15
+										],
+										"uv_size": [
+											-6,
+											-6
+										]
+									},
+									"down": {
+										"uv": [
+											6,
+											15
+										],
+										"uv_size": [
+											-6,
+											-6
+										]
+									}
+								}
+							},
+							{
+								"origin": [
+									-10,
+									7,
+									6
+								],
+								"size": [
+									4,
+									2,
+									4
+								],
+								"uv": {
+									"north": {
+										"uv": [
+											0,
+											0
+										],
+										"uv_size": [
+											4,
+											2
+										]
+									},
+									"east": {
+										"uv": [
+											0,
+											0
+										],
+										"uv_size": [
+											4,
+											2
+										]
+									},
+									"south": {
+										"uv": [
+											0,
+											0
+										],
+										"uv_size": [
+											4,
+											2
+										]
+									},
+									"west": {
+										"uv": [
+											0,
+											0
+										],
+										"uv_size": [
+											4,
+											2
+										]
+									},
+									"up": {
+										"uv": [
+											4,
+											13
+										],
+										"uv_size": [
+											-4,
+											-4
+										]
+									},
+									"down": {
+										"uv": [
+											4,
+											13
+										],
+										"uv_size": [
+											-4,
+											-4
+										]
+									}
+								}
+							}
+						]
+					},
+					{
+						"name": "chain",
+						"parent": "lantern",
+						"pivot": [
+							-8,
+							8,
+							8
+						],
+						"cubes": [
+							{
+								"origin": [
+									-9.5,
+									9,
+									8
+								],
+								"size": [
+									3,
+									7,
+									0
+								],
+								"pivot": [
+									-8,
+									8,
+									8
+								],
+								"rotation": [
+									0,
+									-45,
+									0
+								],
+								"uv": {
+									"north": {
+										"uv": [
+											16,
+											0
+										],
+										"uv_size": [
+											-3,
+											7
+										]
+									},
+									"south": {
+										"uv": [
+											13,
+											0
+										],
+										"uv_size": [
+											3,
+											7
+										]
+									}
+								}
+							},
+							{
+								"origin": [
+									-8,
+									9,
+									6.5
+								],
+								"size": [
+									0,
+									7,
+									3
+								],
+								"pivot": [
+									-8,
+									8,
+									8
+								],
+								"rotation": [
+									0,
+									-45,
+									0
+								],
+								"uv": {
+									"east": {
+										"uv": [
+											16,
+											0
+										],
+										"uv_size": [
+											-3,
+											7
+										]
+									},
+									"west": {
+										"uv": [
+											13,
+											0
+										],
+										"uv_size": [
+											3,
+											7
+										]
+									}
+								}
+							}
+						]
+					}
+				]
+			}
+		]
+	},
+	"lossy": [
+		{
+			"step": "cube_names_dropped",
+			"detail": "Bedrock geometry stores no cube names (cubes import under their bone name): \"body\"; \"lid\"; \"chain_a\"; \"chain_b\""
+		},
+		{
+			"step": "display_dropped",
+			"detail": "item display transforms are not exported to Bedrock geometry: display"
+		},
+		{
+			"step": "multiple_textures",
+			"detail": "a Bedrock geometry pairs with one texture; each texture was exported as its own PNG: lantern.png, chain.png"
+		}
+	],
+	"textures": [
+		{
+			"fileName": "lantern.png",
+			"ref": "textures/block/lantern",
+			"width": 16,
+			"height": 16
+		},
+		{
+			"fileName": "chain.png",
+			"ref": "textures/block/chain",
+			"width": 16,
+			"height": 16
+		}
+	]
+}

@@ -1,0 +1,395 @@
+{
+  "protocol": "2026-07-28",
+  "calls": [
+    {
+      "tool": "model_create",
+      "review": false,
+      "ms": 419,
+      "ok": true,
+      "images": 0,
+      "args": {
+        "file": "fox_kit.bbmodel",
+        "template": "bedrock_entity",
+        "texture_size": [
+          64,
+          32
+        ],
+        "overwrite": true
+      },
+      "text": "Created fox_kit.bbmodel (bedrock_entity, 64x32 texture space), revision b5f4ab829361.\nroot/ #c951e599 @0,0,0"
+    },
+    {
+      "tool": "model_edit",
+      "review": false,
+      "ms": 285,
+      "ok": true,
+      "images": 1,
+      "args": {
+        "file": "fox_kit.bbmodel",
+        "render": "sheet",
+        "ops": [
+          {
+            "op": "add_tree",
+            "parent": "root",
+            "mirror": "x",
+            "nodes": [
+              {
+                "group": "body",
+                "origin": [
+                  0,
+                  9,
+                  0
+                ],
+                "children": [
+                  {
+                    "cube": "torso",
+                    "from": [
+                      -2,
+                      4,
+                      -5
+                    ],
+                    "size": [
+                      4,
+                      5,
+                      9
+                    ],
+                    "uv_offset": [
+                      0,
+                      0
+                    ],
+                    "texture": "fox_kit"
+                  }
+                ]
+              },
+              {
+                "group": "head",
+                "origin": [
+                  0,
+                  8,
+                  -5
+                ],
+                "children": [
+                  {
+                    "cube": "skull",
+                    "from": [
+                      -3,
+                      6,
+                      -10
+                    ],
+                    "size": [
+                      6,
+                      5,
+                      5
+                    ],
+                    "uv_offset": [
+                      32,
+                      0
+                    ],
+                    "texture": "fox_kit"
+                  },
+                  {
+                    "cube": "snout",
+                    "from": [
+                      -1,
+                      6,
+                      -12
+                    ],
+                    "size": [
+                      2,
+                      2,
+                      2
+                    ],
+                    "uv_offset": [
+                      32,
+                      10
+                    ],
+                    "texture": "fox_kit"
+                  },
+                  {
+                    "cube": "ear",
+                    "from": [
+                      1,
+                      11,
+                      -8
+                    ],
+                    "size": [
+                      2,
+                      3,
+                      1
+                    ],
+                    "uv_offset": [
+                      42,
+                      10
+                    ],
+                    "texture": "fox_kit"
+                  }
+                ]
+              },
+              {
+                "group": "leg_front",
+                "origin": [
+                  1.5,
+                  4,
+                  -4
+                ],
+                "children": [
+                  {
+                    "cube": "leg_front",
+                    "from": [
+                      0.5,
+                      0,
+                      -5
+                    ],
+                    "size": [
+                      2,
+                      4,
+                      2
+                    ],
+                    "uv_offset": [
+                      0,
+                      16
+                    ],
+                    "texture": "fox_kit"
+                  }
+                ]
+              },
+              {
+                "group": "leg_back",
+                "origin": [
+                  1.5,
+                  4,
+                  3
+                ],
+                "children": [
+                  {
+                    "cube": "leg_back",
+                    "from": [
+                      0.5,
+                      0,
+                      2
+                    ],
+                    "size": [
+                      2,
+                      4,
+                      2
+                    ],
+                    "uv_offset": [
+                      8,
+                      16
+                    ],
+                    "texture": "fox_kit"
+                  }
+                ]
+              },
+              {
+                "group": "tail",
+                "origin": [
+                  0,
+                  8,
+                  4
+                ],
+                "rotation": [
+                  -25,
+                  0,
+                  0
+                ],
+                "children": [
+                  {
+                    "cube": "tail",
+                    "from": [
+                      -1.5,
+                      6,
+                      4
+                    ],
+                    "size": [
+                      3,
+                      3,
+                      7
+                    ],
+                    "uv_offset": [
+                      16,
+                      16
+                    ],
+                    "texture": "fox_kit"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "text": "Applied 1 op(s) to fox_kit.bbmodel; revision 05c8e394f816.\nadd_tree: 7 groups, 10 cubes, mirror x=0 (3 pairs) under \"root\"\nBounds: [-3, 0, -12] -> [3, 14, 11.189] (size [6, 14, 23.189] px)\nLints: 0 warning(s)"
+    },
+    {
+      "tool": "texture_edit",
+      "review": false,
+      "ms": 52,
+      "ok": true,
+      "images": 1,
+      "args": {
+        "file": "fox_kit.bbmodel",
+        "uv_overlay": true,
+        "ops": [
+          {
+            "op": "fill",
+            "color": "transparent"
+          },
+          {
+            "op": "pixels",
+            "palette": {
+              "a": "#5e2320",
+              "b": "#9c3f25",
+              "c": "#d56a2c",
+              "d": "#ee9446",
+              "e": "#f7bd6a",
+              "f": "#d9b48f",
+              "g": "#f3dfc1",
+              "h": "#fff6e6",
+              "k": "#2a1824",
+              "m": "#4d2d33",
+              "p": "#e8a39a"
+            },
+            "rows": [
+              ".........cddcffff....................cddddegggggg...............",
+              ".........cddcfggf....................cdddddgghhgg...............",
+              ".........cddcfggf....................cdeeddgggggg...............",
+              ".........cddcfggf....................cdddddfggggf...............",
+              ".........cddcfggf....................cddddcffffff...............",
+              ".........cddcfggf...............dddddcddddcddddddddddd..........",
+              ".........deedfggf...............ccccccddddcccccccccccc..........",
+              ".........deedfggf...............cccckckddkckcccccccccc..........",
+              ".........cddcffff...............bccghghccghhgccbbccccb..........",
+              "dddddddddddddddddddddddddd......bbfgghhgghhggfbbbbbbbb..........",
+              "ccccccccccggcccccccccccccc........ddgg.....kkcc.................",
+              "cccccccccghhgccccccccccccc........eeff....kkkkkk................",
+              "bbbbbbbbbghhgbbbbbbbbbbccb......dckkcdcc..cpkccd................",
+              "gggfgggfgfggfgfgggfgggbffb......ggghgggg..cgpccc................",
+              "................................................................",
+              "................................................................",
+              "..cckk....cckk.........hhhbbb...................................",
+              "..cckk....cckk.........ghgbbb...................................",
+              "cdcdcdcdcdcdcdcd.......dddbbb...................................",
+              "bcbcbcbcbcbcbcbc.......dedbbb...................................",
+              "mmmmmmmmmmmmmmmm.......dedbbb...................................",
+              "kkkkkkkkkkkkkkkk.......dddggg...................................",
+              ".......................cdchhh...................................",
+              "................hgdddddddddddddghhhh............................",
+              "................hgccccccdccccccghhgh............................",
+              "................gfbbbbbbcbbbbbbfggfg............................",
+              "................................................................",
+              "................................................................",
+              "................................................................",
+              "................................................................",
+              "................................................................",
+              "................................................................"
+            ]
+          }
+        ]
+      },
+      "text": "Applied 2 texture op(s) to fox_kit.bbmodel; revision 0c5db8994907.\n#0 fill: filled [0,0 64x32] of \"fox_kit.png\" with transparent\n#1 pixels: painted 600 pixels on \"fox_kit.png\" at 0,0"
+    },
+    {
+      "tool": "model_render",
+      "review": true,
+      "ms": 219,
+      "ok": true,
+      "images": 1,
+      "args": {
+        "file": "fox_kit.bbmodel",
+        "views": [
+          "front",
+          "right",
+          "top",
+          "iso"
+        ],
+        "silhouette": true
+      },
+      "text": "fox_kit.bbmodel revision 0c5db8994907: 4 views 1024x1024, 10 elements, bounds 6x14x23.19 px, silhouette"
+    },
+    {
+      "tool": "model_render",
+      "review": true,
+      "ms": 433,
+      "ok": true,
+      "images": 1,
+      "args": {
+        "file": "fox_kit.bbmodel",
+        "views": [
+          "front",
+          "right",
+          "iso",
+          "iso_back"
+        ]
+      },
+      "text": "fox_kit.bbmodel revision 0c5db8994907: 4 views 1024x1024, 10 elements, bounds 6x14x23.19 px"
+    },
+    {
+      "tool": "model_validate",
+      "review": false,
+      "ms": 437,
+      "ok": true,
+      "images": 0,
+      "args": {
+        "file": "fox_kit.bbmodel"
+      },
+      "text": "OK in fox_kit.bbmodel: 0 errors, 0 warnings, 0 info (bedrock_entity rules)."
+    },
+    {
+      "tool": "model_convert",
+      "review": false,
+      "ms": 15,
+      "ok": true,
+      "images": 0,
+      "args": {
+        "file": "fox_kit.bbmodel",
+        "format": "bedrock_geometry",
+        "identifier": "geometry.fox_kit",
+        "overwrite": true
+      },
+      "text": "Exported bedrock_geometry from fox_kit.bbmodel: fox_kit.geo.json, fox_kit.png.\nlossy cube_names_dropped: Bedrock geometry stores no cube names (cubes import under their bone name): \"torso\"; \"skull\"; \"snout\"; \"ear_l\"; \"ear_r\""
+    },
+    {
+      "tool": "model_render",
+      "review": true,
+      "ms": 208,
+      "ok": true,
+      "images": 1,
+      "args": {
+        "file": "fox_kit.bbmodel"
+      },
+      "text": "fox_kit.bbmodel revision 0c5db8994907: 4 views 1024x1024, 10 elements, bounds 6x14x23.19 px"
+    },
+    {
+      "tool": "model_render",
+      "review": true,
+      "ms": 34,
+      "ok": true,
+      "images": 1,
+      "args": {
+        "file": "fox_kit.bbmodel",
+        "views": [
+          "iso"
+        ],
+        "layout": "single",
+        "size": 512
+      },
+      "text": "fox_kit.bbmodel revision 0c5db8994907: 1 view 512x512, 10 elements, bounds 6x14x23.19 px"
+    },
+    {
+      "tool": "model_render",
+      "review": true,
+      "ms": 33,
+      "ok": true,
+      "images": 1,
+      "args": {
+        "file": "fox_kit.bbmodel",
+        "views": [
+          "iso_back"
+        ],
+        "layout": "single",
+        "size": 512
+      },
+      "text": "fox_kit.bbmodel revision 0c5db8994907: 1 view 512x512, 10 elements, bounds 6x14x23.19 px"
+    }
+  ]
+}

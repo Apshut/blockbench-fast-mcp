@@ -1,0 +1,24 @@
+{
+  "name": "@bbmcp/core",
+  "version": "0.2.0",
+  "description": "Pure library for Blockbench MCP: bbmodel schema, document model, tool contract, op engine, renderer, converters, lints.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/node/index.d.ts",
+      "default": "./dist/node/index.js"
+    }
+  },
+  "files": ["dist"],
+  "license": "MIT",
+  "dependencies": {
+    "pngjs": "^7.0.0",
+    "zod": "^4.6.7"
+  }
+}

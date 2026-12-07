@@ -1,0 +1,1162 @@
+# Decisions and deviations
+
+Each entry: the decision, the reason, and whether it deviates from the brief
+(`prompt-blockbench-mcp.md`). Later engineers append entries (D-<module>-<topic>), never rewrite
+existing ones silently.
+
+## Toolchain
+
+**D-SDK — MCP SDK v2 split packages, not `@modelcontextprotocol/sdk`.** *Deviation from the task
+text (it named `@modelcontextprotocol/sdk` 1.32.x), in line with the brief.* `sdk@1.32.2` (latest v1)
+only supports protocol revisions up to 2025-11-25. The stable v2 line (`@modelcontextprotocol/server`
+/ `client` / `core` 2.4.0) implements 2026-07-28 (stateless requests, `server/discover`) and falls
+back to 2025-era serving by default (`serveStdio`/`createMcpHandler`, `legacy: 'serve'`), which is
+exactly "support both". Headless and plugin depend on `@modelcontextprotocol/server`; tests use
+`@modelcontextprotocol/client`; the plugin may add `@modelcontextprotocol/node`. Note: the exported
+`LATEST_PROTOCOL_VERSION` is still "2025-11-25" (legacy path); the modern revision list is internal
+(`SUPPORTED_MODERN_PROTOCOL_VERSIONS = ["2026-07-28"]`).
+
+**D-ZOD — zod 4.6.7.** The v2 server requires `zod ^4.2.0` (imports `zod/v4`, converts with
+`~standard.jsonSchema`). All schemas use the zod 4 API (`import * as z from 'zod'`).
+
+**D-TS — TypeScript 7.0.2, vitest 5.1.2, esbuild 0.28.2** (latest at install time). `tsc -b` with
+project references; vitest runs sources through aliases (no build needed for tests).
+
+**D-ELECTRON — install with `ELECTRON_SKIP_BINARY_DOWNLOAD=1`.** `blockbench-types` depends on
+`electron`; only its type declarations are needed, not the ~100 MB binary.
+
+**D-NO-NATIVE — pngjs for PNG.** Pure JS, but it relies on Node's `zlib`/`stream`. Core exposes a
+swappable `PngCodec` (`setPngCodec`) so the plugin can use a canvas codec or provide the built-ins
+(see D-PLUGIN-NATIVE). No native modules anywhere.
+
+## bbmodel format
+
+**D-LAYOUT — canonical in-memory layout = Blockbench 5.x layout.** Top-level `groups` array +
+outliner of uuid strings and `{uuid, isOpen, children}` nodes (format "5.0"). Legacy files (inline
+group data in the outliner, no `groups`) are lifted on parse: group data moves to `groups` (with
+`children: []` like Blockbench writes), the outliner node keeps `uuid, isOpen, children`, and
+`groups` is inserted right before `outliner`. Both layouts are read; only the current one is written.
+
+**D-FORMAT-VERSION — `meta.format_version` is never rewritten.** A 4.x file keeps its version when
+saved in the 5.0 layout: Blockbench 5 reads `groups` for any version, and keeping the old version
+makes it still apply its < 5.0 animation conversions (we do not convert keyframes). New models
+(templates) are written as "5.0".
+
+**D-LOSSLESS — scope of "lossless".** Every unknown key at every level is preserved in place and
+order; `serialize(parse(text))` is byte-identical for files written by Blockbench 5 with tab
+indentation (tested on the fixtures), and `parse(serialize(x))` is stable. Intentional repairs, all
+reported in `parseWarnings`: missing uuids generated; dangling outliner refs dropped; nodes missing
+from the outliner appended at root (Blockbench's own behaviour); missing `elements/textures/
+resolution/outliner` filled with defaults; `-0`/non-finite numbers serialize as `0`.
+Compressed (`<lz>`) projects are rejected (UNSUPPORTED) — rare, and decompressing needs LZUTF8.
+
+**D-FACE-TEXTURE — face `texture` stays a texture INDEX in memory**, as in the file
+(`Texture.all.indexOf`), `null` = explicitly none, absent = unassigned. `ModelDoc.addTexture` /
+`removeTexture` remap indices in every face. Engines use `doc.faceTextureUuid(face)` to read it.
+
+**D-LIMITS — parse caps:** 64 MiB text, JSON depth 256, 50 000 nodes, 256 textures; images ≤ 4096 px
+per side (checked from the PNG header before inflating). The node store may apply stricter caps.
+
+## ModelDoc
+
+**D-IDS — short ids.** Hyphen-less lowercase uuid prefix, 8 chars, lengthened until unique among
+ALL nodes and textures (one namespace, so an id never means both). Ids are stable while the uuid
+exists; adding a node whose uuid shares the 8-char prefix lengthens both (≈ n²/2³³ chance).
+`#id` forces id lookup; full uuids and unique uuid prefixes ≥ 8 chars also resolve.
+
+**D-PATHS — name paths.** Names joined by `/` from the root. Duplicate sibling names: every member
+of the set gets a 1-based index among same-named siblings in outliner order (`body/cube[1]`,
+`body/cube[2]`); the bare name is AMBIGUOUS (error lists the indexed paths). `/` and `\` inside names
+are escaped as `\/` and `\\`. A single segment without `/` matches an id first, then a node with that
+exact name ANYWHERE if unique (agents can say `"head"`); a leading `/` anchors it at the root.
+Glob filter (`matchPath`): `*`, `?` within a segment, `**` across segments; a segment pattern matches
+the canonical segment or the plain name. Labels (`$x`) are resolved through a map the op engine passes.
+
+**D-REVISION — revision token** = 48-bit non-cryptographic hash (two 32-bit lanes) of the canonical
+compact JSON, 12 hex chars. Independent of whitespace/indentation, equal across processes and
+machines; cached until a mutation. Collisions are negligible for optimistic concurrency.
+
+**D-COORDS — transforms.** Euler order ZYX (Blockbench `Format.euler_order` default; matrix
+Rz·Ry·Rx) in degrees around `origin`, for groups and elements; cube coordinates are absolute;
+meshes are `origin + R·vertex`. Group rotations are applied in every format (Java groups normally
+have none; validate flags them). Bounds include inflate and stretch, include hidden elements,
+exclude non-geometry elements (locators, null objects). `reparent` does not compensate coordinates
+(Blockbench behaviour). If a format turns out to use 'XYZ' order, the render engineer reports it.
+
+**D-PRIMITIVE-DEFAULTS — doc primitives are format-agnostic:** new group origin [0,0,0], cube
+origin = box center, six faces with UV [0,0,0,0] and no texture, `box_uv` = project setting. The op
+engine applies format-aware defaults (Java group pivot [8,8,8], auto UV) as stated in the op schemas.
+
+**D-CLONE — deep copies use a JSON round trip** (model data is plain JSON by invariant): ~15 ms vs
+~40 ms for `structuredClone` on the 2000-element model.
+
+## Tool contract
+
+**D-TARGET — model addressing.** All model tools take optional `file` and `project`. Headless:
+`file` (relative to `--root`) is required at runtime (INVALID_ARGUMENT with a hint naming model_list
+when missing); `project` ignored. Desktop: `project` (id from model_list) > `file` (open project
+saved at that path) > active project. One schema serves both modes, as the brief requires.
+
+**D-MODES — the tool list is identical in both modes.** `registerTools` registers all ten tools in
+the fixed order; actions that make no sense in a mode answer `WRONG_MODE` with a hint naming the
+alternative (e.g. headless `app_control select`).
+
+**D-PHASE2 — phase-2 items are absent from the schemas**, not stubbed: `model_script`, texture ops
+`noise`/`dither`/`paint_face`, glTF/GLB/OBJ export, and `model_history` `diff` (phase 1 = `list`,
+`revert`). An agent never sees an option that cannot work.
+
+**D-JAVA-ROTATION — `model_validate.java_version`** (default "latest"; since integration optional, defaulting to the project's java_block_version: D-INT-JAVA-VERSION) was added because Java's
+element rotation rules changed in 25w46a/1.21.11 (multi-axis, any angle). The brief asks for "the
+rules for the target game version"; Blockbench stores `java_block_version` in java_block projects,
+which validate may use as the default.
+
+**D-JAVA-ITEM — `java_item` template** uses Blockbench's single `java_block` format ("Java
+Block/Item") with a flat 16x16x1 cube; there is no separate item format id.
+
+**D-VIEWS — view names are camera positions; models face north (-Z)** like Blockbench's default
+camera: `front` sees north faces, `right` sees east (+X), `iso` = front-right-top, `iso_back` =
+back-left-top.
+
+**D-RENDER-DEFAULTS — 512 px per view, sheet long edge 1024 (cap 1568), thumb 256,** background
+`solid #3c3f45` (the brief gives no default; a solid mid-dark gray reads best for both light and dark
+textures; `checker`/`transparent` remain options). From the vision docs: 1568 px long edge is the
+standard-tier limit; 1024x1024 is never resampled.
+
+**D-SCHEMA-DEFS — shared schemas carry zod ids** (`.meta({id})`: NodeRef, Vec3, Rotation, UV,
+FaceSpec, TreeNode, Color...), so JSON Schemas use `$defs` + `$ref`. model_edit's input schema
+shrank from ~40 KB to ~17 KB (it loads upfront). Consequence: `@bbmcp/core` must be loaded once per
+process (zod's global registry rejects duplicate ids).
+
+**D-ERRORS — `BbmcpError {code, message, hint?, opIndex?, candidates?}`** with a fixed code list
+(contract/errors.ts). `toolErrorResult` returns `isError: true`, a one-glance text
+(`CODE (op N): message / Hint / Candidates`) and the same data in `structuredContent.error`
+(error results are not validated against the output schema; verified with the SDK). Stubs throw
+`BbmcpError('NOT_IMPLEMENTED')` (an `Error` subclass) instead of a bare `Error('not implemented')`
+so servers report them cleanly.
+
+**D-LABELS — symbolic refs.** `as` matches `^[A-Za-z_][A-Za-z0-9_]*$`; derived labels: add_tree
+mirror `$x` (original), `$x_l`, `$x_r`; duplicate `$x` = first copy, `$x_1..$x_N`; texture ramps
+`$ramp.N` as colors. Results map labels to short ids.
+
+**D-RESULT-SIZE — `anthropic/maxResultSizeChars: 200000`** on model_inspect and model_convert
+(Claude Code default threshold 50 000, ceiling 500 000); inspect still paginates (default 300 nodes).
+
+**D-ANNOTATIONS —** read-only: model_list, model_inspect, model_render, model_validate.
+model_edit, texture_edit, model_history (revert): destructive. model_convert: destructive
+(overwrite) and idempotent. app_control: not destructive. model_create: destructive since integration (D-INT-CREATE-DESTRUCTIVE). `openWorldHint: false`
+everywhere.
+
+**D-INSTRUCTIONS —** one `serverInstructions(mode)` (< 4000 chars, tested): what the server does,
+the 5-step loop, then the rules (units, absolute coordinates, Java/Bedrock limits, axes, revisions).
+
+## Desktop
+
+**D-DESKTOP-ADAPTER — plan (superseded: confirmed with live patching and no codec fallback, see "plugin" below).** Compile the live project to
+bbmodel JSON (`Codecs.project.compile({raw: true})`), run the same core op engine on a `ModelDoc`,
+compute `diffDocs(before, after)`, then apply the structural diff to live Blockbench objects inside
+one `Undo.initEdit`/`Undo.finishEdit` (one Ctrl+Z per batch). Reason: one op engine, one behaviour,
+headless-testable. Fallback if patching live objects is impractical: rebuild via the project codec
+inside the undo edit. The plugin engineer records the outcome here.
+
+**D-PLUGIN-NATIVE — resolved (see "plugin" below: `net` via requireNativeModule + own HTTP/1.1 layer; pngjs with shims).** Original note: The placeholder bundle (`build.mjs`) marks Node built-ins external.
+The plugin engineer must choose between `requireNativeModule` shims (permission prompts) and a
+canvas `PngCodec` + Blockbench's own HTTP access, and record it.
+
+## Integration (integrator, 2026-12-07)
+
+Changes made while integrating the six modules. Contract changes are listed first; each says why.
+
+**D-INT-EDIT-LINTS — `model_edit` output gained `lints`** (`'ran' | 'disabled' | 'unavailable' |
+'failed'`, optional). Contract addition requested by the ops engineer and flagged by its watcher:
+without it an agent cannot tell "no warnings" from "lints skipped". `buildEditOutput` copies
+`ApplyOpsResult.lints`; both servers return it.
+
+**D-INT-JAVA-VERSION — `java_version` is optional (no `"latest"` default)** in `model_validate`,
+and added (optional) to `model_convert` for Java export. Supersedes the default of D-JAVA-ROTATION:
+with `.default('latest')` the project's `java_block_version` was never used. Omitted = the model's
+`java_block_version`, else latest (1.21.11). `java_item` export calls `exportJava({kind: 'item'})`
+(writes `gui_light`, never `ambientocclusion`), `java_block` uses `kind: 'block'`.
+
+**D-INT-ROTATION-TEXT — Java rotation wording.** `contract/model-ops.ts` (`rotation` field),
+`contract/instructions.ts` and the reference resource now say: before 1.21.6 one axis, -45..45 in
+22.5 steps; 1.21.6-1.21.10 one axis, any angle in -45..45; 1.21.11+ any axes, any angle. The
+1.21.6 step (snapshot 25w16a) was re-checked by the integrator on the Minecraft Wiki page
+"Java Edition 25w16a" ("Block model rotations are no longer limited to multiplies of 22.5" ... "any
+angle from -45 to +45"); the 25w46a change is in SOURCES.md.
+
+**D-INT-CREATE-DESTRUCTIVE — `model_create` is `destructiveHint: true`.** With `overwrite: true` it
+replaces an existing file (headless snapshots the old file to history first). Supersedes the
+model_create part of D-ANNOTATIONS.
+
+**D-INT-CONVERT-OUTPUT — written files come back as `resource_link`s.** Headless and desktop
+`model_convert` exports return one `resource_link` per written file (`file://` URI of the real path,
+name, mime type) plus the text summary; `format: "png"` also returns a small inline preview (long
+edge <= 256 px, nearest) so the agent sees what was written without a second call. Default outputs
+next to the model: `<name>.json` (Java), `<name>.geo.json` (Bedrock) with texture PNGs beside them,
+`<name>_render.png` (render; `_render` avoids colliding with a texture PNG named after the model).
+Every target is checked first (FILE_EXISTS before anything is written unless `overwrite`). Inline
+JSON is refused above 150 000 characters (LIMIT_EXCEEDED, hint: write files). A Java export `out`
+must end in `.json`.
+
+**D-INT-HEADLESS-CLI — flags:** `--root` (required, realpath), `--read-only`, `--render-default
+none|thumb|sheet` (default thumb), `--history-limit <n>` (default 20, 0 = off), `--max-file-mb <n>`
+(default 32; the node layer's error hints were renamed from `--max-file-bytes`), `--blockbench
+<path>` (also `$BLOCKBENCH_PATH`), `--allow-scripts` refused with a phase-2 message, `--help`,
+`--version`. Exit codes: 2 usage, 1 bad root. Node's `enableCompileCache` was measured and rejected
+(slower here: 595-656 ms vs 507-516 ms for `--version`).
+
+**D-INT-HEADLESS-TOOLS.**
+- Every tool needs `file` (INVALID_ARGUMENT with the hint "Pass "file": a .bbmodel path relative to
+  the root (see model_list)."). `model_create` appends `.bbmodel` when missing.
+- `model_list` reads name and format from the first 8 KiB of each file (no full parse).
+- `model_edit` / `texture_edit` save with `ifRevision` = the revision just loaded (a concurrent
+  change on disk between load and save gives REVISION_MISMATCH) and a one-line history summary.
+- `model_render compare: "previous"` uses the newest history snapshot whose revision differs from
+  the current one; this needed `ModelStore.snapshot(file, revision)` (new, read-only).
+- `model_convert import`: Java texture PNGs are looked up inside the root next to the JSON
+  (`<leaf>.png`, `<link path>.png`) and in the resource-pack layout
+  (`assets/<ns>/models/...` -> `assets/<ns>/textures/<link>.png`); Bedrock: `<name>.png` next to the
+  `.geo.json`. The new `.bbmodel` is written next to the source unless `out` is given.
+- `app_control`: `open_in_desktop` (headless) and `project_info` (headless: name, format,
+  resolution, counts, size, mtime); `select` / `frame` / `save` / `save_as` answer WRONG_MODE with
+  the alternative.
+- `texture_edit import_png` reads through `PathGuard.resolveReadSync` with the size cap.
+
+**D-INT-OPEN-IN-DESKTOP — launching Blockbench.** Only files inside the root (PathGuard read) with
+a `.bbmodel`/`.json` extension; the executable comes from `--blockbench`, `$BLOCKBENCH_PATH`, or the
+standard install paths (Windows `%LOCALAPPDATA%\Programs\Blockbench\Blockbench.exe`, then Program
+Files; macOS `/Applications` and `~/Applications` app bundles; Linux `blockbench` on PATH, snap,
+`/opt/Blockbench`); spawned directly with `shell: false`, `detached`, `stdio: 'ignore'`, the absolute
+file path as the only argument. Not found = NOT_FOUND naming the paths tried. Tests inject the
+environment and the spawner; no test starts a real app. On the integration machine the Blockbench
+install folder exists but is empty, so a real launch was not verified.
+
+**D-INT-RESOURCES — URIs.** `bbmodel://{+path}` (outline, text/plain; listed for up to 200 models)
+and `bbmodel://{+path}/textures/{name}` (PNG blob). `{+path}` (RFC 6570 reserved expansion) is used
+instead of the brief's `{path}` so the path keeps its `/`; the textures template is registered first
+because the SDK matches templates in registration order. Text resources: `bbmcp://reference/
+java-block`, `bbmcp://reference/bedrock-entity` (rule lists generated from `RULES`, so they never
+drift from model_validate) and `bbmcp://guide/style`. Prompts: `new-model` (subject, format),
+`review` (file), `texture-pass` (file, style).
+
+**D-INT-PROTOCOL — negotiated versions (recorded by tests).** Headless over real stdio and the
+plugin over real HTTP: a client with `versionNegotiation: {mode: 'auto'}` gets **2026-07-28**
+(modern era); a default (`legacy`) client gets **2025-11-25**. Note: the SDK client's stock
+`StdioClientTransport` runs the 2026-07-28 probe on a separate short-lived process, so a modern
+stdio connect spawns the server twice (~950 ms here vs ~500 ms in place).
+
+**D-INT-TEXTURE-FIXES (watcher alerts).** `applyTextureOps` re-parses each op with the contract's
+`TextureOp` (zod defaults for raw callers; `INVALID_OP`, or `LIMIT_EXCEEDED` for too-large values,
+with `opIndex`). `import_png` is capped at `LIMITS.maxTextureSide` (1024) like create/resize
+(supersedes the texture README's 4096). A `ramp` on a transparent base is INVALID_OP (it produced a
+black ramp). `renderUvOverlay` now keeps the long edge within `size` (textures larger than `size`
+are downscaled, nearest); `texturePreview` itself is unchanged (1:1 for large textures).
+
+**D-INT-NODE — store notes.** `ModelStore.save` documents that the saved doc becomes shared with the
+cache (callers must not mutate it after saving; the op engines always clone). README corrected: the
+depth cap runs after `JSON.parse` (bounded by the byte cap checked before reading; V8's JSON.parse is
+not recursive). Added `snapshot(file, revision)`.
+
+**D-INT-PLUGIN-FOLDING — outliner folding no longer changes the desktop revision.** The compiled
+document normalizes group/outliner `isOpen` to false; the patcher restores each group's live
+`isOpen` before `Outliner.loadJSON` (which sets `isOpen = !!item.isOpen`, Blockbench
+`js/outliner/outliner.js`), so edits never collapse the outliner. Resolves the plugin engineer's
+`isOpen` request without a foundation change.
+
+**D-INT-UVSIZE — rejected for now: no format-aware `doc.uvSize` foundation helper.** The renderer
+applies Blockbench's per-format UV-size rule itself (D-RENDER-UVSIZE); texture overlays and
+validate use `TextureInfo.uvWidth`. They agree for every fixture and every Blockbench-written
+Java/Bedrock file; they only differ for a stale `uv_width` in a non-per-texture format. Changing the
+frozen `doc/` for that edge case was not worth the risk at integration time; follow-up item.
+
+**D-INT-TESTS — test layout and commands.**
+- `npm test` = `tsc -b` (builds every dist, so the stdio tests spawn a current CLI) + `vitest run`
+  (all unit/integration tests, perf files excluded) + `vitest run --config vitest.perf.config.ts`
+  (every `perf*.test.ts`, one file at a time). Timing budgets failed only when perf files ran in
+  parallel with 30 other workers; the inspect and lint budgets were moved from `inspect.test.ts` /
+  `validate.test.ts` into `inspect/perf.test.ts` / `validate/perf.test.ts`.
+- `packages/plugin/test` is now a composite project referenced by the root `tsconfig.json`, so
+  `npm run typecheck` covers the plugin tests (it was standalone with `paths`).
+- Golden files live in `packages/core/test/render/golden/` and `packages/core/test/fixtures/convert/`
+  (module engineers' choice), not `test/golden/<module>/`. `test/render/__out__/` is review output
+  (gitignored).
+- `npm run eval` runs `packages/headless/eval/round-trip.mjs` against the built CLI and writes the
+  review renders to `examples/renders/`.
+
+**D-INT-RESULT-SIZE — inspect default page vs the 2k-token target.** The default outline page (300
+lines) of the 2000-element model is 13 915 characters (about 3.5k tokens): above the brief's "about
+2k tokens by default", far below the 25k cap. Kept: a smaller page costs agents extra turns on
+medium models, which the brief ranks higher; `limit` and `path` reduce it.
+
+## Module decisions (merged from the module READMEs by the integrator)
+
+The module READMEs stay the detailed reference; their decision sections are copied here verbatim (headings demoted). Where an integrator entry (D-INT-*, above) changed a module decision, the integrator entry wins.
+
+### ops/ and inspect/ (ops engineer)
+#### Design decisions (D-OPS-*) — for the integrator to merge into docs/DECISIONS.md
+
+**D-OPS-VALIDATE-OPS — every op is re-parsed with the contract's `ModelOp` inside `applyOps`.**
+Servers already validate, but the desktop adapter and tests pass raw objects; parsing applies zod
+defaults (`count`, `padding`, `grow_texture`, `face`, `axis`, `rename`) and turns schema failures
+into `INVALID_OP` with `opIndex`. Unknown op names get nearest-name candidates. Unknown extra keys
+are stripped silently (zod default), not rejected.
+
+**D-OPS-ERRORS — error shape.** Every failure in op *i* is a `BbmcpError` with `opIndex: i` and a
+message prefixed with the op name (`update: No node "bdy" under "lantern".`). `NOT_FOUND`/`AMBIGUOUS`
+keep the nearest-name `candidates` computed by `ModelDoc.resolve` (edit distance). Doc primitives
+throw `INVALID_ARGUMENT`; inside a batch it is re-coded `INVALID_OP`. Other exceptions become
+`INTERNAL`. `REVISION_MISMATCH` is checked before cloning and has no `opIndex`. A cap of 50 000 nodes
+(the parse cap) gives `LIMIT_EXCEEDED`.
+
+**D-OPS-LINTS — validate integration.** `lintNodes(work, touched)` runs once after the batch on the
+nodes created or modified that still exist. `ApplyOpsResult.lints` reports `ran` / `disabled`
+(`validate:false`) / `unavailable` (lintNodes threw `NOT_IMPLEMENTED`: lints skipped, no warning) /
+`failed` (any other throw: an `info` issue `lint.unavailable` is returned; lints never fail a batch).
+`options.lint` injects another function (tests use it).
+
+**D-OPS-REFS — fast addressing.** Structural ModelDoc mutations invalidate its derived indexes;
+`resolve()`, `node()`, `descendants()` rebuild them (~8 ms on 2000 nodes). The engine keeps its own
+uuid → data/kind map, walks subtrees through `ModelDoc.children()`, resolves `$labels`, short ids and
+uuids without a rebuild (ids from the input doc: model ops never change ids of existing nodes), and
+resolves textures against the input doc (model ops never add/remove/rename textures). Name paths
+still go through `ModelDoc.resolve` (one rebuild after each structural change). Change lines are
+rendered after the batch so short ids of created nodes cost one index build in total.
+
+**D-OPS-REMOVED — `removed`** lists the roots of deleted subtrees that existed before the batch,
+with their path at deletion time. Nodes created and deleted in the same batch appear nowhere
+(not in `created`, `labels` or `removed`).
+
+**D-OPS-DRYRUN — dry run.** `buildEditOutput(r, {dryRun: true})` reports `revision` =
+`previous_revision` (nothing was saved; an `if_revision` after a dry run must use that value).
+
+**D-OPS-CUBE-UV — UVs of new cubes.** Faces with a texture and no explicit `uv` are packed on that
+texture (per-face: one island per face at 1 texel per model px by default; box UV cubes: the box
+footprint, unless `uv_offset` is given). Faces without a texture get a size-correct UV at `[0,0]`
+(`[0,0,w,h]`, 1 UV px per model px) so that a later assign_texture / auto_uv has the right
+proportions. Explicit face UVs on a box UV cube are refused (`INVALID_OP`, hint: uv_offset or
+`box_uv:false`).
+
+**D-OPS-BOXUV — box UV layout copied from Blockbench** (`js/outliner/types/cube.js`,
+`updateUV` with `box_uv`): size floored per axis (Blockbench does unless the format sets
+`box_uv_float_size`); faces east `(0,d)`, west `(d+w,d)`, up `(d+w,d)` size `(-w,-d)`, down
+`(d+2w,0)` size `(-w,d)`, south `(2d+w,d)`, north `(d,d)`; `mirror_uv` flips every face and swaps
+east/west. Footprint `2(d+w) x (d+h)`. Box UV faces whose texture is `null` are skipped, as in
+Blockbench. Resizing a box UV cube (update set/grow) re-lays its faces.
+
+**D-OPS-AUTOUV — auto_uv.** Mode default: box for box-UV cubes, per_face otherwise; the mode is
+written to the cube's `box_uv`. Meshes always get planar per-face UVs (projection on the dominant
+normal axis). Texture: `texture` is assigned to every face; otherwise faces without a texture get
+the element's first face texture, else the first project texture; faces whose texture is `null`
+(explicitly hidden) are skipped. Density (texels per model px, default `texture width / uv width`)
+applies to per-face and mesh islands; **box mode ignores density** (box UV is 1 UV px per model px
+by definition). Islands are rounded to whole texels (min 1 when the face has area) and placed on
+the texel grid by a shelf packer (tallest first) that skips texels already used on the same
+texture by faces outside the target; `padding` separates the packed islands (not the existing
+UVs). When the islands do not fit and `grow_texture` (default true), the texture doubles on both
+sides (power-of-two steps, kept square-proportional because Java reads a taller-than-wide texture as
+an animation strip) up to `LIMITS.maxTextureSide` (1024):
+- per-texture UV formats (`free`): the texture canvas grows (pixels stay top-left) with its
+  `uv_width/uv_height`, so every existing UV samples the same pixels;
+- shared-resolution formats (Java, Bedrock...): the project `resolution` doubles too, the grown
+  texture is canvas-grown and every OTHER texture is upscaled (nearest) so its UVs keep mapping.
+A texture whose pixels are not embedded (external file) cannot grow: `INVALID_OP` with a hint. The
+same packing (with growth) is used when add_cube / add_mesh auto-map textured faces.
+
+**D-OPS-UVCACHE — occupancy cache.** Packing needs the texels used by every other face on the
+texture; rebuilding that per add_cube cost ~5 ms on the 2000-element model. A per-batch grid per
+texture is reused while a "UV generation" counter is unchanged; creations extend it; delete,
+set_uv, assign_texture, auto_uv, box UV resizes, explicit UVs and texture growth invalidate it.
+Copies (duplicate/mirror) reuse rectangles already marked and do not invalidate it.
+
+**D-OPS-MIRROR — reflection.** Across the plane `axis = p`: positions reflected (`2p - x`),
+rotations keep the mirror-axis component and negate the two others (S·R·S for Euler ZYX), mesh
+vertices reflected with face windings reversed (outward normals), cube faces of the mirror axis
+swapped (east↔west for x, north↔south for z, up↔down for y), `cullface` swapped likewise, and
+face UVs flipped so the texture reads mirrored: u flips on every face for x; for z, u flips on the
+four sides and v on up/down; for y, v flips everywhere. Box UV cubes mirrored on x toggle
+`mirror_uv` and keep `uv_offset` (Minecraft's mirrored limbs); on y/z box UV cannot express the
+mirror and is left unchanged. Default plane: 8 in `java_block` (non-centered grid), else 0
+(`options.mirrorPlane` overrides).
+
+**D-OPS-ADDTREE-MIRROR — add_tree mirror.** Each node is classified from its spec: a cube is on a
+side when its from/to range lies on one side of the plane (touching allowed), a group when all its
+children and its pivot (when off the plane) are on the same side. Rotations are ignored for this
+classification. A one-sided subtree is created once, then mirrored as a whole right after it (UVs
+shared and flipped, like the `mirror` op). Names: every node of the original half without a side
+marker gets the root's marker (`_l` by default; a root named `arm_r` makes its children `hand_r`),
+the copy swaps markers (`arm_r` → `arm_l`, `hand_r` → `hand_l`). Straddling nodes are created once
+and their children are classified one by one. Labels: `$x` = original, `$x_l` / `$x_r` = the node
+whose name carries that side. The `mirror` op renames every node of the copy the same way
+(`rename: false` keeps names) and labels `$as` = first copy (`$as_1..N` when several targets).
+
+**D-OPS-DUPLICATE — duplicate.** Copies are inserted right after the original when they stay in
+the same parent (else appended). Copy *i* is rotated by `rotate_step·i` around `pivot` (default:
+the target's pivot): its root's origin moves to `pivot + R(origin - pivot)`, its rotation becomes
+`R ∘ rotation` (single-axis rotations about the same axis simply add, e.g. 225 rather than -135;
+otherwise composed through the matrix, rounded 1e-4), and its geometry and descendants shift with
+the origin so the subtree turns rigidly; then it is translated by `offset·i`. Only the root is
+renamed (`name` template with `{i}`, default `<name>_<i>`).
+
+**D-OPS-UPDATE — update.** `set` then `move`, `grow`, `rotate_by`. Allowed `set` fields per kind:
+groups name/origin/rotation/color/visibility/export/mirror_uv/shade; meshes and other element
+types name/origin/rotation/color/visibility/export; cubes everything. `set.from` alone keeps `to`
+(it resizes; use `move` to translate); `set.size` keeps `from`; `to`+`size` together is refused;
+`to < from` is refused. `move` on a group moves its subtree; `grow` only on cubes; an all-zero cube
+rotation is dropped (Blockbench writes it only when non-zero).
+
+**D-OPS-PIVOT — set_pivot.** Named pivots (`center`, `bottom_center`, `top_center`) are points of
+the node's own unrotated geometry: the cube box, the mesh vertices, or a group's content expressed
+in the group frame. When the node is rotated, its geometry (cube box, group descendants, mesh
+vertices) is shifted by `(I - R⁻¹)·Δ` so nothing moves in world space. Coordinates are rounded to
+1e-4 (world positions then match within ~1e-4).
+
+**D-OPS-UVOPS — set_uv / assign_texture.** Group targets expand to the elements below them.
+`set_uv`: per-face `uv`/`rotation` only on per-face cubes, `uv_offset`/`mirror_uv` only on box UV
+cubes (else `INVALID_OP` naming the alternative); meshes targeted directly are refused.
+`assign_texture`: meshes are covered only with `faces: "all"` (face names do not apply to them;
+the change line counts skipped elements).
+
+**D-OPS-DIFF — DocDiff replay protocol.** Replay in the order removed, added, moved, updated,
+textures, project:
+- `removed`: roots of subtrees absent from `after` (removing a node removes its subtree).
+- `added` (pre-order of `after`): new nodes, plus nodes present in both whose `before` ancestor is
+  removed (they die with it and are re-created with the same uuid and their final data).
+- `moved`: for every parent whose final children are not exactly "surviving children in the same
+  order + appended additions", ALL its final children as `(uuid, parent, index)`; replaying each as
+  "move under parent at index" in array order yields the exact order. A parent that only gained
+  children at the end, or only lost children, needs no entry.
+- `updated`: changed top-level keys of nodes in both (deep comparison, `undefined` = deleted key).
+- textures by uuid (order assumed stable: model ops never reorder textures); `project`: changed
+  top-level keys other than elements/groups/outliner/textures (e.g. `resolution` after growth).
+The tests replay diffs on a simulated live tree and compare with `after`.
+
+#### inspect/ decisions (D-INSPECT-*)
+
+- Outline line formats exactly as in the JSDoc; additions: meshes also print `r…` when rotated and
+  a `t…` token, other element types print `name #id <type> @origin [r…]`. Texture names drop
+  `.png` (texture refs accept both). Indentation is relative to the shallowest listed node, so a
+  filtered page starts at column 0.
+- `detail: "full"` data omits `uuid` (agents use short ids) and the meaningless `children: []` of
+  5.0 group records; `fields` keeps `name` always. Data is a deep copy.
+- Cursor = base64 of `{r: revision, o: offset, p: path}`; a cursor from another revision or
+  another `path` filter → `INVALID_ARGUMENT` with "restart without cursor". `path: "**"` = all.
+- `InspectRequest` keeps the contract's parsed type (`detail`, `limit` required); the function
+  still defaults them (`outline`, 300) for robustness.
+
+### render/ (render engineer)
+#### Decisions and deviations (for the integrator → docs/DECISIONS.md)
+- **D-RENDER-ALPHA — alpha test at 128/255 (1/2).** Blockbench discards texels with
+  `alpha < 0.01` (`texture.frag.glsl`) and alpha-blends the rest (`transparent: true`). Without
+  depth sorting, blending is order-dependent, so (as the task specifies) texels below 1/2 are
+  discarded and the rest drawn opaque. The render stub's "~0.05" note is superseded.
+- **D-RENDER-SHADE — cube `shade: false` disables the light (factor 1).** Blockbench's viewport
+  ignores the per-cube flag (shading is a global setting) but Minecraft renders such elements
+  unshaded; the task asks for no shading there.
+- **D-RENDER-NGON — n-gons (> 4 vertices) are fan-triangulated.** Blockbench only draws tris and
+  quads; drawing n-gons keeps imported/edited meshes visible.
+- **D-RENDER-UVSIZE — UV space per Blockbench format rules** (above), not always
+  `TextureInfo.uvWidth/uvHeight` (which falls back to `uv_width` whenever present). Identical for
+  every file where `uv_width` equals the resolution (all fixtures and Blockbench-written Java/Bedrock
+  files); differs only for stale `uv_width` values in non-per-texture formats, where Blockbench uses
+  the resolution.
+- **D-RENDER-REFS — `highlight` / `only` NodeRefs are resolved with `doc.resolve`** when the caller
+  did not pass `highlightUuids` / `onlyUuids` (those still win), so a direct call never silently
+  ignores them.
+- **D-RENDER-SINGLE — `layout: "single"` with more than one tile is INVALID_ARGUMENT** (views > 1,
+  uv, reference or compare).
+- **composeSheet signature widened (compatible):** tiles may contain `null` (empty cell) and
+  `opts.columns` fixes the column count (used by compare).
+- **Golden directory:** `packages/core/test/render/golden/` (as assigned by the lead), not
+  `test/golden/render/` as the stub README said.
+- Untextured faces: flat pastel marker color (no `missing.png` pattern).
+
+### texture/ (texture engineer) — D-TEXTURE
+#### Behaviour and decisions
+- **Atomicity.** Ops run on `doc.clone()`; pixels of every touched texture are decoded once into a working
+  `Image` cache and re-embedded (PNG data URL via `textureSourcePatch`) only after the last op succeeds.
+  Any throw discards the clone; the first failing op's error carries `opIndex`.
+- **uv size.** `create` and `import_png` (new texture) set `uv_width/uv_height` to the *project resolution*
+  (brief). `resize` and `import_png replace` leave uv size untouched. `width/height` always equal the PNG size.
+  Consequence: a 64x64 texture created in a 16x16 project covers UV space 16x16; set the project resolution
+  first (model_edit) when the texture should map 1:1.
+- **Texture ids.** New textures get the lowest unused numeric `id` >= texture count (Java `#0`, `#1` variables).
+- **Names.** `.png` appended, `_2`, `_3` on collision.
+- **Regions** (fill, outline, gradient, rect, line): clipped to the texture; a region/line/rect that lies
+  entirely outside is `INVALID_OP` (almost certainly a coordinate mistake). `outline` reads the source pixels
+  from a snapshot, so it does not grow recursively; outline pixels may fall just outside the region.
+- **pixels.** Rows may differ in length (stub rule). `.` and space not in the palette leave the pixel
+  unchanged; any other unknown character is `INVALID_OP` naming `rows[i], column j` and listing the palette keys.
+  A palette key defined for `.`/space paints. Clipped pixels are counted in the change summary; if *all*
+  pixels are outside the texture it is an error. Columns are counted in code points.
+- **gradient.** Premultiplied-alpha interpolation (a transparent end does not darken the other color);
+  `steps` quantizes to evenly spaced bands including both end colors; diagonal runs top-left → bottom-right.
+- **ramp.** See `makeRamp`: OKLCH, base kept exactly at tone `floor((n-1)/2)` when the lightness window fits
+  (else the window slides inside L 0.08..0.97); total spread `contrast * 0.7` L; hue rotates toward 265°
+  (violet-blue, OKLCH) for shadows and 95° (yellow) for highlights by up to `hue_shift`; chroma -20 % at the ends;
+  out-of-gamut tones lose chroma (not channel clipping). Neutral greys have no hue, so they are not tinted.
+  The stub text says hue targets "~240°/~60°" (HSL-style); OKLCH hues were used instead.
+- **import_png.** Bytes come only from `options.readPng`; absent → `WRONG_MODE`. Decoded size is capped by
+  `MAX_IMAGE_SIDE` (4096), not by `maxTextureSide` (that cap applies to create/resize).
+- **Preview.** Integer factor `max(1, floor(maxEdge / longEdge))` (textures bigger than `maxEdge` are returned
+  1:1, never downscaled); 8 px grey checker below, source-over blend. `renderUvOverlay(doc, uuid, size)` is
+  `texturePreview` with `maxEdge = size` and the overlay; the tile is not padded to a square.
+- **UV overlay.** One 1 px outline per face using the texture, drawn *inside* the face rectangle
+  (`[round(u1*s), round(u2*s)-1]`), color cycled per element. Box-UV cubes (`cube.box_uv ?? meta.box_uv`) use the
+  unfolded layout from `uv_offset` and size (w,h,d floored like Blockbench's `size(axis, 'box_uv')`):
+  up `(u+d, v, w, d)`, down `(u+d+w, v, w, d)`, east `(u, v+d, d, h)`, north `(u+d, v+d, w, h)`,
+  west `(u+d+w, v+d, d, h)`, south `(u+2d+w, v+d, w, h)`; `mirror_uv` swaps east/west. The stored face uv is
+  ignored in box-UV mode. Meshes: the polygon of each face. Labels use `drawText` from `../render`
+  (dark shadow + element color), placed by `layoutUvLabels` after every outline is drawn:
+  `element:face` inside the face when it fits (biggest faces first); an element left without one gets
+  its name alone inside its biggest face with room, else next to its faces in empty space; the other
+  faces get their face name, then the initial N/E/S/W/U/D. A label stays inside its face's outline box (1 px from
+  the outline; for a mesh polygon, its bounding box) or, for a name placed next to the faces, clear
+  of every outline, and labels keep 1 px apart (where UVs overlap, another face's outline can cross
+  an inside label); a face too small for all of them keeps its outline only. `reserve` (in a sheet the overlay is
+  drawn at its final cell size, `sheetCellSize`, with `captionBox('uv', cell)`) keeps the corner
+  under the tile caption free of labels. (Until 0.2.0 every `element:face`
+  went at the face's top-left corner, so narrow and stacked faces piled up into unreadable text.) If
+  `drawText` throws `NOT_IMPLEMENTED`, labels are skipped for the whole overlay and the rectangles
+  still draw.
+- **Direct callers must pass zod-parsed ops** (defaults such as `x`/`y` of `pixels`, `filled`, `mode`,
+  `tones` are applied by the tool schema, not here).
+
+### validate/ (validate/convert engineer) — D-VALIDATE
+#### Java rotation rules (looked up 2026-12-07)
+| Java version | Rotation of an element |
+|---|---|
+| before 1.21.6 (before 25w16a) | one axis, angle in {-45, -22.5, 0, 22.5, 45} |
+| 1.21.6 to 1.21.10 | one axis, any angle within -45..45 |
+| 1.21.11 (25w46a) and later (also 26.x) | any axes (`x`,`y`,`z`, applied X then Y then Z), any angle; `axis`+`angle` still accepted and wins when both are present |
+
+Element `from`/`to` stay within -16..32 on every axis in all versions. Item models follow the same
+table (the wiki's older "-45..45" item note is covered by the first two rows). Group rotation does not
+exist in Java models.
+
+#### Decisions and deviations
+- **Version source.** `javaVersion` omitted = the project's `java_block_version`, else `latest`
+  (= 1.21.11 rules). The contract currently defaults `java_version` to `"latest"`, which makes the
+  project key unreachable from the tool; see contract change request in the report. `lintNodes`
+  always uses the project key.
+- **`lintNodes`** runs `FAST_RULES` on the given nodes (groups expand to descendants) and returns
+  error/warning only; z-fighting is checked against all neighbours through plane buckets (about 20 ms
+  for 200 touched nodes on the 2000-element model).
+- **Z-fighting** only compares axis-aligned cubes (no own or inherited rotation) with visible,
+  same-facing faces on the same plane (1/1000 px) and positive overlap; opposite faces touching are
+  fine. No suggested op (the right fix depends on the artist's intent).
+- **Suggested ops** are produced only when unambiguous and are all valid `ModelOp`s (tested against
+  the contract schema): clamp bounds (`update set from/to`), snap angle (`update set rotation`),
+  `rename` for duplicates, `delete` for line/point cubes, `assign_texture` for unassigned faces,
+  `set_uv` to shift an out-of-range UV rectangle that fits, `set_uv uv_offset` to re-derive box UV
+  faces, `auto_uv per_face` for zero-area UVs, `set_pivot center`, `add_group`+`reparent` for Bedrock
+  root elements, `mirror` for a missing `_l`/`_r` partner. None for z-fighting, texel density,
+  floating, unused textures (not model ops).
+- **Texel density** compares per-element medians against the model median (needs 3 measured
+  elements) and gives no op: `auto_uv` repacks islands, so applying it to one element could overlap
+  others. The message names the density to pass to `auto_uv`.
+- **Bedrock box UV** is judged from `uv_offset` + cube size (that is all Bedrock stores); face-UV
+  mismatches within 1 px are tolerated because Blockbench rounds box sizes.
+- `bedrock.bone_name_unique` is case-insensitive (Blockbench keys bones by lower-case name);
+  `lint.duplicate_name` skips bones in Bedrock models so the same defect is reported once.
+- `lint.missing_symmetry` matches `l`/`r`/`left`/`right` tokens split on `_ - . space`, skips
+  descendants of an already reported node, and tests mirror images across x or z by size and the
+  other two center coordinates (tolerance 0.01 px). The suggested mirror plane is 8 for Java, 0 else.
+
+### convert/ (validate/convert engineer) — D-CONVERT
+#### Java (follows Blockbench `java_block.ts`)
+- Output keys: `format_version` (target version, as Blockbench writes `java_block_version`), `credit`,
+  `parent`, `ambientocclusion` (only `false`, blocks only), `render_type`/unknown root fields,
+  `texture_size` (when the resolution is not 16x16), `textures`, `elements`, `gui_light` (items only),
+  `overrides`, `display`, editor `groups`.
+- Textures: variable = texture `id` (else index, made unique); value = `[namespace:][folder/]name`
+  without extension (no folder invented when unknown); `particle` = the texture flagged particle.
+  PNGs come back in `textures[]` (`fileName`, `ref`).
+- Rotation per target version (see validate/README.md): `angle`/`axis` for one axis within the
+  limits, `x/y/z` for 1.21.11+ multi-axis or angles beyond 45; older targets keep the dominant axis
+  and snap/clamp the angle (reported as `rotation_multi_axis` / `rotation_adjusted`).
+- Group rotation: Java has none. Rotations of ancestor groups are merged into the cube's rotation
+  (`group_rotation_baked`); one rotated group alone reuses its pivot, several are composed and the
+  pivot solved on the rotation axis (nearest to the cube's own pivot). A composition that is a screw
+  motion is not a rotation: group rotation is dropped (`group_rotation_dropped`).
+- Dropped and reported: meshes (`mesh_dropped`), other element types (`element_dropped`), `stretch`;
+  warned: cubes outside -16..32 (`element_out_of_bounds`), faces written as `#missing`
+  (`face_without_texture`), unreadable textures (`texture_missing`).
+- Import reads `axis/angle` and `x/y/z` (axis/angle wins), face `uv` (scaled from 0..16 to the project
+  resolution, default UVs from the element position as vanilla does), texture aliases (`#other`),
+  `particle`, `groups`, `display`, `parent` (kept, not resolved: `parent_not_resolved`),
+  `texture_size`. Textures without bytes are created without pixels (`texture_missing`); undefined
+  variables become empty textures (`texture_unresolved`). Generated item models (`layer0`) are not
+  expanded into geometry (`generated_item_not_expanded`).
+
+#### Bedrock (follows Blockbench `bedrock.js`)
+- X mirroring: cube `origin = [-to.x, from.y, from.z]`, bone/cube `pivot = [-x, y, z]`, rotation
+  `[-rx, -ry, rz]`; import applies the inverse.
+- `format_version` 1.12.0; 1.16.0 when a bone has a binding; 1.21.0 when a per-face UV has a rotation
+  (Blockbench's selection). Description: `identifier` (`geometry.<id>`, default
+  `model_identifier`/name), `texture_width/height` (= resolution), `visible_bounds_*` (Blockbench's
+  `calculateVisibleBox`, never below the project `visible_box`).
+- Bones: outliner pre-order with `parent` by name; loose root elements go into `bb_main`; duplicate
+  names are made unique (`bone_renamed`). Cubes: box UV -> `uv: [u, v]` (+ `mirror` when it differs
+  from the bone), else per-face `uv`/`uv_size` (faces with texture `null` omitted, up/down with the
+  flipped corner convention). `inflate`, locators and null objects are kept.
+- Reported: cube names (Bedrock stores none; import names cubes after their bone) as
+  `cube_names_dropped`, meshes, other elements, `stretch`, `display`, several textures
+  (`multiple_textures`).
+- Import reads `minecraft:geometry` and legacy top-level `geometry.*` (default 64x32), selects by
+  identifier (NOT_FOUND with candidates), tolerates bones listed before their parent, missing or
+  cyclic parents (`bone_parent_missing`), reports texture meshes, poly meshes and inheritance. Box UV
+  cubes get Blockbench's face layout (north/east/south/west/up/down at u,v offsets; `mirror` flips
+  each face and swaps east/west - reconstructed from `mapAutoUV`, not verified against the source).
+
+#### Decisions and deviations
+- Goldens live in `test/fixtures/convert/*.json` (task statement) instead of `test/golden/convert`.
+  Regenerate with `UPDATE_GOLDEN=1 npx vitest run packages/core/test/convert`, then review the diff.
+- Texture folder: the exporter never invents `block/` or `item/`; a texture without folder is
+  written as its bare name. The integrator may want to default a folder from `kind`.
+- Vanilla default face UVs on import (north `[16-x2,16-y2,16-x1,16-y1]`, ...) were written from
+  knowledge of `BlockElement` and cross-checked only with the wiki sentence "generated from the
+  element's position"; Blockbench uses the same idea (`autouv = 2`).
+- `ExportedTexture.ref` is the JSON value (`block/lantern`, `textures/entity/creature`), not `#0`.
+
+### node/ (node engineer) — D-NODE
+#### Path guard: how it works
+1. **Lexical screen** (before any fs access): empty, > 4096 chars, NUL; on Windows also UNC/device/
+   extended prefixes (any leading double separator, so `\\?\`, `\\.\`, `\\server\share`, `//x`),
+   drive-relative `C:x`, any `:` after the drive (alternate data streams), `<>"|?*` and control
+   characters (this also blocks the `\??\` NT prefix), segments ending in dot or space (`...` too),
+   reserved DOS names by stem (`CON`, `PRN`, `AUX`, `NUL`, `COM1-9`, `LPT1-9`, the superscript
+   `COM¹²³`/`LPT¹²³`, `CONIN$`, `CONOUT$`, with or without extension, case-insensitive).
+2. **Canonicalization**: `path.resolve(root, p)`, then `realpath.native` of the target or of its nearest
+   existing ancestor plus the missing tail. A link that exists but cannot be resolved (dangling
+   symlink/junction) is refused instead of walked past, otherwise a write would create the link's
+   outside target. realpath also expands 8.3 short names and fixes the case.
+3. **Containment** on the canonical path, compared EXACTLY (fixer, SEC-3: realpath already gives the
+   on-disk case on both sides; folding case let a sibling "root" next to "Root" in a case-sensitive
+   folder pass). Case variants of the root itself still work because realpath maps them to the real
+   case. `.bbmcp` is refused as first segment (case-insensitively). All later I/O uses the canonical path, never the user string (so `link/../x`
+   cannot be interpreted differently by the OS than by the check).
+4. Writes: read-only mode first (WRITE_FORBIDDEN), then extension allowlist, then "nearest existing
+   ancestor is a directory". Resolving never creates anything.
+5. Outside-the-root paths always answer PATH_OUTSIDE_ROOT whether or not they exist (no probing).
+
+Known limits (documented, not defended): TOCTOU between check and open (mitigated by atomic rename
+writes and by reading through one handle), and hard links to outside files (the attacker would need
+write access to the root already). Cross-process locking is not provided (`ifRevision` is the guard).
+
+#### Model store: notes
+- Cache keyed by canonical path, validated against `(mtimeMs, size)` on every load (one `stat`);
+  bounded to 32 entries / 128 MiB of file bytes, oldest evicted. Doc objects are shared: clone first.
+- Limits: the file size is checked from the open handle's `fstat` before reading (so `JSON.parse`
+  never sees more than `maxFileBytes`); `parseLimits` (depth, nodes, textures) are checked in
+  `ModelDoc.parse` AFTER `JSON.parse` (V8's JSON.parse is not recursive, so depth cannot overflow the
+  stack; the byte cap bounds the parse cost); texture dimensions from the
+  declared `width/height` AND from the embedded PNG IHDR (first 24 bytes decoded, no inflate).
+  `save` applies the same checks so the store never writes what it would refuse to load.
+- Saves of one file are serialized in-process (promise chain per path). `save` order: stat, `createOnly`,
+  `ifRevision` (revision of the file ON DISK, not of the cache), snapshot of the current file, atomic
+  write, cache update. A failed snapshot aborts the save.
+- History: dir `.bbmcp/history/<sha1(rel)>/`, files `<UTC stamp>-<revision>.bbmodel`, plus `index.json`
+  (`{version, summaries}`). The directory listing is the source of truth, so a lost or corrupt index
+  only loses summaries. A snapshot with the same revision as the newest one is skipped. Count limit,
+  then byte cap (strict, oldest first; a snapshot larger than the cap is dropped). Every component
+  (`.bbmcp`, `history`, `<key>`) is lstat'd and must be a plain folder, created one at a time only
+  after its parent passed, and the key folder's realpath must be exactly `<root>/.bbmcp/history/<key>`;
+  a link anywhere there gives IO_ERROR before anything is created, written, pruned or read through it
+  (fixer, SEC-1: only `.bbmcp` itself was checked before). Snapshot reads refuse non-regular files.
+  Snapshots and `index.json` are written atomically but without fsync (best-effort history; the
+  model file itself is always fsynced). Revert snapshots the current file first and writes the snapshot's
+  bytes verbatim; reverting to the current revision is a no-op.
+- `list` does not follow symlinks/junctions (no escape, no cycles), skips dot folders and
+  `node_modules`, caps the scan at 200 000 entries (LIMIT_EXCEEDED), starts at the literal prefix of the
+  glob (validated through the guard), and matches case-insensitively where the guard does.
+- `externalTextureReader`: tries `relative_path` (against the model folder) then `path`, each through
+  `resolveReadSync`; only `.png`, regular files, within `maxFileBytes`; everything else is `undefined`.
+
+#### Deviations from the stub contract (additive; the integrator merges them into DECISIONS.md)
+- `PathGuard` gained `caseInsensitive: boolean` (list globbing and history verification need it) and
+  `resolveReadSync(path)` (the texture reader is synchronous). A test double of `PathGuard` must provide them.
+- `ModelStoreOptions.maxTextureSize` (default 4096, same as D-LIMITS) enforces "texture dimensions".
+- `writeFile` refuses to replace an existing file unless `overwrite: true` (default false), and snapshots a
+  replaced `.bbmodel`.
+- `history()` needs the model file to exist (it resolves like a read); `revert()` works on a deleted
+  model (it resolves like a write) and returns `revertedFrom: "none"`. An unparsable current file gives
+  `revertedFrom: "unreadable"`.
+- `historyLimit: 0` disables snapshots.
+
+### plugin (plugin engineer) — D-PLUGIN
+#### Decisions and deviations (for docs/DECISIONS.md)
+
+**D-PLUGIN-NATIVE — resolved: `net` via `requireNativeModule`, own HTTP layer; pngjs kept, with
+shims.** Blockbench 5 runs plugins through `new Function('requireNativeModule', 'require', code)`
+and its scoped require only serves a SAFE list (`path, crypto, events, zlib, timers, url,
+string_decoder, querystring, constants, buffer, stream, perf_hooks`, no prompt) and a REQUESTABLE
+list (`fs, process, child_process, https, net, tls, util, os, v8, dialog, clipboard, shell`,
+permission dialog); anything else throws "not supported" ([native_apis.ts][native]). **`http` is in
+neither list**, so `@modelcontextprotocol/node`/`http.createServer` cannot work. Choices:
+- Server: `requireNativeModule('net')` (one dialog, "full network access", with a message; "Always
+  allow" remembers it) and a small HTTP/1.1 layer (`src/http/server.ts`) that turns requests into
+  web `Request`s for `createMcpHandler().fetch` and streams the `Response` back (chunked; SSE works).
+  `https` was rejected: it needs a certificate clients would not trust.
+- PNG: core's pngjs codec is kept (same bytes as headless, all PNG variants decode). esbuild
+  aliases pngjs's built-ins to `src/shims`: `zlib`, `stream`, `buffer` → `requireNativeModule`
+  (SAFE, no dialog); `util` (only `inherits` is used) and `assert` (only `ok`) are local, because
+  `util` would prompt and `assert` is not available. A canvas codec was not used: core's
+  `PngCodec` is synchronous and canvas decoding is asynchronous. The bundle test evaluates the
+  real bundle with a Blockbench-like scoped require and checks a PNG round trip with no prompt.
+- Token randomness: Web Crypto `crypto.getRandomValues` (renderer global), no module needed.
+- File I/O: `requireNativeModule('fs', {scope: exportFolder, message})`, requested on first use
+  (the 5.0 guide asks for on-demand requests). Saving the project uses Blockbench's own
+  `Codecs.project.write` (no plugin permission).
+
+**D-DESKTOP-ADAPTER — confirmed, live patching, no codec-rebuild fallback.** Flow: `compile` →
+`ModelDoc` → core `applyOps`/`applyTextureOps` → `diffDocs` → `applyDiffToLive` inside one
+`Undo.initEdit`/`finishEdit`. The patcher uses exactly the calls Blockbench's undo system uses to
+restore a save ([undo.js][undo] `UndoSystem.save.load`): `new Group(data, uuid).init()`,
+`OutlinerElement.fromSave(data, true)` (picks Cube/Mesh/Locator... by `type`, [outliner_element.ts][oe]),
+`node.extend(fullSavedData)` after `faces[*].reset()`, `Outliner.loadJSON(after.outliner)` for
+hierarchy/order ([outliner.js][outliner]), `node.remove()`, `new Texture(data, uuid).add(false)`,
+`texture.fromDataURL`, `texture.remove(true)`, `Texture.all` re-sorted. Because these are
+type-agnostic, every diff kind is patched; the only unpatched change is an unknown top-level
+project key (reported as a `desktop.unpatched` warning). Details:
+- Undo aspects: before = updated + removed elements/groups, `outliner: true`, updated/removed
+  textures, plus `texture_order`, `bitmap` (pixels changed) and `uv_mode` (resolution/box UV) when
+  needed; after = updated + added. Undo recreates removed nodes and deletes added ones by comparing
+  the two saves, so one Ctrl+Z reverts the batch. Any exception → `Undo.cancelEdit(true)` and
+  `IO_ERROR` (atomic).
+- Face textures: bbmodel stores indices, live faces store texture uuids
+  ([bbmodel.js parse][bbmodel]); absent → `false`, `null` stays `null`.
+- Keys that disappear from saved data (Blockbench omits defaults: `rotation`, `inflate`,
+  `stretch`, `uv_offset`, `visibility`, `export`, `shade`, `mirror_uv`, `locked`) are reset to
+  their default (`Property.reset` when the class registers one).
+- Compile uses `Codecs.project.compile({raw: true, bitmaps: true})`, so every texture is embedded
+  and no file read is needed. Group `selected`/`primary_selected` flags are stripped and outliner
+  folding (`isOpen`) is normalized to false (integrator change) so clicking or folding in the
+  outliner does not change the revision; the patcher restores the live folding state before
+  `Outliner.loadJSON` (`withLiveFolding`), so edits never collapse the user's outliner. Revisions returned to the agent are always those of the
+  re-compiled live project.
+- Acting on a non-active project (`project` / `file`) switches Blockbench's visible tab
+  (Blockbench's globals always refer to the active project).
+
+**D-PLUGIN-WEBGL — model images use Blockbench's own WebGL renderer, with the core software
+renderer as setting and fallback** (replaces the former D-PLUGIN-RENDER deviation). Applies to
+`model_render`, the `model_edit` image and `model_convert format:"png"`; the `texture_edit` image
+is a 2D texture preview (no 3D view) and stays on core `texturePreview`.
+- **Research** (Blockbench 5.2.4, [preview.ts][preview], [screenshot.js][screenshot],
+  [canvas.js][canvas], and the shipped bundle): `new Preview({id, offscreen: true, antialias})`
+  creates a viewport with its own `THREE.WebGLRenderer({alpha: true, preserveDrawingBuffer: true})`
+  cleared to transparent, with Blockbench's tone mapping; Blockbench creates `MediaPreview` and
+  `Screencam.NoAAPreview` the same way. Its canvas is never in the DOM, so Blockbench's animation
+  loop never draws it, and `delete()` disposes the context and removes it from `Preview.all`.
+  `resize(w, h)` sizes an unattached preview. `Preview.render()` starts with `controls.update()`
+  (OrbitControls re-aims the camera at `controls.target` with the default up vector, which breaks
+  top/bottom views), so the plugin sets the camera itself and calls
+  `preview.renderer.render(Canvas.scene, camera)`. `Screencam.screenshotPreview` wraps the render
+  in `Canvas.withoutGizmos` and reads `canvas.toDataURL()` (asynchronous to decode); the plugin
+  reads the drawing buffer synchronously with `gl.readPixels` (allowed by
+  `preserveDrawingBuffer`). `Canvas.scene` holds only the active project's `model_3d`
+  (`ModelProject.select` adds it), with `scene.position = (-8, 0, -8)` in non-centered formats.
+  Next to it: the grid and side grids, the Transformer, `Canvas.outlines`, hover helpers, brush
+  outline, motion trails, preview-scene models, plane reference images, the `lights` group, and
+  `background`/`fog` from a preview scene. Inside `model_3d` are the element meshes with their
+  helpers: selection outline LineSegments, mesh vertex Points, the paint grid box, locator
+  sprites, and the pivot marker AxesHelper. DOM reference images are not in the WebGL canvas.
+- **Own preview, never the user's viewport.** One offscreen `Preview` (`id: "bbmcp_render"`,
+  MSAA on) is created on the first render, reused, and deleted on plugin unload. The user's
+  camera, selection, mode, view mode and settings are not changed. `new Preview()` opens a
+  "Blockbench GPU Information" window when it cannot create a WebGL context, so a failed creation
+  is not retried: every later call uses the software renderer ("the WebGL preview could not be
+  created ...; reload the plugin to retry"). After unload (`dispose`), no preview is created, even
+  by a render that was still waiting for textures.
+- **Capture session** (synchronous, so Blockbench's render loop cannot run in between): inside
+  `Canvas.withoutGizmos` (which hides gizmos, grids, selected outlines, vertex points, locators
+  and the hover/selection highlight, and restores them afterwards), the plugin also hides every
+  top-level scene object except `model_3d` and the lights, every line/points/sprite object inside
+  `model_3d`, the preview-scene `background` and `fog`, and per capture the elements outside
+  `only`. Everything is restored in `finally`, and errors are rethrown, because
+  `withoutGizmos` itself swallows them. **Billboards** (Blockbench 5 elements that face
+  `Preview.selected.camera`): before each capture, `Preview.selected` is set to the offscreen
+  preview and Blockbench's own `Billboard.preview_controller.updateFacingCamera` runs for every
+  visible billboard, then `Preview.selected` is restored; the billboards' quaternions are restored
+  when the session ends. If billboards are visible and that controller is missing, the call uses
+  the software renderer.
+- **Camera:** core's own `makeCamera` (exported by @bbmcp/core since 0.2.0; the plugin first had
+  a port, replaced by the integrator to remove drift), so view names, conventions, auto-fit, 8%
+  margin, 45° perspective and eye distance are core's by construction. The
+  model-space camera goes through `model_3d.matrixWorld`. Ortho uses `camOrtho`
+  left/right/top/bottom with zoom 1 and a symmetric depth range. Perspective uses an off-center
+  frustum written into `camPers.projectionMatrix` (plus its inverse), so WebGL draws every point
+  exactly where the core camera puts it. Layers are 0 and 4..6, like an unlocked Blockbench camera.
+- **Readback:** rows flipped, premultiplied alpha divided out (Blockbench materials blend
+  SRC_ALPHA over a transparent clear). The size is checked against `drawingBufferWidth/Height`.
+- **Composition** with core's own overlays (`fillBackground`, `drawGrid`, `drawAxisGizmo`, drawn
+  on a core `Frame` that shares the tile's pixels): background (solid/checker/transparent),
+  floor grid at y = 0 drawn behind the model (as in core), the capture, the axis gizmo, sheet
+  layout and captions via `composeSheet`, the `uv` tile via core `renderUvOverlay`, and the
+  `reference` tile. **Highlight** is done in WebGL: a second capture hides the highlighted
+  elements, and the pixels that differ are exactly the visible pixels of the highlighted elements
+  (occlusion included). They get the core tint (45% orange) and a 1 px outline. The summary line
+  has the core wording, followed by `; renderer: Blockbench (WebGL)` (plus `uv tile: software UV
+  overlay` when present). model_edit adds `Image: renderer: ...` before its image.
+- **Software renderer** (whole call, the result says why): setting "Renderer: Software";
+  `silhouette`, `labels`, `bounds` (their depth-aware overlays come from the core rasterizer);
+  `compare: "previous"` (the previous revision is not in the viewport, and core offers no camera
+  override to share framing between mixed tiles); a model_edit dry run (the result is not live);
+  no Preview API; target project not the active tab; Blockbench not in Edit or Paint mode
+  (Animate/Display show posed or display-transformed models); view mode other than "textured";
+  textures still loading after 2 s (the service waits for `Texture.img.complete`, then one more
+  tick for Blockbench's onload handlers).
+- **Automatic fallback:** if the WebGL path throws, or every view comes back fully transparent
+  although the model has elements, the call is re-rendered in software. The text says
+  `renderer: software (Blockbench render failed: ...)` / `(the Blockbench render was blank)`, and
+  the failure goes to `blockbench_mcp.diagnostics` with step `render` (reason, message, stack).
+  Identical consecutive failures are recorded once, so 20 render errors cannot push the startup
+  entries out. Validation errors (BbmcpError) are never turned into a fallback.
+- **Target project:** the WebGL path renders the active project. `DesktopHost.activate` already
+  makes the target project the active tab (D-PLUGIN-TARGET), so a tool targeting a background
+  project switches the visible tab, as every other desktop tool does. The tab is not switched
+  back.
+- **Known differences from the software renderer:** Blockbench's shading follows the user's
+  "Shading" and brightness settings, and its tone mapping and MSAA edges apply. Blockbench's
+  alpha blending is used (core uses an alpha test). Elements core does not draw (splines,
+  billboards, text) appear. Framing stays identical, because it is computed from the same
+  compiled document.
+- **Live verification:** run in Blockbench 5.2.4 (Windows) on 2026-12-07: the model's pixel box
+  measured equal to the software silhouette's in front, right, top and iso; the camera, selection
+  and mode were seen unchanged; options and software fallbacks report their reason. The items not
+  run yet are listed under Known limits in CHANGELOG 0.2.0.
+
+**D-PLUGIN-HTTP-BLOCKED-LOOP — fix in the HTTP layer found while testing renders.** When a tool
+call blocks the event loop longer than the head timeout (10 s), the overdue head timer of an idle
+keep-alive connection used to fire before that connection's queued read. The socket was then
+destroyed with a request already in it, and the client got ECONNRESET. The head timer now decides
+one turn later (`setTimeout(0)` after it fires), so queued reads are handled first; slowloris
+sockets still close. Test: `http.test.ts` "keeps a keep-alive request that arrived while a long
+synchronous call blocked the event loop" (fails without the fix).
+
+**D-PLUGIN-CONVERT — deviation: model_convert uses core converters**, not Blockbench codecs: same
+output and the same explicit lossy-step report as headless, covered by core golden tests;
+Blockbench codecs report nothing about losses. Files are written into the export folder only.
+Import opens the result as a new project through `Codecs.project.load`, except
+`bedrock_animation`, which adds the animations to the target project (D-PLUGIN-ANIM-IMPORT).
+
+**D-PLUGIN-ANIM-IMPORT — Bedrock animations are imported into the live project as one undo step**
+(integrator, 0.2.0). The core import runs on the compiled project; the animation records it added
+or changed (compared by uuid) are rebuilt live exactly the way Blockbench's undo system rebuilds
+them ([undo.js][undo] `loadSave`: `new Animation()`, `uuid = ...`, `extend(data).add(false)`; a
+replaced animation is `remove(false, false)`d first), inside
+`Undo.initEdit({animations: replaced})` / `finishEdit(label, {animations: created})`, so Ctrl+Z
+removes new animations and restores replaced ones. A replaced animation keeps its uuid, its place
+in the list and its selection; with the Animate tab open, the first new animation is selected and
+`Animator.preview()` runs; the animation panel follows `Animator.animations` by itself. Any
+exception cancels the edit (`Undo.cancelEdit(true)`). The undo entry is tagged, so model_history
+lists and reverts it. `path` is the absolute source path (what Blockbench's own import stores).
+Export writes `<project name>.animation.json` (or `out`) in the export folder.
+
+**D-PLUGIN-NET-RESET — client resets are not errors** (integrator, 0.2.0). A socket error with
+code ECONNRESET, EPIPE or ECONNABORTED only means the client went away (for example a client
+process that exits); it is no longer passed to `onError`, which logged it and filled the
+20-entry diagnostics log. `close` still cleans up. Test: `http.test.ts` "does not report a client
+that resets its connection as a server error" (fails without the filter).
+
+**D-PLUGIN-PROCESS-SHIM — no free `process` in the bundle** (integrator, 0.2.0). Blockbench
+deletes `window.process` for plugins. The only remaining references were `process.nextTick` in
+pngjs's async stream code (never reached: core uses the sync API). `build.mjs` injects
+`src/shims/process.mjs` (esbuild `inject`), so every free `process` binds to a nextTick-only stub
+(queueMicrotask). `bundle.test.ts` checks the binding and the stub.
+
+**D-PLUGIN-HISTORY — model_history maps to Blockbench's undo stack.** Revisions are known only for
+undo entries created by MCP edits in this session (tagged in memory: revision before/after).
+`list` shows them newest first (plus a count of other undo steps); `revert` walks
+`Undo.undo()`/`Undo.redo()` to the entry, so manual edits in between are undone/redone too (the
+result says so when the final revision differs).
+
+**D-PLUGIN-SECURITY.**
+- Binds `127.0.0.1` only. Host must be `127.0.0.1|localhost|[::1]:<bound port>` (DNS rebinding).
+- Any `Origin` header → 403, including localhost origins: native clients never send one, web pages
+  always do. No CORS headers at all. Consequence: the MCP Inspector must connect through its proxy
+  (Node), not in "direct" browser mode.
+- Bearer token: 32 random bytes base64url, generated on first run, required by default
+  (`Require token` setting), compared in constant time (time depends only on the expected
+  length). 401 carries `WWW-Authenticate: Bearer`.
+- Head checks run before the body is read; bodies over 4 MiB get 413 without being read; heads
+  over 16 KiB get 431; at most 64 connections; idle sockets close after 120 s.
+
+**D-PLUGIN-CONFIG.** Default port **37425** (unassigned, away from 3000/5173/8080 dev servers).
+Values are stored in one localStorage entry `blockbench_mcp.config`; Blockbench `Setting`s are
+views on it, because Blockbench drops a deleted Setting's value at its next save (disabling the
+plugin would otherwise lose the token). Uninstall clears it. "Allow scripts" is not offered
+(`model_script` is phase 2). "Renderer" (`renderer`: `blockbench` default, or `software`; unknown stored
+values fall back to the default) selects the image renderer (D-PLUGIN-WEBGL).
+
+**D-PLUGIN-TARGET.** Project ids are the first 8 hex chars of the project uuid (prefix of ≥ 4
+chars accepted). `model_create` and imports open a new project tab; with `file` they also save it
+inside the export folder.
+
+**D-PLUGIN-MODES.** All ten tools have desktop handlers. `app_control open_in_desktop` answers
+WRONG_MODE ("this server already runs inside Blockbench"). `model_render compare:"previous"` needs
+an MCP edit earlier in the session (INVALID_ARGUMENT with a hint otherwise). A failed render never
+fails an applied edit: the result carries a text note instead of the image.
+
+[native]: https://github.com/JannisX11/blockbench/blob/a9603c8f144de07ef2fad03102fe0ef648ff014e/js/native_apis.ts
+[scopedfs]: https://github.com/JannisX11/blockbench/blob/a9603c8f144de07ef2fad03102fe0ef648ff014e/js/util/scoped_fs.ts
+[loader]: https://github.com/JannisX11/blockbench/blob/a9603c8f144de07ef2fad03102fe0ef648ff014e/js/plugin_loader.ts
+[undo]: https://github.com/JannisX11/blockbench/blob/a9603c8f144de07ef2fad03102fe0ef648ff014e/js/undo.js
+[codec]: https://github.com/JannisX11/blockbench/blob/a9603c8f144de07ef2fad03102fe0ef648ff014e/js/io/codec.ts
+[bbmodel]: https://github.com/JannisX11/blockbench/blob/a9603c8f144de07ef2fad03102fe0ef648ff014e/js/formats/bbmodel.js
+[outliner]: https://github.com/JannisX11/blockbench/blob/a9603c8f144de07ef2fad03102fe0ef648ff014e/js/outliner/outliner.js
+[oe]: https://github.com/JannisX11/blockbench/blob/a9603c8f144de07ef2fad03102fe0ef648ff014e/js/outliner/abstract/outliner_element.ts
+[group]: https://github.com/JannisX11/blockbench/blob/a9603c8f144de07ef2fad03102fe0ef648ff014e/js/outliner/types/group.js
+[cube]: https://github.com/JannisX11/blockbench/blob/a9603c8f144de07ef2fad03102fe0ef648ff014e/js/outliner/types/cube.js
+[mesh]: https://github.com/JannisX11/blockbench/blob/a9603c8f144de07ef2fad03102fe0ef648ff014e/js/outliner/types/mesh.js
+[face]: https://github.com/JannisX11/blockbench/blob/a9603c8f144de07ef2fad03102fe0ef648ff014e/js/outliner/abstract/face.ts
+[textures]: https://github.com/JannisX11/blockbench/blob/a9603c8f144de07ef2fad03102fe0ef648ff014e/js/texturing/textures.js
+[settings]: https://github.com/JannisX11/blockbench/blob/a9603c8f144de07ef2fad03102fe0ef648ff014e/js/interface/settings.ts
+[dialog]: https://github.com/JannisX11/blockbench/blob/a9603c8f144de07ef2fad03102fe0ef648ff014e/js/interface/dialog.ts
+[preview]: https://github.com/JannisX11/blockbench/blob/a9603c8f144de07ef2fad03102fe0ef648ff014e/js/preview/preview.ts
+[screenshot]: https://github.com/JannisX11/blockbench/blob/a9603c8f144de07ef2fad03102fe0ef648ff014e/js/preview/screenshot.js
+[canvas]: https://github.com/JannisX11/blockbench/blob/a9603c8f144de07ef2fad03102fe0ef648ff014e/js/preview/canvas.js
+
+## Fixer pass (2026-12-07)
+
+Triage of the security, fidelity and agent-UX verifications. Each change has a regression test.
+
+**D-FIX-PNG-BOMB (SEC-2).** pngjs inflates interlaced PNGs without an output limit. `pngjsCodec.decode`
+now inflates the IDAT stream of an interlaced PNG itself first, with `maxOutputLength` = the exact
+Adam7 size; more data is PARSE_ERROR ("decompression bomb"), so a hostile embedded texture renders
+as a checker and `import_png` / `reference` refuse it. Non-interlaced PNGs were already bounded.
+
+**D-FIX-LINE (SEC-4).** Texture pixel coordinates are bounded to ±16384 in the schema
+(`LIMITS.maxPixelCoord`; widths/heights to 32768) and re-checked by `line`, so one line op walks at
+most ~32k Bresenham steps. This also removed the safe-integer bounds from the texture_edit schema.
+
+**D-FIX-NAMES (SEC-8).** Node and texture names are capped at 256 chars in the schema
+(`LIMITS.maxNameLength`); outlines show at most 80 chars of a name (`shownName`), for names that come
+from files. Addressing still uses the full name.
+
+**D-FIX-PLUGIN-FS (SEC-5, SEC-9).** Blockbench's scoped fs is lexical (`createScopedFS` checks
+`path.resolve(p).startsWith(scope)`), so the plugin now refuses any path whose existing components
+below the export folder include a link or junction (`assertNoLinks`, using
+`readdirSync(dir, {withFileTypes})`, the only link-aware call the scoped fs offers). Desktop writes go
+to `<path>.<rand>.tmp` then `renameSync`, like headless.
+
+**D-FIX-HTTP (SEC-6, SEC-7).** The plugin's HTTP layer caps what one connection buffers at
+head + body cap + 64 KiB (socket destroyed past it), chunk-size lines at 256 bytes and the trailer
+section at 4 KiB (431), parses chunked bodies incrementally (state kept across data events) and
+appends with a doubling buffer (linear). A request head must be complete within 10 s of connect or
+of the previous response, else the socket is closed (frees the 64 slots).
+
+**D-FIX-UVSPACE (fidelity F1).** `TextureInfo.uvWidth/uvHeight` is the texture's stored uv size only
+when `ModelDoc.perTextureUvSize` (free, optifine_entity, bedrock with multi_file_ruleset); elsewhere
+the project resolution, as Blockbench's `Texture.getUVWidth()`. Java/Bedrock export, validate,
+UV overlays, auto-UV and the renderer now all use this one rule.
+
+**D-FIX-BONERIG (fidelity F2).** `ModelDoc.boneRig` is false for java_block (Blockbench
+`Format.bone_rig`). There, `worldTransform` ignores group transforms (render, bounds, lints), the Java
+export no longer bakes group rotation (lossy step `group_rotation_ignored`), `java.group_rotation`
+says so and suggests resetting it, and model_edit refuses to create or change a group rotation
+(INVALID_OP, hint: rotate the cubes). Bone-rig sources exported to Java are still baked.
+
+**D-FIX-JAVA-META (fidelity F4, F5).** Java export writes `color` on elements without any texture and
+keeps a non-zero group `rotation` in `groups` (editor metadata, as Blockbench's codec). New rule
+`java.display_limits` (warning): display translation outside ±80 or scale above 4 (Minecraft wiki,
+Model page: clamped). Headless Bedrock import also finds the PNG named after the identifier, or the
+only PNG of the folder (fidelity F3: export then import round trip).
+
+**D-FIX-BOUNDS-OP (agent-UX F1).** `java.element_bounds` suggests a `move` that translates the cube back
+inside -16..32 on each offending axis (size kept, pivot carried); only an axis longer than 48 px is
+shrunk to the full range.
+
+**D-FIX-GROWTH (agent-UX F2).** When packing a created element's faces grows the texture, the new
+texels take the texture's dominant opaque colour (no invisible faces) and the edit result carries an
+`edit.texture_grown` warning. New lint `lint.face_transparent` (warning, also at edit time): every texel
+under a face's UV rectangle is transparent. Planes stay `info` for `lint.zero_size` (crossed planes are
+legitimate in Java models).
+
+**D-FIX-FIXES (agent-UX F3, F4).** texture_edit gained `delete` (faces on it become unassigned,
+indices remapped) and `set` (name, particle, Java namespace/folder). Issues gained
+`suggested_texture_ops` (pass to texture_edit) and `other_id` (pairwise issues). New suggested ops:
+z_fighting (shrink the smaller cube by 0.01 px on the coplanar axes), texel_density (auto_uv at the
+median density), unused_texture (texture delete), particle_texture (texture set particle).
+
+**D-FIX-QUEUE (agent-UX F5, F11).** Headless runs model_edit, texture_edit and model_history on the
+same canonical file one after another (per-file promise queue, emptied as calls finish), so parallel
+calls without if_revision all apply. Every REVISION_MISMATCH now has one shape
+(`revisionMismatch`): "<what> is at revision X, not Y", hint "Re-read only what you need, then resend
+with if_revision". A cross-process race on a call without if_revision says "Retry the same call
+unchanged". PATH_OUTSIDE_ROOT hints name the root and say absolute paths inside it work.
+
+**D-FIX-BUDGETS (agent-UX F6, F10).** model_inspect pages stop at 60 000 characters (outline text, or
+the nodes' JSON for detail "full"), with next_cursor; detail "full" also puts the compact JSON in the
+text channel. Edit results list at most 50 warnings (`warnings_omitted` counts the rest) and 100
+change lines. The edit image skips the highlight tint when the touched elements are more than half
+of the model.
+
+**D-FIX-NAMING (agent-UX F7, F8).** `duplicate` default copy names skip numbers already used by
+siblings. Edit-time lints include `lint.duplicate_name` among the touched nodes' siblings. History
+snapshots are labelled "Before <summary of the call that replaced them>"; texture batches are
+summarized by op counts ("28 ops: fill, 24 line, 2 rect").
+
+**D-FIX-FONT.** g, p, q and y have descenders (drawn 2 font pixels lower, inside the line gap);
+"top" no longer reads "toP". Render goldens regenerated after checking the images.
+
+**D-FIX-LAUNCH.** open_in_desktop discovery: `--blockbench` / `BLOCKBENCH_PATH`, then the standard
+folders, then (Windows) `reg query` of the HKCU/HKLM/WOW6432Node Uninstall keys for a DisplayName
+starting with "Blockbench" (DisplayIcon, InstallLocation, UninstallString folder). Found
+`E:\BlockBench\Blockbench.exe` on the dev machine.
+
+**D-FIX-PERF.** `serializeBbmodel` / `canonicalJson` use JSON.stringify without a replacer unless a
+cheap scan finds NaN/Infinity (-0 already prints as 0): 19 → 9 ms on the 2000-element model, which
+also speeds every revision hash. History writes skip fsync. The headless 200-op batch with atomic
+save + history snapshot went from 154 ms to about 120 ms (dry run ~95 ms).
+
+**D-FIX-CI.** CI gates on typecheck, unit/integration tests and build; the perf budgets run as an
+informational step (`continue-on-error`), because shared runners are noisy.
+
+Rejected or left as is: see the fixer report (zero-size planes stay info; plugin import does not look
+for textures; no wireframe for transparent faces in thumbnails).
+
+## 0.2.0: several roots, Bedrock animations, desktop renderer (integrator, 2026-12-07)
+
+Three features were built in parallel and integrated here. Desktop renderer decisions are above
+(D-PLUGIN-WEBGL, D-PLUGIN-HTTP-BLOCKED-LOOP, D-PLUGIN-ANIM-IMPORT, D-PLUGIN-NET-RESET,
+D-PLUGIN-PROCESS-SHIM, and the "Renderer" setting in D-PLUGIN-CONFIG). Details of each feature
+stay in its README: `packages/headless/README.md` "Several roots", `packages/core/src/node/README.md`
+"Several roots", `packages/core/src/convert/README.md` "Bedrock animations",
+`packages/core/src/validate/README.md` "Animation lints", `packages/plugin/README.md`.
+
+### Several roots (headless)
+
+**D-MULTIROOT-ADDRESS.** `--root` may repeat; the first is primary. With one root nothing changes
+(a leading `@` is an ordinary file name, no prefixes, same instructions). With several: each root
+is named by its folder basename as typed, made unique ignoring case with `-2`, `-3`... (`\ / :`
+and control characters become `_`, a drive root is `root`); `@name/relative/path` addresses
+another root (name matched ignoring case; the rest must be relative); relative paths resolve
+against the primary root; absolute paths are accepted inside any root; `..` is normalized
+lexically. Unknown names are INVALID_ARGUMENT listing the roots, with `candidates`.
+
+**D-MULTIROOT-OWNER.** The deepest root containing a file's realpath owns it, however it was
+addressed. Results print paths relative to the owning root with `@name/` unless it is the
+primary (a primary-root path starting with `@` prints as `./@x/...`), so agents pass them back
+unchanged. A default `out` derives from the model's own address (lands in its root); an explicit
+relative `out` follows the general rule (primary root).
+
+**D-MULTIROOT-LINKS — decision: links may not cross roots.** A path that goes through a link
+leaving root A and landing in root B is PATH_OUTSIDE_ROOT ("links may not cross roots", hint
+`@B/...`); links to outside folders stay refused; links inside their own root still work. The one
+exception is the single-root rule: a path that reaches a root only through a link living outside
+every root is judged by where it lands (test: core `node/multi-root.test.ts` "judges an absolute
+path through a link that lives OUTSIDE every root by where it lands").
+How it is judged (0.2.0 fix SEC-MR-1): comparing the typed (lexical) path with the root strings
+missed paths whose part before the link was spelled differently (an 8.3 short name of a root or of
+an ancestor, an alias junction outside the roots), so a link inside root A could reach root B. The
+guard now walks the path from the filesystem root, `lstat`s and `realpath`s every existing
+component, and remembers the last root it was in (also across an excursion outside every root). A
+link component, or a plain component reached from outside every root, that lands in another root
+is refused; descending through plain folders into a nested root is not a crossing. A path spelled
+exactly like its canonical form holds no link and skips the walk. Tests: core
+`node/multi-root.test.ts` "links that cross roots, however the path before the link is spelled".
+
+**D-MULTIROOT-STORE.** One parse cache keyed by realpath; one history folder per root
+(`<root>/.bbmcp/history`, keyed by the root-relative path). `model_list` globs per root, sorts by
+root then path, with one opaque cursor across roots; a glob starting with `@name/` searches that
+root only; links are never followed; an outer root skips folders owned by a nested root.
+Resources need `%40name` in URIs (`bbmodel://%40other/x.bbmodel`), because URL parsing drops a
+raw `@`. Instructions list the roots (at most 12 named) only when there are several, under 4000
+characters. Startup refuses duplicate roots (also through links or case variants) and a root
+inside another root's `.bbmcp`. `--read-only` covers every root.
+
+**D-MULTIROOT-API (additive).** `HeadlessOptions.additionalRoots` (only with several roots);
+`createPathGuard(string | string[])`; `PathGuard` gained `roots`, `resolveReadIn`, `locate`,
+`toDisplay`, `rootByName`, `unknownRoot`; `HistoryStore` takes the root it serves.
+
+### Bedrock animations (core, both servers)
+
+**D-ANIM-CODEC.** `exportBedrockAnimation` / `importBedrockAnimation` (core/convert) follow
+Blockbench 5.2.4's `bedrock_animation.js` and `keyframe.js`: `format_version` "1.8.0", animation
+names as keys, bones by group name, snapped time codes, position X and rotation X/Y negated (Molang
+rewritten), linear/step/catmullrom/two-point encodings, single-keyframe and uniform-scale
+collapse, sampled and pruned bezier, `relative_to`, loop/hold, Molang fields, sound, particle and
+timeline effects. Import writes the `.bbmodel` layout Blockbench saves (animators keyed by group
+uuid, then `effects`), maps bones to groups by name ignoring case, keeps unknown bones under their
+own animator (reported `bone_not_in_model`), and re-derives the frame rate. Every lossy step is
+reported. Pure: no filesystem.
+
+**D-ANIM-NUMBERS.** Export writes numbers with Blockbench's `compileJSON` rule
+(`Math.round(n * 1e5) / 1e5`, -0 as 0, NaN/Infinity as null; bundle 5.2.4 `function dy(`), which
+"Export Animations" and "Save Animation" both use. Import stores `saved: true` when the source
+path is known: Blockbench's import (`importFile` -> `loadFile` inside one "Import animations" undo
+step whose before-state holds no animation) leaves the `saved` property at its default `true`.
+
+**D-ANIM-QUIRKS.** Kept on purpose, as Blockbench does: a scalar value imports unflipped; step
+detection never resets within a channel; a falsy `pre` is ignored; same snapped time codes
+overwrite each other; `loop` is true for an animation with neither length nor keyframes. The
+integrator checked the import-side quirks against the shipped 5.2.4 bundle's `loadFile` (scalar
+values without inversion, `pre` only when truthy, step detection on equal post/pre pairs,
+`relative_to.rotation == "entity"`). Models saved before bbmodel 5.0 get the load-time conversion
+in both directions. Not reproduced (preview side effects): the variable placeholder panel,
+particle/sound file lookup, IK sampling (`ik_not_sampled`), Molang inside baked bezier segments.
+
+**D-ANIM-MODE.** Import defaults to `animation_mode: "replace"` (a same-named animation is
+replaced in place and keeps its uuid); `"add"` appends like Blockbench's File > Import.
+
+**D-ANIM-LINTS.** Five rules `lint.anim_empty`, `lint.anim_target_missing`,
+`lint.anim_keyframe_time`, `lint.anim_duplicate_keyframe` (warnings), `lint.anim_non_finite`
+(error). The `lint.anim_` prefix keeps the id scheme and the reference sheets working. They run in
+every rule set, never in `lintNodes` (model_edit cannot edit animations), and carry no suggested
+ops.
+
+**D-ANIM-GOLDEN — checked against the app.** `test/fixtures/convert/animation/creature_animated.animation.json`
+was derived by hand from the exporter source; the headless stdio test checks that
+`model_convert` writes exactly this JSON. On 2026-12-07, Blockbench 5.2.4 saved the three
+animations (imported from this file, then Save in each animation's context menu) to a file equal
+to it as JSON: same keys, order and numbers; whitespace differs. It covers
+linear, catmullrom, step (pre/post) and Molang values; bezier keyframes are not in it and remain
+unchecked against the app (MANUAL_TEST.md 7.2).
+
+### Integration decisions (contract and wiring)
+
+**D-INT2-CONTRACT.** `model_convert`: `ConvertFormat` gains `bedrock_animation` (export and import);
+new inputs `animations` (names to export / file keys to import) and `animation_mode`
+(`replace` default, `add`); outputs gain `written[].kind` `"animation"`, `animations` and `replaced`.
+`model_inspect` output gains an optional `animations` list (`name, loop, length, keyframes,
+bones`; names, no uuids, at most 100) and the text a line "Animations (n): ...".
+`model_render` output gains an optional `renderer` (`blockbench` | `software`, desktop only).
+File parameters and `model_list` mention `@name/` (short hints; the full rules are in the
+instructions with several roots). Tool order and alwaysLoad are unchanged; the upfront size of
+the three alwaysLoad tools went from 29 998 to 30 568 characters, and a contract test keeps it
+under 31 000. Instructions step 5 names `bedrock_animation`.
+Rejected: a `renderer_note` output field (the note is already the end of `summary` and the
+`Image:` line), a `renderer` field on model_edit (its output is alwaysLoad; the `Image:` line says
+it), and the `@name` wording on every output `file` description (ModelRefOut is in all three
+alwaysLoad output schemas; results already print the form to pass back).
+
+**D-INT2-ANIM-HEADLESS.** Export writes `<model>.animation.json` next to the model (or `out`,
+`.json` required) through the guard, returns a resource_link, supports `inline`. Import needs
+`file` (the model that receives the animations) and `source`; `out` is refused
+(INVALID_ARGUMENT); the result is saved as a new revision with a history snapshot (label
+"model_convert: imported N animation(s) from ..."), and it runs in the per-file queue like the
+other read-modify-write calls. The stored animation `path` is the source relative to the model's
+folder (Blockbench resolves relative paths against the project file). Exporting a model without
+animations, or importing a file without any, is NOT_FOUND.
+
+**D-INT2-ANIM-DESKTOP.** See D-PLUGIN-ANIM-IMPORT. No refusal for formats without an animation
+mode: core reports `format_without_animations` as a lossy step in both modes, the same behaviour
+as headless.
+
+**D-INT2-RENDER-SHARED.** Core render exports `makeCamera`, `viewBasis`, `RENDER_VIEW_NAMES`,
+`FIT_MARGIN`, `PERSPECTIVE_FOV_DEG`, `fillBackground`, `drawGrid`, `drawAxisGizmo`,
+`textScaleFor`, `createFrame`, `HIGHLIGHT_TINT`, `HIGHLIGHT_MIX` (types `Camera`, `CameraFit`,
+`Projection`, `Frame`, `Background`). The plugin's WebGL path uses them instead of its ports
+(camera fit, view basis, grid, gizmo, background), so both renderers frame and decorate views from
+one implementation. Rejected for now: a `RenderRequest.rasterizeView` hook letting core own layout,
+overlays and compare with plugin-supplied pixels. It would let `compare: "previous"` mix software
+and WebGL tiles, but it changes the core renderer's structure and cannot be checked against a real
+Blockbench here; compare stays on the software renderer for the whole call.
+
+**D-INT2-VERSION.** Version 0.2.0 in the three packages, the headless `VERSION`, the plugin
+`PLUGIN_VERSION` and the Claude Code plugin manifest.
+
+**D-INT2-DEPS.** `inspect/` uses `summarizeAnimations` through `convert/index.ts`. The animation
+lints in `validate/` import convert's internal `animation-data.ts` and `molang.ts` directly (a
+documented exception to "through index.ts only": exporting those helpers would put them in the
+public core API).
