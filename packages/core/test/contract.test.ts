@@ -1,11 +1,17 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import * as z from 'zod';
 import { describe, expect, it } from 'vitest';
 import {
   ANIMATION_OP_NAMES,
+  applyOps,
   AnimationEditInput,
   AnimationOp,
   BbmcpError,
+  createFromTemplate,
   ModelEditInput,
+  ModelInspectInput,
+  NodeRef,
   ModelOp,
   MODEL_OP_NAMES,
   TEXTURE_OP_NAMES,
@@ -186,6 +192,39 @@ describe('tool contract metadata', () => {
       expect(s.length).toBeLessThan(4000);
       expect(s.indexOf('Efficient loop')).toBeLessThan(800);
       for (const kw of ['add_tree', '$', 'suggested_ops', 'model_convert', '16 px = 1 block', 'if_revision']) expect(s).toContain(kw);
+    }
+  });
+
+  it('the README example session builds a visible lantern on the java_block template', () => {
+    // The template starts with a full 16x16x16 cube "block" that hid the lantern built inside it.
+    const readme = readFileSync(fileURLToPath(new URL('../../../README.md', import.meta.url)), 'utf8');
+    const section = readme.slice(readme.indexOf('## Example session'));
+    const json = /```json\n([\s\S]*?)\n```/.exec(section)![1]!;
+    const input = ModelEditInput.parse(JSON.parse(json));
+    const doc = createFromTemplate('java_block', { name: 'lantern' });
+    const res = applyOps(doc, input.ops, { validate: true });
+    expect(res.doc.tryResolve('block')).toBeUndefined();
+    expect(res.doc.bounds()).toEqual({ min: [5, 0, 5], max: [11, 10, 11] });
+  });
+
+  it('name-path examples work on a bedrock_entity model (everything under "root")', () => {
+    // Paths are anchored at the top level (D-PATHS); examples without the template's "root" bone
+    // ("body/head") failed there with NOT_FOUND, and the inspect glob matched nothing.
+    const d = createFromTemplate('bedrock_entity', { name: 'mob' });
+    const body = d.addGroup({ name: 'body' }, { parent: d.resolve('root') });
+    d.addGroup({ name: 'head' }, { parent: body });
+    d.addCube({ name: 'leg', from: [0, 0, 0], to: [1, 1, 1] }, { parent: body });
+    const texts = [
+      serverInstructions('headless'),
+      NodeRef.description ?? '',
+      ModelInspectInput.shape.path.description ?? '',
+      TOOLS.find((t) => t.name === 'model_inspect')!.description,
+    ];
+    const examples = texts.flatMap((s) => [...s.matchAll(/"([^"\s]*\/[^"\s]*)"/g)].map((m) => m[1]!));
+    expect(examples.length).toBeGreaterThanOrEqual(3);
+    for (const ex of examples) {
+      if (ex.includes('*')) expect(d.matchPath(ex).length, ex).toBeGreaterThan(0);
+      else expect(d.tryResolve(ex), ex).toBeDefined();
     }
   });
 });

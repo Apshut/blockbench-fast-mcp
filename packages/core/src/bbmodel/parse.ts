@@ -130,6 +130,7 @@ export function parseBbmodel(
       warnings.push(`elements[${i}] had a missing or duplicate uuid; generated one.`);
     }
     if (typeof el.name !== 'string') el.name = el.type === 'mesh' ? 'mesh' : 'cube';
+    repairGeometry(el, i, warnings);
     elementUuids.add(el.uuid);
   }
   for (let i = 0; i < textures.length; i++) {
@@ -314,6 +315,152 @@ function normalizeGroup(g: BbGroup): void {
 
 function isVec3(v: unknown): v is [number, number, number] {
   return Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number');
+}
+
+// Blockbench's defaults for a new element (js/outliner/types/cube.js and mesh.js, Blockbench 5):
+/** Cube `to` = [size, size, size], absolute, with the setting `default_cube_size` (default 2). */
+const DEFAULT_CUBE_TO = [2, 2, 2];
+/** CubeFace uv = [0, 0, canvasGridSize(), canvasGridSize()]; canvasGridSize() = 16 / edit_size (16). */
+const DEFAULT_FACE_UV = [0, 0, 1, 1];
+/** A Cube always has these six faces; `extend` only overrides the listed ones. */
+const CUBE_FACE_NAMES = ['north', 'east', 'south', 'west', 'up', 'down'];
+/** A Mesh built without `vertices` is this 4x4x4 box (Mesh constructor), keys made up here. */
+const DEFAULT_MESH_VERTICES = [[2, 4, 2], [2, 4, -2], [2, 0, 2], [2, 0, -2], [-2, 4, 2], [-2, 4, -2], [-2, 0, 2], [-2, 0, -2]];
+/** Its six faces (east, west, up, down, south, north), vertex indices; uv [0,0] [0,16] [16,0] [16,16]. */
+const DEFAULT_MESH_FACES = [[0, 2, 1, 3], [4, 5, 6, 7], [0, 1, 4, 5], [2, 6, 3, 7], [0, 4, 2, 6], [1, 3, 5, 7]];
+
+/**
+ * Loads missing or malformed cube from/to/faces and mesh vertices/faces as Blockbench does, so that
+ * such hand-edited or third-party files give the same geometry here as there. Every engine here
+ * reads these fields directly, and bounds/inspect/render/validate/model_edit/model_convert threw a
+ * TypeError (INTERNAL) that did not name the element. Blockbench builds a default element, then
+ * `extend` merges each valid number and each listed face over it:
+ * - cube: from/to components that are not finite numbers → [0,0,0] / [2,2,2] (absolute); the six
+ *   faces always exist: a missing or non-object face is a default face (uv [0,0,1,1], no texture),
+ *   and uv components that are not finite numbers take the default's;
+ * - mesh: no `vertices` object → the default 4x4x4 box, with its six faces when `faces` is not an
+ *   object either; vertex components that are not finite numbers → 0; non-object faces are
+ *   dropped; face vertex keys that are not non-empty strings are removed and each key gets a uv
+ *   ([0,0] when missing), as MeshFace.extend does.
+ * Valid data is left untouched (no key reordered). Each repaired element gets one parse warning
+ * with its name, index and what was repaired. Other element types are kept as is.
+ */
+function repairGeometry(el: Record<string, unknown>, index: number, warnings: string[]): void {
+  const kind = el.type === undefined || el.type === 'cube' ? 'cube' : el.type === 'mesh' ? 'mesh' : null;
+  if (!kind) return;
+  const fixed = kind === 'cube' ? repairCube(el) : repairMesh(el);
+  if (fixed.length) {
+    warnings.push(`Element "${String(el.name)}" (elements[${index}], ${kind}) had missing or malformed geometry; loaded with Blockbench's defaults: ${fixed.join(', ')}.`);
+  }
+}
+
+function repairCube(el: Record<string, unknown>): string[] {
+  const fixed: string[] = [];
+  for (const [key, def] of [['from', [0, 0, 0]], ['to', DEFAULT_CUBE_TO]] as const) {
+    const v = mergeNumbers(el[key], def);
+    if (v) {
+      el[key] = v;
+      fixed.push(`${key} ${JSON.stringify(v)}`);
+    }
+  }
+  if (!isObject(el.faces)) el.faces = {};
+  const faces = el.faces as Record<string, unknown>;
+  const added: string[] = [];
+  const uvs: string[] = [];
+  for (const name of CUBE_FACE_NAMES) {
+    if (!isObject(faces[name])) {
+      faces[name] = { uv: [...DEFAULT_FACE_UV] };
+      added.push(name);
+    }
+  }
+  for (const [name, f] of Object.entries(faces)) {
+    if (!isObject(f)) {
+      // Not one of the six faces: Blockbench ignores it; dropped so that engines never meet it.
+      delete faces[name];
+      added.push(`${name} (dropped)`);
+      continue;
+    }
+    const uv = mergeNumbers(f.uv, DEFAULT_FACE_UV);
+    if (uv) {
+      f.uv = uv;
+      uvs.push(name);
+    }
+  }
+  if (added.length) fixed.push(`default faces ${added.join(' ')}`);
+  if (uvs.length) fixed.push(`uv of ${uvs.join(' ')}`);
+  return fixed;
+}
+
+function repairMesh(el: Record<string, unknown>): string[] {
+  const fixed: string[] = [];
+  if (!isObject(el.vertices)) {
+    const keys = DEFAULT_MESH_VERTICES.map((_, k) => `v${k}`);
+    el.vertices = Object.fromEntries(DEFAULT_MESH_VERTICES.map((v, k) => [keys[k]!, [...v]]));
+    fixed.push('vertices (4x4x4 box)');
+    if (!isObject(el.faces)) {
+      const corner = [[0, 0], [0, 16], [16, 0], [16, 16]];
+      el.faces = Object.fromEntries(
+        DEFAULT_MESH_FACES.map((idx, k) => {
+          const vk = idx.map((i) => keys[i]!);
+          return [`f${k}`, { uv: Object.fromEntries(vk.map((key, i) => [key, [...corner[i]!]])), vertices: vk }];
+        }),
+      );
+      fixed.push('faces (its six faces)');
+    }
+  } else {
+    const bad: string[] = [];
+    for (const [k, v] of Object.entries(el.vertices)) {
+      const nv = mergeNumbers(v, [0, 0, 0]);
+      if (nv) {
+        el.vertices[k] = nv;
+        bad.push(k);
+      }
+    }
+    if (bad.length) fixed.push(`vertices ${bad.join(' ')}`);
+  }
+  if (!isObject(el.faces)) {
+    el.faces = {};
+    fixed.push('faces {}');
+  }
+  const faces = el.faces as Record<string, unknown>;
+  const dropped: string[] = [];
+  const cleaned: string[] = [];
+  for (const [k, f] of Object.entries(faces)) {
+    if (!isObject(f)) {
+      delete faces[k];
+      dropped.push(k);
+      continue;
+    }
+    const verts = Array.isArray(f.vertices) ? f.vertices : [];
+    const keys = verts.filter((v): v is string => typeof v === 'string' && v.length > 0);
+    const uv = isObject(f.uv) ? f.uv : {};
+    const missingUv = keys.filter((key) => !Array.isArray(uv[key]));
+    if (keys.length === verts.length && Array.isArray(f.vertices) && isObject(f.uv) && !missingUv.length) continue;
+    for (const key of missingUv) uv[key] = [0, 0];
+    f.vertices = keys;
+    f.uv = uv;
+    cleaned.push(k);
+  }
+  if (dropped.length) fixed.push(`faces dropped ${dropped.join(' ')}`);
+  if (cleaned.length) fixed.push(`face vertices/uv ${cleaned.join(' ')}`);
+  return fixed;
+}
+
+/**
+ * `def` with each component of `v` that is a finite number merged over it (Blockbench's
+ * Merge.number per index), or undefined when `v` already has `def.length` finite numbers.
+ */
+function mergeNumbers(v: unknown, def: readonly number[]): number[] | undefined {
+  const at = (k: number): unknown => (Array.isArray(v) ? v[k] : undefined);
+  if (Array.isArray(v) && v.length >= def.length && def.every((_, k) => isFiniteNumber(at(k)))) return undefined;
+  return def.map((d, k) => {
+    const x = at(k);
+    return isFiniteNumber(x) ? x : d;
+  });
+}
+
+function isFiniteNumber(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v);
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {

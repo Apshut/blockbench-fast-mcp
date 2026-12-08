@@ -119,11 +119,12 @@ export function exportJava(
     const link = javaTextureLink(t.name, t.data.folder, t.data.namespace);
     const particle = t.data.particle === true;
     const used = usedTextures.has(i);
-    if (particle) textures['particle'] = link;
     if (!used && !particle) return;
-    if (used) textures[texKey[i]!] = link;
     const file = exportTextureFile(t.data, link, takenFiles, opts.textures, lossy, pngs);
     if (file) files.push(file);
+    const ref = file ? file.ref : link;
+    if (particle) textures['particle'] = ref;
+    if (used) textures[texKey[i]!] = ref;
   });
 
   const json: Json = { format_version: version };

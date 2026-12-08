@@ -150,11 +150,14 @@ function projectData(n: NodeInfo, fields: readonly string[] | undefined): Record
  *     meshes `name #id mesh v8 f6 @origin [r…] t…`; other types `name #id locator @origin [r…]`.
  *   Numbers are rounded to 1e-4 and printed without trailing zeros. `nodes` is omitted.
  * - detail "full": `nodes` = {id, path, type, parent id, data} with `data` = the stored object
- *   (without uuid/children) or only `fields` (name always kept); `outline` omitted.
+ *   (without uuid/children) or only `fields` (name always kept); `outline` omitted, except for the
+ *   notice of a `path` that matches nothing (below).
  * - detail "summary": neither outline nor nodes.
  * - detail "animations": neither outline nor nodes; every animation (at most 100) with `tracks`,
  *   one line per bone channel (animate/tracks.ts), within the page character budget.
- * - `path` filters nodes with doc.matchPath (ancestors of matches are NOT added). Pagination:
+ * - `path` filters nodes with doc.matchPath (ancestors of matches are NOT added); when it matches
+ *   nothing, `outline` (detail outline or full) is a one-line notice naming the top-level nodes
+ *   and, if it finds nodes, the same glob at any depth. Pagination:
  *   `limit` nodes per page in pre-order (default 300); `cursor` is an opaque string encoding the
  *   offset, the revision and the path filter; a cursor from another revision or filter →
  *   INVALID_ARGUMENT (hint: restart without cursor).
@@ -235,8 +238,27 @@ export function inspectModel(doc: ModelDoc, req: InspectRequest): Omit<ModelInsp
     taken = lines.length;
     out.outline = lines.join('\n');
   }
+  // An empty page used to come back with no word of why: say so in the outline (the text result),
+  // with the top-level names, since paths are anchored there (D-PATHS).
+  if (path && !matched.length) out.outline = noMatchNotice(doc, path);
   if (offset + taken < matched.length) out.next_cursor = encodeCursor({ r: revision, o: offset + taken, p: path });
   return out;
+}
+
+/**
+ * Text for a `path` glob that matched no node: the top-level nodes (paths start there, e.g.
+ * "root/..." on Bedrock entities) and, when it finds nodes, the same glob at any depth.
+ */
+function noMatchNotice(doc: ModelDoc, path: string): string {
+  const tops = doc.model.outliner.map((e) => doc.pathOf(typeof e === 'string' ? e : e.uuid));
+  const shown = tops.slice(0, 5).map((p) => `"${shownName(p)}"`).join(', ') + (tops.length > 5 ? ', ...' : '');
+  const anyDepth = `**/${path.replace(/^\/+/, '')}`;
+  const deeper = path.startsWith('**') ? 0 : doc.matchPath(anyDepth).length;
+  return (
+    `No node matches path "${shownName(path)}". Paths start at a top-level node` +
+    (tops.length ? ` (${shown})` : ' (the model is empty)') +
+    (deeper ? `; "${shownName(anyDepth)}" matches ${deeper} node(s).` : '.')
+  );
 }
 
 /**

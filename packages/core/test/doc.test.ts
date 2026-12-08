@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ModelDoc,
   computeShortIds,
+  createFromTemplate,
   escapeSeg,
   splitPath,
   type BbCube,
@@ -92,6 +93,36 @@ describe('ModelDoc: addressing', () => {
     expect(catchError(() => d.resolve('lantern/body/x')).code).toBe('NOT_FOUND');
     expect(catchError(() => d.resolve('')).code).toBe('INVALID_ARGUMENT');
     expect(d.tryResolve('nope')).toBeUndefined();
+  });
+
+  it('offers the full paths of a path given below the top level, and close names anywhere', () => {
+    // bedrock_entity puts every bone under "root": "body/head" is a miss at the top level (paths
+    // stay anchored there), but the error lists "root/body/head" first.
+    const d = createFromTemplate('bedrock_entity', { name: 'mob' });
+    const root = d.resolve('root');
+    const body = d.addGroup({ name: 'body' }, { parent: root });
+    const head = d.addGroup({ name: 'head' }, { parent: body });
+    d.addCube({ name: 'tail', from: [0, 0, 0], to: [1, 1, 1] }, { parent: body });
+    const miss = catchError(() => d.resolve('body/head'));
+    expect(miss.code).toBe('NOT_FOUND');
+    expect(miss.candidates?.[0]).toBe('root/body/head');
+    expect(miss.hint).toContain('"root/body/head"');
+    expect(d.resolve(miss.candidates![0]!)).toBe(head);
+    // A typo ranks the close name deeper in the model before the distant top-level sibling.
+    for (const [typo, want] of [['tial', 'root/body/tail'], ['root/hed', 'root/body/head']] as const) {
+      const e = catchError(() => d.resolve(typo));
+      expect(e.candidates?.[0], typo).toBe(want);
+    }
+    expect(catchError(() => d.resolve('/head')).candidates?.[0]).toBe('root/body/head');
+    // A typo in the last segment of a path given below the top level.
+    expect(catchError(() => d.resolve('body/tial')).candidates?.[0]).toBe('root/body/tail');
+    // Several full paths end with it: the hint names none of them in particular.
+    d.addCube({ name: 'eye', from: [0, 0, 0], to: [1, 1, 1] }, { parent: head });
+    d.addCube({ name: 'eye', from: [1, 0, 0], to: [2, 1, 1] }, { parent: head });
+    const eyes = catchError(() => d.resolve('head/eye'));
+    expect(eyes.candidates?.slice(0, 2)).toEqual(['root/body/head/eye[1]', 'root/body/head/eye[2]']);
+    expect(eyes.hint).toContain('one of the full paths listed');
+    expect(catchError(() => d.resolve('head/eye[2]')).hint).toContain('"root/body/head/eye[2]"');
   });
 
   it('disambiguates duplicate sibling names with 1-based [k]', () => {

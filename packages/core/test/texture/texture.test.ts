@@ -17,6 +17,9 @@ import {
   type TextureOpT,
   TextureOp,
 } from '../../src/index.js';
+import { newTextureRecord } from '../../src/bbmodel/defaults.js';
+import { imageToDataUrl } from '../../src/image/dataurl.js';
+import { textureFrameCount } from '../../src/texture/frames.js';
 import { catchError } from '../helpers.js';
 
 const blank = (): ModelDoc => createFromTemplate('generic', { name: 'tex', texture: false, textureSize: 16 });
@@ -496,6 +499,44 @@ describe('UV overlay', () => {
     expect(Array.from(b.data)).toEqual(Array.from(a.data));
     const plain = texturePreview(doc, uuid, { maxEdge: 64 });
     expect(px(plain, 8, 20)).not.toEqual(red);
+  });
+
+  it('outlines frame 0 only on an animated texture (frames stacked vertically)', () => {
+    const base = createFromTemplate('java_block', { name: 'anim', texture: false, textureSize: 16 });
+    const doc = applyTextureOps(base, ops(create('a', 16, 64))).doc; // 4 frames at resolution 16
+    doc.addCube({ name: 'x', from: [0, 0, 0], to: [1, 1, 1], box_uv: false, faces: { north: { uv: [0, 0, 8, 8], texture: 0 } } });
+    // the template's own cube is element 0 (its faces use no texture here); ours is element 1: green
+    const green = [52, 199, 89, 255];
+    const img = texturePreview(doc, doc.textures()[0]!.uuid, { maxEdge: 64, uvOverlay: true }); // factor 1, 16x64
+    expect([img.width, img.height]).toEqual([16, 64]);
+    // uv [0,0,8,8] = frame 0's top-left 8x8 texels (not 8x32, which would span two frames)
+    expect(px(img, 0, 7)).toEqual(green);
+    expect(px(img, 7, 7)).toEqual(green); // bottom-right corner of the rectangle
+    expect(px(img, 7, 8)).not.toEqual(green);
+    expect(px(img, 0, 31)).not.toEqual(green);
+    expect(px(img, 4, 31)).not.toEqual(green);
+  });
+
+  it('keeps a still texture unscaled and counts frames only in formats with animated textures', () => {
+    expect(textureFrameCount('java_block', 16, 16, 16, 16)).toBe(1);
+    expect(textureFrameCount('java_block', 16, 64, 16, 16)).toBe(4);
+    expect(textureFrameCount('bedrock_block', 16, 64, 16, 16)).toBe(4); // Blockbench sets animated_textures there too
+    expect(textureFrameCount('java_block', 16, 32, 16, 32)).toBe(1); // ratio equals the UV space ratio
+    expect(textureFrameCount('java_block', 32, 16, 16, 16)).toBe(1);
+    for (const f of ['free', 'bedrock', 'bedrock_old']) expect(textureFrameCount(f, 64, 64, 64, 32)).toBe(2);
+    // Blockbench Format.animated_textures is absent here: a 64x64 texture in a 64x32 project is not 2 frames
+    for (const f of ['modded_entity', 'optifine_entity', 'skin']) expect(textureFrameCount(f, 64, 64, 64, 32)).toBe(1);
+  });
+
+  it('does not divide the overlay by frames in a format without animated textures', () => {
+    const doc = ModelDoc.fromModel({ meta: { format_version: '5.0', model_format: 'modded_entity', box_uv: false }, resolution: { width: 64, height: 32 } });
+    doc.addTexture({ ...newTextureRecord('a', { width: 64, height: 64, source: imageToDataUrl(createImage(64, 64)) }) });
+    doc.addCube({ name: 'x', from: [0, 0, 0], to: [1, 1, 1], box_uv: false, faces: { north: { uv: [0, 0, 8, 8], texture: 0 } } });
+    const img = texturePreview(doc, doc.textures()[0]!.uuid, { maxEdge: 64, uvOverlay: true });
+    // 64x64 texture, 64x32 uv space: uv rows map to texel rows 0..16 (scale 2), as Blockbench does
+    expect(px(img, 0, 15)).toEqual(red);
+    expect(px(img, 7, 15)).toEqual(red);
+    expect(px(img, 0, 16)).not.toEqual(red);
   });
 
   it('uses the unfolded box-UV layout and uv_offset', () => {

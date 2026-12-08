@@ -14,6 +14,7 @@ import { applyAffine, applyLinear, emptyAABB, expandAABB, isEmptyAABB, type AABB
 import type { ModelDoc, TextureInfo } from '../doc/model-doc.js';
 import type { Image } from '../image/image.js';
 import { TEXTURE_DECODE_BUDGET, TextureDecoder, type TextureImageOptions, type TextureImageResult } from '../image/texture-source.js';
+import { textureFrameCount } from '../texture/index.js';
 
 /** RGB triple, 0..255 per channel. */
 export type RGB = [number, number, number];
@@ -332,10 +333,9 @@ function sceneTexture(info: TextureInfo, cache: TextureCache, flags: FormatFlags
     (decoded.reason === 'budget' ? overBudget : missing).add(info.name);
     return missingChecker(uvW, uvH);
   }
-  // Animated textures (frames stacked vertically): Blockbench `Texture.frameCount`; frame 0 shown.
-  const ratio = img.width / img.height;
-  const framesRaw = Math.ceil(uvW / uvH / ratio - 0.05);
-  const frames = ratio !== uvW / uvH && framesRaw > 1 ? framesRaw : 1;
+  // Animated textures (frames stacked vertically, only in formats with animated textures):
+  // Blockbench `Texture.frameCount`; frame 0 shown.
+  const frames = textureFrameCount(doc.format, img.width, img.height, uvW, uvH);
   return { width: img.width, height: img.height, data: img.data, uScale: img.width / uvW, vScale: img.height / frames / uvH };
 }
 

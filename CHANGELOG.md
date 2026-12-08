@@ -101,6 +101,40 @@ Not published yet (no npm package, no plugin release URL).
   most 128 MiB of decoded textures and their sources between calls (it could keep about 1 GiB, plus up to 512 MiB of
   source strings). An export decodes each picture once (24 copies: 1.6 s instead of 34 s). See
   D-FIX-TEXTURE-BUDGET.
+- `model_history` list works when the current model file is corrupt: it lists the snapshots and
+  reports the current file as unreadable (no `revision`, a `note` with the reason) instead of
+  failing with PARSE_ERROR. The output schema makes `revision` optional for that case.
+- **Name paths on Bedrock entities.** A path given without the top-level "root" bone ("body/head")
+  now lists the full paths ending with it ("root/body/head") first, a typo in its last segment
+  ("body/tial") is matched too, and other typos get the close name anywhere in the model before a
+  distant sibling. model_inspect says when its `path` glob matched no node. The
+  examples in the instructions, schemas and skill now start at the top level.
+- Cubes without `from`/`to`, with `faces: null`, missing faces or a face without `uv`, and meshes
+  without `vertices`/`faces`, load as Blockbench loads them (`to` [2,2,2], six default faces, a
+  default 4x4x4 mesh box) instead of every tool failing with INTERNAL; the element shows in the
+  outline and can be deleted (the parse warning naming it is not shown in tool results yet).
+- The README example session deletes the java_block template's "block" cube, which hid the
+  lantern; model_create says that java_block/java_item start with one cube to delete or reuse.
+- `mirror` (and `add_tree` with `mirror`) on faces with a UV rotation of 90 or 270: the copy is now
+  the exact mirror image instead of appearing rotated by 180 degrees.
+- Box UV validation: `bedrock.uv_bounds` no longer reports a false error for fractional-size cubes
+  (the layout uses floored sizes, as Blockbench does, except in modded_entity, which keeps raw
+  sizes), and `lint.uv_out_of_bounds` suggests a
+  `uv_offset` shift for box UV cubes instead of a per-face `set_uv` that `model_edit` rejects.
+- `copy_keyframes` with an offset shifts Molang `query.anim_time` (wrapped with `math.mod` in loop
+  animations), and the keyframes rebuilt at the start and end of a closed loop evaluate or split
+  Molang values instead of counting them as 0: a walk copied half a cycle later is now in the
+  opposite phase; what cannot be copied exactly is reported.
+- `set_keyframes` and `remove_keyframes` reach keyframes stored off the frame grid (after a
+  snapping change, or imported) by their shown time, and the duplicate-keyframe lint suggests times
+  that really match.
+- The UV overlay of an animated texture (frames stacked vertically) outlines faces on frame 0, as
+  the 3D view shows them, instead of stretching them over several frames. Frames are counted only
+  in formats where Blockbench has animated textures (free, bedrock, bedrock_block, java_block), in the overlay and
+  in the renderer, which drew modded_entity, optifine_entity and skin textures as animated.
+- Textures whose names differ only by case ("Stone" and "stone") no longer overwrite each other on
+  export: the second file becomes `stone_2.png`, the JSON reference is renamed to match (a
+  `texture_renamed` lossy note says so), and a write plan with case-colliding targets is refused.
 - Desktop: previewing an animation, selecting a bone or playing in the Animate tab no longer
   changes the revision. Blockbench creates empty bone animators for that and saves them; the
   revision now leaves out animators without keyframes or options, so an `if_revision` taken

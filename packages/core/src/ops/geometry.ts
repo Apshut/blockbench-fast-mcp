@@ -130,7 +130,10 @@ function mirrorFaces(axis: Axis, faces: BbCube['faces']): BbCube['faces'] {
     const f: BbCubeFace = { ...face };
     if (Array.isArray(face.uv)) {
       const [u1, v1, u2, v2] = face.uv;
-      f.uv = flipsU(axis, target) ? [u2, v1, u1, v2] : [u1, v2, u2, v1];
+      // Like Blockbench's Cube.flip: a face turned by 90 or 270 degrees shows its u axis along the
+      // cube's v direction, so the coordinate to flip is the other one (the rotation is kept).
+      const turned = f.rotation === 90 || f.rotation === 270;
+      f.uv = flipsU(axis, target) !== turned ? [u2, v1, u1, v2] : [u1, v2, u2, v1];
     }
     if (typeof f.cullface === 'string' && f.cullface) f.cullface = swapFaceName(axis, f.cullface);
     out[target] = f;

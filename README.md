@@ -293,12 +293,14 @@ Units are Blockbench pixels, 16 px = 1 block; rotations in degrees; +Y up, north
 A prompt: "Make a small stone lantern block, check it, and export it for Java."
 
 1. `model_create` `{ "file": "lantern.bbmodel", "template": "java_block" }` returns the outline and a revision.
-2. `model_edit` with one batch (the result includes an image):
+2. `model_edit` with one batch (the result includes an image); it first deletes the template's
+   full-block cube "block", which would hide the lantern:
 
 ```json
 {
   "file": "lantern.bbmodel",
   "ops": [
+    { "op": "delete", "target": "block" },
     { "op": "add_tree", "nodes": [
       { "group": "lantern", "children": [
         { "cube": "base","from": [5, 0, 5],  "size": [6, 2, 6], "texture": "lantern" },

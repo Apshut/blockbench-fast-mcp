@@ -5,7 +5,7 @@
  * which the messages name instead. animation_edit runs them on the animations it edits.
  */
 import { animatorKeyframes, loadAnimation, rawAnimations, resolveElementKey, usesLegacyKeyframes, type LoadedAnimation } from '../convert/animation-data.js';
-import { timecodeString } from '../convert/molang.js';
+import { timecodeString, trimFloatNumber } from '../convert/molang.js';
 import { isRecord } from '../convert/shared.js';
 import type { Reporter } from './report.js';
 
@@ -105,15 +105,22 @@ export function checkAnimations(r: Reporter, only?: ReadonlySet<number>): void {
       }
 
       for (const [channel, list] of a.channels) {
-        const seen = new Map<string, number>();
+        const seen = new Map<string, number[]>();
         for (const k of list) {
           if (!Number.isFinite(k.time)) continue;
           const tc = timecodeString(k.time, anim.snapping);
-          seen.set(tc, (seen.get(tc) ?? 0) + 1);
+          seen.set(tc, [...(seen.get(tc) ?? []), k.time]);
         }
-        const dups = [...seen].filter(([, c]) => c > 1).map(([tc, c]) => `${tc} s (${c}x)`);
+        const dups = [...seen].filter(([, times]) => times.length > 1).slice(0, 6);
         if (dups.length) {
-          report('lint.anim_duplicate_keyframe', `Animation ${name}, ${animatorName}.${channel}: several keyframes at ${dups.slice(0, 6).join(', ')} (snapping ${anim.snapping} fps); only the last one is exported. Fix: animation_edit remove_keyframes with those times, then set_keyframes once.`);
+          // Stored times off the frame grid are named too; animation_edit addresses them by the shown time.
+          const shown = dups.map(([tc, times]) => {
+            const off = times.some((t) => Math.abs(t - Number(tc)) >= 1e-4);
+            return `${tc} s (${times.length}x)${off ? ` [stored at ${times.map((t) => trimFloatNumber(t)).join(', ')}]` : ''}`;
+          });
+          const fixTimes = `[${dups.map(([tc]) => Number(tc)).join(', ')}]`;
+          const fix = a.type === 'bone' ? `animation_edit set_keyframes at the time (it replaces them all), or remove_keyframes times ${fixTimes} (removes them all).` : 'delete the extra keyframes in Blockbench (animation_edit edits bone keyframes only).';
+          report('lint.anim_duplicate_keyframe', `Animation ${name}, ${animatorName}.${channel}: several keyframes at ${shown.join(', ')} (snapping ${anim.snapping} fps); only the last one is exported. Fix: ${fix}`);
         }
       }
     }

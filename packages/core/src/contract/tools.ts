@@ -141,7 +141,7 @@ export const ModelInspectInput = strict.object({
     .enum(['summary', 'outline', 'full', 'animations'])
     .default('outline')
     .describe('summary: counts/bounds/textures; outline: one line per node; full: JSON fields per node; animations: keyframes.'),
-  path: z.string().optional().describe('Glob on name paths: "body/head/**", "**/leg*". Default: everything.'),
+  path: z.string().optional().describe('Glob on paths from the top: "root/body/**", "**/leg*". Default: all.'),
   fields: z
     .array(z.string())
     .optional()
@@ -341,6 +341,9 @@ export const ModelHistoryInput = strict.object({
 });
 export const ModelHistoryOutput = z.object({
   ...ModelRefOut,
+  // list works when the current file is unreadable (D-FIX-HISTORY-CORRUPT): no revision then.
+  revision: Revision.optional().describe('Current revision; absent when list found the current file unreadable (see note).'),
+  note: z.string().optional().describe('list: why the current file is unreadable.'),
   action: z.enum(['list', 'revert']),
   revisions: z
     .array(z.object({ revision: Revision, time: z.string(), summary: z.string().optional(), bytes: z.number().optional() }))
@@ -430,7 +433,7 @@ export const TOOLS = [
     name: 'model_create',
     title: 'Create model',
     description:
-      'Create a new Blockbench model from a template: java_block (Minecraft Java block, 16x16x16), java_item, bedrock_entity (Bedrock bones, box UV) or generic; with a blank texture by default. Returns the outline and revision; then build it with model_edit. Units: 16 px = 1 block.',
+      'Create a new Blockbench model from a template: java_block (Minecraft Java block, 16x16x16), java_item, bedrock_entity (Bedrock bones, box UV) or generic; with a blank texture by default. java_block and java_item start with one cube ("block" / "item"): delete or reuse it. Returns the outline and revision; then build it with model_edit. Units: 16 px = 1 block.',
     inputSchema: ModelCreateInput,
     outputSchema: ModelCreateOutput,
     // destructiveHint: overwrite:true replaces an existing file (it is snapshotted to history first).

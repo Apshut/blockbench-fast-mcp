@@ -135,6 +135,18 @@ export function uniqueKey(base: string, taken: Set<string>): string {
   return key;
 }
 
+/**
+ * Like {@link uniqueKey} for exported FILE names: names that differ only by case count as taken,
+ * because Windows and macOS file systems would map them to one file ("Stone" and "stone" ->
+ * "stone_2"). `taken` holds the lower-cased names.
+ */
+export function uniqueFileKey(base: string, taken: Set<string>): string {
+  let key = base;
+  for (let i = 2; taken.has(key.toLowerCase()); i++) key = `${base}_${i}`;
+  taken.add(key.toLowerCase());
+  return key;
+}
+
 /** PNG bytes of a texture (embedded or external), or undefined when the pixels are unavailable. */
 export function texturePngBytes(tex: BbTexture, opts: TextureImageOptions | undefined): { png?: Uint8Array; problem?: string } {
   const r = decodeTextureImage(tex, opts);
@@ -157,11 +169,11 @@ export function exportTextureFile(
   lossy: LossyLog,
   memo?: TexturePngMemo,
 ): ExportedTexture | null {
-  const key = typeof tex.source === 'string' && tex.source.startsWith('data:') ? tex.source : undefined;
-  let bytes = key === undefined ? undefined : memo?.get(key);
+  const source = typeof tex.source === 'string' && tex.source.startsWith('data:') ? tex.source : undefined;
+  let bytes = source === undefined ? undefined : memo?.get(source);
   if (!bytes) {
     bytes = texturePngBytes(tex, opts);
-    if (key !== undefined) memo?.set(key, bytes);
+    if (source !== undefined) memo?.set(source, bytes);
   }
   const { png, problem } = bytes;
   if (!png) {
@@ -169,8 +181,14 @@ export function exportTextureFile(
     return null;
   }
   const base = stripExtension(tex.name.split(/[\\/]/).pop() || 'texture') || 'texture';
-  const fileName = uniqueKey(base.replace(/[^\w.\-]/g, '_'), taken) + '.png';
-  return { fileName, ref, png };
+  const wanted = base.replace(/[^\w.\-]/g, '_');
+  const key = uniqueFileKey(wanted, taken);
+  const fileName = key + '.png';
+  if (key === wanted) return { fileName, ref, png };
+  // The file got a suffix ("stone_2"): the reference must point at the renamed file.
+  const renamed = ref + key.slice(wanted.length);
+  lossy.note('texture_renamed', 'texture file names must be unique ignoring case, so the file and its reference were renamed', `"${tex.name}" written as ${fileName} (${renamed})`);
+  return { fileName, ref: renamed, png };
 }
 
 /** Throws the standard PARSE_ERROR for malformed import input. */

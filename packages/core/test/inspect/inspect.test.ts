@@ -102,6 +102,17 @@ describe('inspectModel', () => {
     expect(legs.outline!.split('\n')).toHaveLength(1);
   });
 
+  it('says when the path glob matches no node, with the top-level names', () => {
+    const doc = sample();
+    // "leg" is under "body": a glob that starts below the top level matches nothing.
+    const miss = inspectModel(doc, { path: 'leg/**' });
+    expect(miss.outline).toBe('No node matches path "leg/**". Paths start at a top-level node ("body", "tri"); "**/leg/**" matches 1 node(s).');
+    expect(schema.safeParse(miss).success).toBe(true);
+    const full = inspectModel(doc, { path: 'nothing*', detail: 'full' });
+    expect(full.nodes).toEqual([]);
+    expect(full.outline).toBe('No node matches path "nothing*". Paths start at a top-level node ("body", "tri").');
+  });
+
   it('paginates with an opaque cursor bound to the revision and the filter', () => {
     const doc = ModelDoc.fromModel(buildLargeModel({ elementCount: 50, groupCount: 5 }));
     const seen: string[] = [];

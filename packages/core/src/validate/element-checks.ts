@@ -9,6 +9,17 @@ import type { Image } from '../image/image.js';
 import { describeJavaRotation } from './java-version.js';
 import type { Reporter } from './report.js';
 
+// Box UV layout sizes, the same rule as ops/uv.ts `boxUvSize` / `boxFootprint` (validate may not
+// import ops, which imports validate: docs/ARCHITECTURE.md "Dependency rules"). Blockbench floors
+// box UV sizes (cube.js `size(undefined, !Format.box_uv_float_size)`), D-OPS-BOXUV. Only
+// modded_entity sets box_uv_float_size, so it keeps the raw size.
+const boxUvSize = (c: BbCube, float: boolean): Vec3 =>
+  [0, 1, 2].map((i) => {
+    const s = Math.abs(c.to[i]! - c.from[i]!);
+    return float ? s : Math.max(0, Math.floor(c.to[i]! - c.from[i]! + 1e-7));
+  }) as Vec3;
+const boxFootprint = ([sx, sy, sz]: Vec3): [number, number] => [2 * (sz + sx), sz + sy];
+
 type Op = Record<string, unknown>;
 
 const EPS = 1e-6;
@@ -188,8 +199,11 @@ function checkBedrockCube(r: Reporter, n: NodeInfo, c: BbCube): void {
   const [w, h, d] = cubeSize(c);
   const [u, v] = c.uv_offset ?? [0, 0];
   const res = doc.resolution;
-  const right = u + 2 * (w + d);
-  const bottom = v + d + h;
+  // The layout uses the FLOORED size, as Blockbench and ops/uv.ts do (D-OPS-BOXUV); the raw size
+  // would flag a 2.5 px cube whose floored faces fit.
+  const [fw, fh] = boxFootprint(boxUvSize(c, doc.format === 'modded_entity'));
+  const right = u + fw;
+  const bottom = v + fh;
   if (u < -UV_TOLERANCE || v < -UV_TOLERANCE || right > res.width + UV_TOLERANCE || bottom > res.height + UV_TOLERANCE) {
     r.node(
       'bedrock.uv_bounds',
@@ -231,6 +245,10 @@ function checkCubeUvs(r: Reporter, n: NodeInfo, c: BbCube): void {
   const doc = r.doc;
   const box = boxUvEnabled(doc, c);
   const skipBounds = box && r.set === 'bedrock_entity';
+  // Box UV cubes elsewhere: the faces follow uv_offset, so the whole layout is checked and the fix
+  // moves uv_offset (a per-face set_uv is refused by model_edit on box UV cubes).
+  const boxLayout = box && !skipBounds;
+  let boxTex: { w: number; h: number } | null = null;
   const size = cubeSize(c);
   const degenerate: FaceName[] = [];
   const inverted: FaceName[] = [];
@@ -251,6 +269,10 @@ function checkCubeUvs(r: Reporter, n: NodeInfo, c: BbCube): void {
       else if (du < 0 || dv < 0) inverted.push(name);
     }
     if (skipBounds) continue;
+    if (boxLayout) {
+      boxTex ??= { w: uvW, h: uvH };
+      continue;
+    }
     if (f.uv.every((v) => v === 0)) continue; // untouched default UV: reported as degenerate when it matters
     const loU = Math.min(u1, u2), hiU = Math.max(u1, u2), loV = Math.min(v1, v2), hiV = Math.max(v1, v2);
     if (loU < -UV_TOLERANCE || hiU > uvW + UV_TOLERANCE || loV < -UV_TOLERANCE || hiV > uvH + UV_TOLERANCE) {
@@ -259,6 +281,21 @@ function checkCubeUvs(r: Reporter, n: NodeInfo, c: BbCube): void {
       const sv = shiftInto(loV, hiV, uvH);
       if (su === null || sv === null) unfixable = true;
       else shifts.push({ op: 'set_uv', target: n.id, face: name, uv: [round4(u1 + su), round4(v1 + sv), round4(u2 + su), round4(v2 + sv)] });
+    }
+  }
+  if (boxLayout && boxTex) {
+    const [u, v] = c.uv_offset ?? [0, 0];
+    const [fw, fh] = boxFootprint(boxUvSize(c, doc.format === 'modded_entity'));
+    if (u < -UV_TOLERANCE || v < -UV_TOLERANCE || u + fw > boxTex.w + UV_TOLERANCE || v + fh > boxTex.h + UV_TOLERANCE) {
+      const su = shiftInto(u, u + fw, boxTex.w);
+      const sv = shiftInto(v, v + fh, boxTex.h);
+      const fixable = su !== null && sv !== null;
+      r.node(
+        'lint.uv_out_of_bounds',
+        n.uuid,
+        `Cube "${n.name}": the box UV layout covers u ${round4(u)}..${round4(u + fw)}, v ${round4(v)}..${round4(v + fh)} but the texture is ${boxTex.w}x${boxTex.h}; texels outside it are undefined.${fixable ? '' : ' No uv_offset fits it: shrink the cube or enlarge the texture.'}`,
+        { ops: fixable ? [{ op: 'set_uv', target: n.id, uv_offset: [round4(u + su), round4(v + sv)] }] : [] },
+      );
     }
   }
   if (degenerate.length) {

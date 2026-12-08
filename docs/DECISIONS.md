@@ -63,7 +63,8 @@ ALL nodes and textures (one namespace, so an id never means both). Ids are stabl
 exists; adding a node whose uuid shares the 8-char prefix lengthens both (≈ n²/2³³ chance).
 `#id` forces id lookup; full uuids and unique uuid prefixes ≥ 8 chars also resolve.
 
-**D-PATHS — name paths.** Names joined by `/` from the root. Duplicate sibling names: every member
+**D-PATHS — name paths.** Names joined by `/` from the root (the top-level nodes; candidates for a
+path given below them: D-FIX-PATH-CANDIDATES). Duplicate sibling names: every member
 of the set gets a 1-based index among same-named siblings in outliner order (`body/cube[1]`,
 `body/cube[2]`); the bare name is AMBIGUOUS (error lists the indexed paths). `/` and `\` inside names
 are escaped as `\/` and `\\`. A single segment without `/` matches an id first, then a node with that
@@ -1224,7 +1225,8 @@ Blockbench's `Keyframe.flip` across X: rotation Y and Z and position X negated (
 Molang is rewritten; bezier handle values too). `offset` shifts times; in a loop animation they
 wrap into [0, L), L = the length, or the last source keyframe while no length is set; a closed
 loop (keyframes at 0 and at L) keeps its closing keyframes, with a keyframe at 0 interpolated from
-the source when no shifted keyframe lands there (numeric; a Molang value counts as 0 there). In
+the source when no shifted keyframe lands there (numeric; a Molang value counts as 0 there; since D-FIX-ANIM-COPY-MOLANG Molang is evaluated or
+split there, and anim_time is shifted). In
 other animations, keyframes shifted before 0 are dropped and reported.
 
 **D-ANIM-POSE — pose evaluation.** A port of the preview of ONE animation (details and the list
@@ -1517,3 +1519,144 @@ decoded images of any size between calls (about 1 GiB, plus their source strings
   batch edits (one op per texture is needed, not a file alone). Embedded textures of another type
   than image/png skip the budget: they are refused as unsupported before any decoding. The desktop WebGL renderer uses Blockbench's own textures; its software
   fallback goes through `TextureCache`.
+
+## Audit fixes: low and medium defects (2026-12-08)
+
+**D-FIX-BOXUV-LINTS — box UV lints measure the layout Blockbench lays out.** (a) `bedrock.uv_bounds`
+measured the layout from the raw cube size, but Blockbench (and ops/uv.ts, D-OPS-BOXUV) lay box UV
+out with floored sizes: a 2.5x2x2.5 cube at uv_offset [56, 0] on a 64x64 texture was reported as
+covering u 56..66 (error, ok:false) although its floored faces end at u 64. The rule now floors the
+size. (b) `lint.uv_out_of_bounds` was skipped for box UV cubes only in the bedrock_entity rule set;
+elsewhere (free, java_block, optifine_entity, modded_entity) it suggested `set_uv {face, uv}`, which
+model_edit refuses on box UV cubes ("its faces follow uv_offset") and, the batch being atomic, which
+blocked every other fix pasted with it. For a box UV cube outside bedrock_entity the lint now checks
+the whole box layout against the texture and suggests `set_uv {uv_offset: [u, v]}` (the smallest
+shift that fits, same `shiftInto` rule as the per-face fix); when no shift fits it suggests no op
+and says to shrink the cube or enlarge the texture. The layout size follows Blockbench's
+`box_uv_float_size`: floored for every format except modded_entity, the only one that sets it
+(js/formats/java/modded_entity.ts), which keeps the raw size (the same 2.5 px cube at [56, 0] covers
+u 56..66 there and is flagged, with a shift to [54, 0]). validate keeps local copies of the size
+rule because it may not import ops (ops imports validate). Limits: the texture size is taken from
+the first visible face's texture (the project resolution if it has none); per-face UVs of box UV
+cubes are not inspected, since they follow uv_offset; ops/uv.ts still floors in modded_entity too
+(pre-existing).
+
+**D-FIX-ANIM-COPY-MOLANG — copy_keyframes shifts Molang too (completes D-ANIM-COPY).** With an
+`offset`, Molang was not shifted: the usual sine walk `math.sin(query.anim_time * 360) * 30` was
+copied unchanged, so a copy offset by half the length moved in phase with its source (60 degrees off
+at 0.25 s), against the contract ("half the length gives the opposite phase"). The keyframe rebuilt
+at 0 (and at the length) of a closed loop counted every Molang value as 0, which halved or distorted
+the swing (up to 46 degrees) and turned a constant "10+10" into 0 (-15 instead of -5 at 0 s). Now
+`query.anim_time` / `q.anim_time` in copied values becomes the source's time:
+`math.mod(query.anim_time + L - offset, L)` in loop animations (Blockbench and Bedrock both know
+`math.mod`), `(query.anim_time - offset)` otherwise. The rebuilt boundary keyframe holds a number for
+numbers and constant Molang (evaluated there), and for other Molang on a linear segment the
+expression `A + (B - A) * ratio` of the segment's two shifted values, which splits the segment
+exactly; with `mirror` it is inverted like the other values. Numeric copies are unchanged. Limits,
+reported as `anim.adjusted` warnings: on a catmullrom, bezier or step segment, or with Molang
+statements or parse errors, the boundary keyframe holds the number evaluated there (exact at the
+boundary, approximate next to it); `query.life_time` is not shifted. Shifted keyframe times still
+snap to the frame grid while the Molang shift uses the exact offset. The expressions were checked
+with the core evaluator, not played in Blockbench or Bedrock.
+
+**D-FIX-ANIM-OFFGRID — keyframes off the frame grid are reachable by their shown time.**
+`set_keyframes` and `remove_keyframes` snapped the requested time to the frame rate and compared it
+with the stored time at 0.0001 s, so a keyframe stored off the grid (snapping changed by
+`update_animation`, or a file imported with times like 0.333) could not be reached by its shown
+time: after `snapping: 20`, `remove_keyframes times [0.125]` matched nothing and `set_keyframes` at
+0.125 added a second keyframe at 0.15; `lint.anim_duplicate_keyframe` then suggested
+"remove_keyframes with those times", which removed only the new one, and the agent looped. Now a
+requested time matches a stored keyframe when the raw times are equal (0.0001 s) or both snap to
+the same frame; `set_keyframes` replaces every match (the first keeps its uuid, as Blockbench's
+`Keyframe.replaceOthers`). The duplicate lint names the stored times when they are off the grid
+("0.15 s (2x) [stored at 0.125, 0.16]") and a fix that reaches all of them. Matching by frame means
+one requested time reaches every keyframe on that frame (after `snapping: 10`, `set_keyframes` at
+0.0417 also replaces a separate keyframe at 0); Blockbench exports them as one keyframe anyway, and
+an `anim.adjusted` warning names them ("leg_l.rotation @ 0 s: replaced 2 stored keyframes on the
+same 10 fps frame (0, 0.0417 s)"), for `remove_keyframes` too.
+
+**D-FIX-PATH-CANDIDATES — a path given below the top level gets its full path as candidate
+(agent-UX).** Name paths stay anchored at the top level (D-PATHS), but the bedrock_entity template
+puts every bone under "root", so "body/head" (the form the instructions and NodeRef showed) failed
+with "Candidates: root". A missed multi-segment path now lists first the full paths of nodes whose
+path ends with it ("root/body/head", at most 5); the hint names it when there is one, else says to
+use one of the listed paths. With none, the children close to the last segment of nodes ending with
+the other segments come next ("body/tial" gives "root/body/tail"). Then siblings at the failing
+level and names anywhere in the model, ranked together by `nearestNames`, so a distant sibling no
+longer hides a close name deeper down ("tial" gives "root/body/tail"). model_inspect says when its
+`path` glob matched no node (in `outline`, so the text result shows it, also for detail "full"),
+with the top-level names and the match count of the same glob at any depth. The instructions,
+NodeRef, the inspect `path` description and the skill's tool reference now show paths from the top
+("root/body/head"); a contract test resolves every such example on a Bedrock entity. The upfront
+size of the always-loaded tools stays under its cap (30 977 characters).
+
+**D-FIX-MALFORMED-ELEMENTS — elements with missing geometry load as Blockbench loads them
+(agent-UX).** Blockbench opens elements with missing geometry: it builds a default element, then
+merges each valid number and listed face over it. Here bounds, inspect, render, validate,
+model_edit and model_convert threw a TypeError (INTERNAL) that did not name the element, so the
+agent could not tell what to delete. The parser now loads them the same way (a D-LOSSLESS repair).
+Cubes: from/to components that are not finite numbers become 0 / 2 (`default_cube_size`, absolute,
+not relative to from); the six faces always exist, a missing or non-object one is a default face
+(uv [0,0,1,1], no texture, as CubeFace with edit_size 16), a uv that is not 4 numbers is merged
+over that default. Meshes without a `vertices` object get Blockbench's default 4x4x4 box (with its
+six faces when `faces` is not an object either); bad vertex components become 0; non-object faces
+are dropped; face vertex keys that are not strings are removed and each key gets a uv ([0,0]), as
+`MeshFace.extend` does. Each repaired element gets one parse warning with its name and index.
+Files written by Blockbench or by this library (templates, add_cube, the Java and Bedrock
+importers) always have the six faces and are not changed. Limits: the parse warnings are not shown
+in tool results yet (the element appears in the outline and can be deleted); numeric strings are
+not accepted as numbers (Blockbench's `Merge.number` may accept them); the default mesh uses fixed
+keys v0..v7 / f0..f5 where Blockbench makes random ones.
+
+**D-FIX-README-TEMPLATE — the README example deletes the template cube.** The README example session
+built the lantern inside the java_block template's full 16x16x16 cube "block" (validate even
+reported OK after its suggested fix). Its batch now deletes "block" first, as the skill and the eval
+do, and model_create says that java_block / java_item start with one cube ("block" / "item") to
+delete or reuse. A contract test applies the README batch to the template.
+
+**D-FIX-MIRROR-UV-ROTATION — mirrored faces with a 90/270 UV rotation are mirrored.** `mirror` (and
+`add_tree` with `mirror`) flipped each face UV on the mirrored axis but left a face UV rotation of 90
+or 270 as it was. A reflection reverses orientation, so on those faces the copy looked turned by 180
+degrees instead of mirrored: a north face with uv [0,0,16,16] mirrored on x at plane 0 differed from
+its mirror image on 3888 of 32768 pixel pairs of a front render for rotations 90 and 270, and on none
+for 0 and 180. A face turned by 90 or 270 shows its u axis along the cube's v direction, so the
+mirror now flips the other UV coordinate on those faces and keeps the rotation, as Blockbench's own
+`Cube.flip` does. The y and z axes and the up/down faces follow the same rule. Imported models are
+the main exposure: 57 of the 349 vanilla Java models with elements use a 90/270 face rotation.
+
+**D-FIX-UV-OVERLAY-FRAMES — the UV overlay and the renderer share Blockbench's frame rule.** The UV
+overlay (texture_edit preview with uv_overlay, model_render `uv` tile) scaled UV px to output px
+with out.height / uvHeight, ignoring animated textures (frames stacked vertically). In a java_block
+project at resolution 16 with a 16x64 texture (4 frames) the uv [0,0,8,8] was outlined over 8x32
+texels (frames 0 and 1) while the 3D view showed frame 0's 8x8 texels, so an agent painting from the
+overlay painted the wrong pixels. Blockbench's `Texture.frameCount` (js/texturing/textures.js)
+counts frames only when `Format.animated_textures` is set (free, image, bedrock, bedrock_old,
+bedrock_block, java_block; not modded_entity, optifine_entity, skin): frames = ceil(uvW / uvH / ratio - 0.05) when
+the image ratio differs from the UV ratio and the result is above 1, else 1. texture/frames.ts
+`textureFrameCount(format, ...)` implements that rule once; the overlay divides its vertical scale
+by it, and render/scene.ts `sceneTexture` uses it through texture/index.ts. This also fixes a
+renderer divergence: sceneTexture applied the rule in every format, so a 64x64 texture in a 64x32
+modded_entity project was drawn as 2 frames, where Blockbench maps the whole image. Still textures
+are unchanged. No frame-boundary marker is drawn.
+
+**D-FIX-EXPORT-CASE — exported texture file names are unique ignoring case, and the reference
+follows the file.** Two textures named "Stone" and "stone" exported as Stone.png and stone.png; on
+Windows and macOS that is one file, so the second write silently replaced the first while the JSON
+still referenced both. The exporters now pick file names with `uniqueFileKey`, which compares
+lower-cased names. When the file gets a suffix ("stone_2.png"), `exportTextureFile` appends the same
+suffix to the reference ("stone" becomes "stone_2", "ns:block/stone" becomes "ns:block/stone_2"),
+the Java export writes the returned reference into "textures" and "particle", and a lossy step
+`texture_renamed` says which texture was written under which name. Texture variable ids keep the
+case-sensitive `uniqueKey`; exports without a collision are unchanged (the golden fixtures pass). As
+a second line of defence, the headless `writePlanned` refuses with INVALID_ARGUMENT, before writing
+anything, a plan whose targets are equal ignoring case.
+
+**D-FIX-HISTORY-CORRUPT — model_history list works when the current file is unreadable (contract
+change, approved by the owner).** The handler loaded the model before listing its history, so a
+corrupt file, exactly when history is needed, returned PARSE_ERROR, and only a revert with a made-up
+revision showed the snapshot revisions (without times or summaries). `list` now catches PARSE_ERROR
+and LIMIT_EXCEEDED from the load, lists the snapshots anyway and reports the current file as
+unreadable: no `revision`, a `note` with the reason, and a text line pointing at revert. The output
+schema of model_history makes `revision` optional and adds `note` for this case (model_history is
+not always loaded, so the upfront size budget is unchanged). A missing current file still returns
+FILE_NOT_FOUND. The desktop plugin always returns a revision.

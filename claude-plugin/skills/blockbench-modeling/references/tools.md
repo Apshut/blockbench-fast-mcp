@@ -12,7 +12,7 @@ from `model_list`). Unknown keys are rejected, with the key meant. Units: px, 16
 |---|---|---|---|
 | `model_list` | yes | `glob` (default `**/*.bbmodel`; `"@name/**"` searches one root), `limit`, `cursor` | files (`@name/` prefix outside the primary root) / open projects |
 | `model_create` | no | `file`, `template`: `java_block` \| `java_item` \| `bedrock_entity` \| `generic`, `name`, `texture_size` (`16` or `[64, 32]`), `texture` (default true: one blank texture named after the model), `overwrite` | outline, textures, `revision` |
-| `model_inspect` | yes | `detail`: `summary` \| `outline` (default) \| `full` \| `animations` (every keyframe); `path` glob (`"body/head/**"`); `fields` (full only); `limit` (300), `cursor` | outline text `name #id from→to rot pivot tex`, counts, bounds, textures, `animations` (name, loop, length, keyframes, bones; `tracks` with detail `animations`) |
+| `model_inspect` | yes | `detail`: `summary` \| `outline` (default) \| `full` \| `animations` (every keyframe); `path` glob from the top level (`"root/body/head/**"`, `"**/leg*"`); `fields` (full only); `limit` (300), `cursor` | outline text `name #id from→to rot pivot tex`, counts, bounds, textures, `animations` (name, loop, length, keyframes, bones; `tracks` with detail `animations`) |
 | `model_edit` | no | `ops[]` (atomic), `if_revision`, `dry_run`, `validate` (true), `render`: `none` \| `thumb` (default) \| `sheet` | `revision`, `created` ($label → id), `created_ids`, `changes`, `bounds`, `warnings` (+`suggested_ops`), `lints`, image |
 | `texture_edit` | no | `ops[]` (atomic), `texture` (default target), `if_revision`, `dry_run`, `preview` (true), `uv_overlay` (false) | `textures`, `ramps` (name → colors, darkest first), `changes`, preview image |
 | `animation_edit` | no | `ops[]` (atomic), `animation` (default target), `if_revision`, `dry_run`, `preview` (true: 4 iso frames) | `animations` (edited, with `tracks`), `removed`, `changes`, `warnings` (snapped times, raised lengths, `lint.anim_*`), frames image |
@@ -35,8 +35,9 @@ Headless only: `app_control open_in_desktop` (launches an installed Blockbench o
 
 ## Addresses
 
-- Node: short id (`"a1b2c3d4"`, shown as `#a1b2c3d4` in outlines), name path (`"body/head/left_eye"`,
-  duplicates as `"cube[2]"`), unique name (`"head"`), or `"$label"` from an earlier op of the batch.
+- Node: short id (`"a1b2c3d4"`, shown as `#a1b2c3d4` in outlines), name path from the top level
+  (`"root/body/head/left_eye"` on a Bedrock entity, whose bones sit under `root`; duplicates as
+  `"cube[2]"`), unique name (`"head"`), or `"$label"` from an earlier op of the batch.
 - Parent: a node address, or `null` / omitted = model root.
 - Texture: name (`"stone"` or `"stone.png"`), short id, or `"$label"` from `create` / `import_png`.
 - Color: `"#rgb"`, `"#rgba"`, `"#rrggbb"`, `"#rrggbbaa"`, `"transparent"`, or `"$ramp.N"`.

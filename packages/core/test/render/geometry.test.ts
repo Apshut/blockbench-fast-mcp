@@ -351,3 +351,19 @@ describe('meshes', () => {
     for (const t of sceneOf(flat).triangles) expect(new Set(t.light).size).toBe(1);
   });
 });
+
+describe('animated texture frames', () => {
+  /** vScale (texels per UV unit, vertical) of a cube textured with a 4-frame-tall image. */
+  function vScale(format: string): number {
+    const doc = emptyDoc(format);
+    const { width, height } = doc.resolution;
+    const tex = addTexture(doc, 'anim', paint(width, height * 4, () => GRAY));
+    doc.addCube({ from: [0, 0, 0], to: [4, 4, 4], faces: { north: { uv: [0, 0, 4, 4], texture: tex } } });
+    return sceneOf(doc).triangles.find((t) => t.tex)!.tex!.vScale;
+  }
+
+  it('divides the vertical scale by the frame count only in formats with animated textures', () => {
+    expect(vScale('java_block')).toBe(1); // 4 frames: image height / 4 / uv height
+    expect(vScale('modded_entity')).toBe(4); // Blockbench Format.animated_textures absent: whole image
+  });
+});

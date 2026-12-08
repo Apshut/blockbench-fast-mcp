@@ -87,6 +87,73 @@ describe('bbmodel parse/serialize', () => {
     expect(raw.textures[1].uuid).toBeUndefined();
   });
 
+  it('repairs missing or malformed element geometry as Blockbench loads it, naming the element', () => {
+    const E = 'aaaaaaaa-0000-4000-8000-00000000000';
+    const six = (uv: number[]) => ({ north: { uv }, east: { uv }, south: { uv }, west: { uv }, up: { uv }, down: { uv } });
+    const full = six([0, 0, 4, 4]);
+    const elements = [
+      { uuid: E + '1', name: 'no_to', type: 'cube', from: [1, 2, 3] },
+      { uuid: E + '2', name: 'bad_vecs', from: '0,0,0', to: [1, 'x', 1], faces: null },
+      { uuid: E + '3', name: 'face_no_uv', from: [0, 0, 0], to: [4, 4, 4], faces: { ...full, north: { texture: 0 }, up: { uv: [0, 'a', 4, 4] }, down: 'x' } },
+      { uuid: E + '4', name: 'no_verts', type: 'mesh' },
+      { uuid: E + '5', name: 'verts_only', type: 'mesh', vertices: { a: [0, 0, 0], b: [1, 0, null] }, faces: { f: null, g: { vertices: ['a', 7, 'b'] } } },
+      { uuid: E + '6', name: 'good', type: 'cube', from: [4, 0, 0], to: [5, 1, 1], faces: full },
+      { uuid: E + '7', name: 'loc', type: 'locator' },
+    ];
+    const meta = { format_version: '5.0', model_format: 'free', box_uv: false };
+    const { model, warnings } = parseBbmodel({ meta, elements, outliner: elements.map((e) => e.uuid) });
+    const [a, b, c, m, v, d, l] = model.elements as unknown as Record<string, unknown>[];
+    // Blockbench: from defaults to [0,0,0], to to [2,2,2] (default_cube_size, absolute), and a cube
+    // always has six faces, uv [0,0,1,1] and no texture unless listed.
+    expect(a).toMatchObject({ from: [1, 2, 3], to: [2, 2, 2], faces: six([0, 0, 1, 1]) });
+    expect(b).toMatchObject({ from: [0, 0, 0], to: [1, 2, 1], faces: six([0, 0, 1, 1]) });
+    expect(c!.faces).toEqual({ ...full, north: { texture: 0, uv: [0, 0, 1, 1] }, up: { uv: [0, 0, 4, 4] }, down: { uv: [0, 0, 1, 1] } });
+    expect(Object.keys(m!.vertices as object)).toHaveLength(8);
+    expect(Object.keys(m!.faces as object)).toHaveLength(6);
+    expect((m!.faces as Record<string, unknown>).f0).toEqual({ uv: { v0: [0, 0], v2: [0, 16], v1: [16, 0], v3: [16, 16] }, vertices: ['v0', 'v2', 'v1', 'v3'] });
+    expect(v).toMatchObject({ vertices: { a: [0, 0, 0], b: [1, 0, 0] }, faces: { g: { vertices: ['a', 'b'], uv: { a: [0, 0], b: [0, 0] } } } });
+    expect(d).toEqual(elements[5]);
+    expect(l).toEqual(elements[6]);
+    const pre = (name: string, i: number, kind: string) => `Element "${name}" (elements[${i}], ${kind}) had missing or malformed geometry; loaded with Blockbench's defaults: `;
+    expect(warnings).toEqual([
+      pre('no_to', 0, 'cube') + 'to [2,2,2], default faces north east south west up down.',
+      pre('bad_vecs', 1, 'cube') + 'from [0,0,0], to [1,2,1], default faces north east south west up down.',
+      pre('face_no_uv', 2, 'cube') + 'default faces down, uv of north up.',
+      pre('no_verts', 3, 'mesh') + 'vertices (4x4x4 box), faces (its six faces).',
+      pre('verts_only', 4, 'mesh') + 'vertices b, faces dropped f, face vertices/uv g.',
+    ]);
+  });
+
+  it('keeps every tool working on repaired elements', async () => {
+    const { ModelDoc, renderModel, validateModel, applyOps, inspectModel, exportJava, exportBedrock } = await import('../src/index.js');
+    const E = 'aaaaaaaa-0000-4000-8000-00000000000';
+    const elements = [
+      { uuid: E + '1', name: 'no_from', type: 'cube', to: [1, 1, 1], faces: {} },
+      { uuid: E + '2', name: 'faces_null', type: 'cube', from: [0, 0, 0], to: [1, 1, 1], faces: null },
+      { uuid: E + '3', name: 'face_no_uv', type: 'cube', from: [0, 0, 0], to: [4, 4, 4], faces: { north: { texture: 0 }, south: { uv: [0, 0, 4, 4], texture: 0 } } },
+      { uuid: E + '4', name: 'no_verts', type: 'mesh', faces: {} },
+      { uuid: E + '5', name: 'bad_face', type: 'mesh', vertices: { a: [0, 0, 0], b: [1, 0, 0], c: [0, 1, 0] }, faces: { f1: { vertices: ['a', 'b', 'zz'], uv: {} }, f2: { texture: 0 } } },
+      { uuid: E + '6', name: 'good', type: 'cube', from: [4, 0, 0], to: [5, 1, 1], faces: {} },
+    ];
+    const tex = { uuid: E + '9', name: 't.png', width: 16, height: 16, source: '' };
+    for (const format of ['free', 'bedrock', 'java_block']) {
+      const els = format === 'java_block' ? elements.filter((e) => e.type !== 'mesh') : elements;
+      const doc = ModelDoc.parse({ meta: { format_version: '5.0', model_format: format, box_uv: false }, elements: els, outliner: els.map((e) => e.uuid), textures: [tex] });
+      expect(doc.parseWarnings.length, format).toBeGreaterThanOrEqual(4);
+      // The mesh without vertices is Blockbench's default box, -2..2 around its origin.
+      expect(doc.bounds()!.min, format).toEqual(format === 'java_block' ? [0, 0, 0] : [-2, 0, -2]);
+      expect(inspectModel(doc, { detail: 'outline', limit: 300 }).outline).toContain('face_no_uv #');
+      expect(inspectModel(doc, { detail: 'full', limit: 300 }).nodes).toHaveLength(els.length);
+      expect(renderModel(doc, { views: ['iso'], size: 64 }).width).toBe(64);
+      expect(Array.isArray(validateModel(doc, {}).issues)).toBe(true);
+      if (format === 'java_block') exportJava(doc, { kind: 'block' });
+      else exportBedrock(doc, {});
+      const del = els.filter((e) => e.name !== 'good').map((e) => e.name);
+      const res = applyOps(doc, [{ op: 'update', target: 'good', move: [1, 0, 0] }, { op: 'auto_uv', target: 'all', padding: 0, grow_texture: true }, { op: 'delete', target: del }], { validate: true });
+      expect(res.doc.counts().cubes).toBe(1);
+    }
+  });
+
   it('fills defaults for minimal files', () => {
     const { model } = parseBbmodel({ meta: { format_version: '5.0', model_format: 'free' } });
     expect(model.elements).toEqual([]);

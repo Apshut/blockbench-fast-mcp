@@ -4,7 +4,7 @@ import { matrixToEuler, pivotOfRotation } from '../../src/convert/shared.js';
 import { eulerToMatrix } from '../../src/doc/math.js';
 import { ModelDoc } from '../../src/doc/model-doc.js';
 import { catchError, fixture } from '../helpers.js';
-import { addBox, mini } from '../validate/util.js';
+import { addBox, allFaces, mini } from '../validate/util.js';
 import { expectGolden, expectSameGeometry, goldenOf } from './util.js';
 
 const lantern = () => ModelDoc.parse(fixture('java_block_lantern.bbmodel'));
@@ -35,6 +35,19 @@ describe('exportJava details', () => {
     expect(json.textures).toEqual({ particle: 'block/lantern', '0': 'block/lantern', '1': 'mymod:blocks/deco/chain' });
     expect(textures.map((t) => t.ref)).toEqual(['block/lantern', 'mymod:blocks/deco/chain']);
     expect(textures.map((t) => t.fileName)).toEqual(['lantern.png', 'chain.png']);
+  });
+  it('gives textures whose names differ only by case distinct file names', () => {
+    const doc = mini({ format: 'java_block', textures: 2 });
+    doc.updateTexture(doc.model.textures[0]!.uuid, { name: 'Stone.png' });
+    doc.updateTexture(doc.model.textures[1]!.uuid, { name: 'stone.png' });
+    addBox(doc, 'c', [0, 0, 0], [16, 16, 16]);
+    addBox(doc, 'd', [0, 0, 0], [8, 8, 8], { faces: allFaces(undefined, 1) });
+    const { json, textures, lossy } = exportJava(doc, { kind: 'block' }) as unknown as { json: any; textures: any[]; lossy: any[] };
+    expect(textures.map((t) => t.fileName)).toEqual(['Stone.png', 'stone_2.png']);
+    expect(new Set(textures.map((t) => t.fileName.toLowerCase())).size).toBe(2);
+    expect(json.textures).toEqual({ '0': 'Stone', '1': 'stone_2' });
+    expect(textures.map((t) => t.ref)).toEqual(['Stone', 'stone_2']);
+    expect(lossy.map((l) => l.step)).toContain('texture_renamed');
   });
   it('falls back to the bare name without folder and uses the index without id', () => {
     const doc = mini({ format: 'java_block' });

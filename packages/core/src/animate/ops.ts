@@ -14,7 +14,7 @@ import { invertMolang, mergeMolang, snapTime } from '../convert/molang.js';
 import { isRecord } from '../convert/shared.js';
 import type { ModelDoc } from '../doc/model-doc.js';
 import { lintAnimations } from '../validate/index.js';
-import { checkMolang } from './molang-eval.js';
+import { checkMolang, evalMolang } from './molang-eval.js';
 import { findAnimationIndex, interpolateChannel } from './pose.js';
 import { animationInfo } from './tracks.js';
 
@@ -22,6 +22,8 @@ type Json = Record<string, unknown>;
 
 /** Keyframes closer than this are the same keyframe (Blockbench `Keyframe.replaceOthers`). */
 const SAME_TIME = 1e-4;
+
+const AXES = ['x', 'y', 'z'] as const;
 
 /** Formats with no Animate mode in Blockbench (`Format.animation_mode` false). */
 const NO_ANIMATION_FORMATS = new Set(['java_block', 'bedrock_block', 'image']);
@@ -106,6 +108,16 @@ function snappingOf(rec: Json): number {
 /** Snaps a time to the animation frame rate (Blockbench `Timeline.snapTime`). */
 function snap(rec: Json, time: number): number {
   return snapTime(time, snappingOf(rec));
+}
+
+/**
+ * Whether a stored keyframe time is the keyframe a requested time addresses: the same raw time
+ * (0.0001 s), or both on the same frame of the animation's grid. The second case reaches keyframes
+ * stored off the grid (snapping changed by update_animation, files imported with times like
+ * 0.333) by the time they are shown and exported at.
+ */
+function sameKeyTime(rec: Json, stored: number, requested: number): boolean {
+  return Math.abs(stored - requested) < SAME_TIME || Math.abs(snap(rec, stored) - snap(rec, requested)) < SAME_TIME;
 }
 
 function fmt(n: number): string {
@@ -361,10 +373,17 @@ const setKeyframes: Handler<OpOf<'set_keyframes'>> = (ctx, op) => {
       const scalar = !Array.isArray(spec.value) && (spec.post === undefined || !Array.isArray(spec.post));
       const uniform = channel === 'scale' && scalar && points.every((p) => p.x === p.y && p.x === p.z);
       const interpolation = spec.interpolation ?? op.interpolation;
-      const at = list.findIndex((k) => k['channel'] === channel && typeof k['time'] === 'number' && Math.abs(k['time'] - time) < SAME_TIME);
+      // Every stored keyframe at this time is replaced (Blockbench `replaceOthers`), the first one keeping its uuid.
+      const matches = (k: Json) => k['channel'] === channel && typeof k['time'] === 'number' && sameKeyTime(rec, k['time'], spec.time);
+      const at = list.findIndex(matches);
+      const matched = list.filter(matches);
+      if (matched.length > 1) {
+        notice(ctx, `${where}: replaced ${matched.length} stored keyframes on the same ${snappingOf(rec)} fps frame (${matched.map((k) => fmt(k['time'] as number)).join(', ')} s).`);
+      }
       if (at >= 0) {
         const old = list[at]!;
         list[at] = keyframeJson(channel, time, points, interpolation, uniform, typeof old['uuid'] === 'string' ? old['uuid'] : undefined);
+        list = list.filter((k, i) => i === at || !matches(k));
       } else list.push(keyframeJson(channel, time, points, interpolation, uniform));
     }
     parts.push(`${channel} ${track.length}`);
@@ -382,7 +401,8 @@ const removeKeyframes: Handler<OpOf<'remove_keyframes'>> = (ctx, op) => {
   const chans = channels(op.channel);
   const all = animators(rec);
   const groups = op.bone !== undefined ? new Set(refs(op.bone).map((r) => boneUuid(ctx, r))) : null;
-  const times = op.times?.map((t) => snap(rec, t));
+  const times = op.times;
+  const several: string[] = [];
   let count = 0;
   for (const [key, a] of Object.entries(all)) {
     if (!isRecord(a) || key === 'effects') continue;
@@ -393,10 +413,20 @@ const removeKeyframes: Handler<OpOf<'remove_keyframes'>> = (ctx, op) => {
       if (!g || !groups.has(g)) continue;
     }
     const list = keyframesOf(a).filter(isRecord);
+    if (times) {
+      // One requested time reaching several stored keyframes of a channel (on one frame) is reported.
+      const animatorName = typeof a['name'] === 'string' ? a['name'] : key;
+      for (const c of chans) {
+        for (const t of times) {
+          const hits = list.filter((k) => k['channel'] === c && typeof k['time'] === 'number' && sameKeyTime(rec, k['time'], t));
+          if (hits.length > 1) several.push(`${animatorName}.${c} @ ${fmt(t)} s: ${hits.length} (${hits.map((k) => fmt(k['time'] as number)).join(', ')} s)`);
+        }
+      }
+    }
     const kept = list.filter((k) => {
       const hit =
         chans.includes(k['channel'] as AnimationChannel) &&
-        (!times || (typeof k['time'] === 'number' && times.some((t) => Math.abs(t - (k['time'] as number)) < SAME_TIME)));
+        (!times || (typeof k['time'] === 'number' && times.some((t) => sameKeyTime(rec, k['time'] as number, t))));
       return !hit;
     });
     count += list.length - kept.length;
@@ -404,15 +434,63 @@ const removeKeyframes: Handler<OpOf<'remove_keyframes'>> = (ctx, op) => {
   }
   pruneAnimators(rec);
   if (!count) notice(ctx, `remove_keyframes on "${nameOf(rec)}" matched no keyframe.`);
+  if (several.length) {
+    notice(ctx, `remove_keyframes on "${nameOf(rec)}": one time removed several stored keyframes on the same ${snappingOf(rec)} fps frame: ${several.slice(0, 6).join('; ')}${several.length > 6 ? '; ...' : ''}.`);
+  }
   ctx.touched.add(uuidOf(rec));
   return `remove_keyframes "${nameOf(rec)}": ${count} keyframe(s)`;
 };
 
-/** A copy of a stored keyframe at `time`, mirrored left/right when asked, with a new uuid. */
-function copiedKeyframe(k: Json, time: number, mirror: boolean): Json {
+/** `query.anim_time` / `q.anim_time` in a Molang value (names are case-insensitive). */
+const ANIM_TIME_RE = /(?<![\w.])(?:query|q)\.anim_time(?!\w)/gi;
+/** `query.life_time` / `q.life_time`: the timeline time, which an offset cannot shift. */
+const LIFE_TIME_RE = /(?<![\w.])(?:query|q)\.life_time(?!\w)/i;
+/** A Molang value with statements (`;`, `return`, assignments) cannot be put inside parentheses. */
+const STATEMENTS_RE = /;|\breturn\b|(?:^|[^=!<>])=(?!=)/i;
+
+/** A rewrite of the Molang values of copied keyframes (identity for numbers). */
+type Shift = (value: string) => string;
+
+/** A number written for Molang: 6 decimals at most, never an exponent, never "-0". */
+function molangNumber(n: number): string {
+  const r = Math.round(n * 1e6) / 1e6;
+  return String(Object.is(r, -0) ? 0 : r);
+}
+
+function isNumeric(s: string): boolean {
+  return s.trim() !== '' && Number.isFinite(Number(s));
+}
+
+/**
+ * The anim_time rewrite of copy_keyframes: a copy shifted by `offset` plays at animation time t
+ * what the source plays at t - offset, wrapped into [0, L) in a loop animation (`math.mod`, known
+ * to Blockbench and Bedrock), so Molang that reads `query.anim_time` keeps the copy's phase.
+ * Identity when the shift is a whole number of loops.
+ */
+function animTimeShift(offset: number, loopLength: number): Shift {
+  let expr: ((name: string) => string) | undefined;
+  if (loopLength > 0) {
+    const o = ((offset % loopLength) + loopLength) % loopLength;
+    if (o > 1e-9 && loopLength - o > 1e-9) expr = (name) => `math.mod(${name} + ${molangNumber(loopLength - o)}, ${molangNumber(loopLength)})`;
+  } else if (offset !== 0) {
+    expr = (name) => `(${name} ${offset > 0 ? '-' : '+'} ${molangNumber(Math.abs(offset))})`;
+  }
+  if (!expr) return (v) => v;
+  const e = expr;
+  return (v) => (isNumeric(v) ? v : v.replace(ANIM_TIME_RE, (name) => e(name)));
+}
+
+/** A copy of a stored keyframe at `time`, its Molang values rewritten by `shift` and mirrored left/right when asked, with a new uuid. */
+function copiedKeyframe(k: Json, time: number, mirror: boolean, shift?: Shift): Json {
   const c = JSON.parse(JSON.stringify(k)) as Json;
   c['uuid'] = newUuid();
   c['time'] = time;
+  if (shift && Array.isArray(c['data_points'])) {
+    for (const p of c['data_points']) {
+      if (!isRecord(p)) continue;
+      for (const axis of ['x', 'y', 'z'] as const) if (typeof p[axis] === 'string') p[axis] = shift(p[axis]);
+    }
+  }
   if (mirror) {
     const channel = c['channel'];
     const flip = channel === 'rotation' ? (['y', 'z'] as const) : channel === 'position' ? (['x'] as const) : [];
@@ -434,17 +512,71 @@ function copiedKeyframe(k: Json, time: number, mirror: boolean): Json {
   return c;
 }
 
-/** Numeric value of a stored channel at time t (for a loop boundary keyframe), Molang as 0. */
-function valueAt(ctx: Ctx, rec: Json, list: Json[], t: number): { x: string; y: string; z: string } {
+/** Blockbench's keyframe time tolerance in `BoneAnimator.interpolate` (1/1200 s). */
+const KEY_EPSILON = 1 / 1200;
+
+/**
+ * Data point of the keyframe rebuilt at 0 (and at the length) when a closed loop is copied with an
+ * offset: the source value at source time `at`.
+ * - Numbers and constant Molang ("10+10"): the value at `at`, rounded to 4 decimals.
+ * - Other Molang (reading `query.anim_time` or `query.life_time`, or names only the game knows,
+ *   like variables) on a linear segment: an expression mixing the segment's two values (rewritten
+ *   by `shift`) at the split ratio. Splitting a linear segment this way is exact, so the copy
+ *   plays the source's motion across the boundary.
+ * - Elsewhere (catmullrom, bezier, step, statements, parse errors): the value at `at`, Molang
+ *   evaluated there, exact at the boundary only; `approx` is set so the caller can say so.
+ */
+function boundaryPoint(ctx: Ctx, rec: Json, list: Json[], at: number, shift: Shift): { point: { x: string; y: string; z: string }; approx: boolean } {
   const loaded = loadAnimation(ctx.work, { ...rec, animators: { k: { type: 'bone', keyframes: list } } }, 0, false);
   const kfs: LoadedKeyframe[] = [...(loaded.animators[0]?.channels.values() ?? [])].flat();
-  const v = interpolateChannel(kfs, t, 'loop', (kf, axis, dp) => {
+  const molangCtx = { anim_time: at, life_time: at };
+  const v = interpolateChannel(kfs, at, 'loop', (kf, axis, dp) => {
     const i = dp ? Math.max(0, Math.min(dp, kf.data_points.length - 1)) : 0;
-    const n = Number(kf.data_points[i]?.[(['x', 'y', 'z'] as const)[axis]!]);
-    return Number.isFinite(n) ? n : 0;
+    return evalMolang(kf.data_points[i]?.[AXES[axis]!], molangCtx);
   }) ?? [0, 0, 0];
-  const s = (n: number) => mergeMolang(Math.round(n * 1e4) / 1e4)!;
-  return { x: s(v[0]), y: s(v[1]), z: s(v[2]) };
+  const numeric = (n: number) => mergeMolang(Math.round(n * 1e4) / 1e4)!;
+  // The keyframes around `at`, chosen as interpolateChannel chooses them.
+  let before: LoadedKeyframe | undefined;
+  let after: LoadedKeyframe | undefined;
+  for (const kf of kfs) {
+    if (kf.time < at) {
+      if (!before || kf.time > before.time) before = kf;
+    } else if (!after || kf.time < after.time) after = kf;
+  }
+  const hit = before && Math.abs(before.time - at) < KEY_EPSILON ? before : after && Math.abs(after.time - at) < KEY_EPSILON ? after : undefined;
+  const linear = !hit && before?.interpolation === 'linear' && (after?.interpolation === 'linear' || after?.interpolation === 'step');
+  const raw = (kf: LoadedKeyframe | undefined, dp: number, axis: (typeof AXES)[number]) => (kf?.data_points[Math.min(dp, kf.data_points.length - 1)]?.[axis] ?? '0').trim() || '0';
+  // Molang whose value is not a constant: it reads the time, or names (variables, queries) only the game knows.
+  const dynamic = (s: string) => {
+    if (isNumeric(s)) return false;
+    if (s.search(ANIM_TIME_RE) >= 0 || LIFE_TIME_RE.test(s)) return true;
+    const notes = new Set<string>();
+    evalMolang(s, molangCtx, notes);
+    return notes.size > 0;
+  };
+  const wrappable = (s: string) => !STATEMENTS_RE.test(s) && checkMolang(s) === null;
+  const term = (s: string) => (isNumeric(s) && Number(s) >= 0 ? String(Number(s)) : `(${s})`);
+  let approx = false;
+  const axisValue = (axis: (typeof AXES)[number], i: number): string => {
+    if (hit) {
+      // A keyframe sits on the boundary: its own value (the first data point, as interpolate reads it there).
+      const s = raw(hit, 0, axis);
+      return dynamic(s) ? shift(s) : numeric(v[i]!);
+    }
+    const a = raw(before, before && before.data_points.length > 1 ? 1 : 0, axis);
+    const b = raw(after, 0, axis);
+    if (!dynamic(a) && !dynamic(b)) return numeric(v[i]!);
+    if (!linear || !before || !after || !wrappable(a) || !wrappable(b)) {
+      approx = true;
+      return numeric(v[i]!);
+    }
+    const alpha = (at - before.time) / (after.time - before.time);
+    const sa = shift(a), sb = shift(b);
+    if (sa === sb || alpha < 1e-6) return sa;
+    if (alpha > 1 - 1e-6) return sb;
+    return `${term(sa)} + (${term(sb)} - ${term(sa)}) * ${molangNumber(alpha)}`;
+  };
+  return { point: { x: axisValue('x', 0), y: axisValue('y', 1), z: axisValue('z', 2) }, approx };
 }
 
 const copyKeyframes: Handler<OpOf<'copy_keyframes'>> = (ctx, op) => {
@@ -467,7 +599,10 @@ const copyKeyframes: Handler<OpOf<'copy_keyframes'>> = (ctx, op) => {
   }
   const loopLength = rec['loop'] === 'loop' ? (typeof rec['length'] === 'number' && rec['length'] > 0 ? rec['length'] : latestTime(srcRec)) : 0;
   const dropped: string[] = [];
+  const approximate: string[] = [];
   const perChannel = new Map<AnimationChannel, Json[]>();
+  const shift = animTimeShift(op.offset, loopLength);
+  const shifted = shift('query.anim_time') !== 'query.anim_time';
   for (const channel of chans) {
     const src = srcList.filter((k) => k['channel'] === channel && typeof k['time'] === 'number').sort((a, b) => (a['time'] as number) - (b['time'] as number));
     const out: Json[] = [];
@@ -485,13 +620,15 @@ const copyKeyframes: Handler<OpOf<'copy_keyframes'>> = (ctx, op) => {
         let t = ((((k['time'] as number) + op.offset) % L) + L) % L;
         t = snap(rec, t);
         if (near(t, L)) t = 0;
-        put(copiedKeyframe(k, t, op.mirror));
+        put(copiedKeyframe(k, t, op.mirror, shift));
       }
       if (closed) {
         if (!out.some((k) => near(k['time'] as number, 0))) {
           const at = (((0 - op.offset) % L) + L) % L;
           const first = copiedKeyframe(src[0]!, 0, false);
-          first['data_points'] = [valueAt(ctx, srcRec, src, at)];
+          const boundary = boundaryPoint(ctx, srcRec, src, at, shift);
+          first['data_points'] = [boundary.point];
+          if (boundary.approx) approximate.push(`${channel} (source value at ${fmt(at)} s)`);
           const mirrored = copiedKeyframe(first, 0, op.mirror);
           put(mirrored);
         }
@@ -505,7 +642,7 @@ const copyKeyframes: Handler<OpOf<'copy_keyframes'>> = (ctx, op) => {
           dropped.push(`${channel} @ ${fmt(k['time'] as number)}`);
           continue;
         }
-        put(copiedKeyframe(k, t, op.mirror));
+        put(copiedKeyframe(k, t, op.mirror, shift));
       }
     }
     out.sort((a, b) => (a['time'] as number) - (b['time'] as number));
@@ -520,6 +657,15 @@ const copyKeyframes: Handler<OpOf<'copy_keyframes'>> = (ctx, op) => {
     names.push(ctx.work.getNode(g).name);
   }
   if (dropped.length) notice(ctx, `copy_keyframes: keyframes shifted before 0 s were dropped (${dropped.slice(0, 6).join(', ')}).`);
+  if (approximate.length) {
+    notice(
+      ctx,
+      `copy_keyframes ${fromName}: the keyframes rebuilt at 0 s and ${fmt(loopLength)} s hold a number for ${approximate.join(', ')}: Molang on a catmullrom, bezier or step segment, or with statements or a parse error, cannot be split there; the copy matches the source at the loop boundary but may differ next to it. Check with model_render animation + time.`,
+    );
+  }
+  if (shifted && srcList.some((k) => chans.includes(k['channel'] as AnimationChannel) && JSON.stringify(k['data_points'] ?? []).search(LIFE_TIME_RE) >= 0)) {
+    notice(ctx, `copy_keyframes ${fromName}: Molang reading query.life_time is copied unchanged (only query.anim_time follows the offset), so that part keeps the source's phase.`);
+  }
   ctx.touched.add(uuidOf(rec));
   const how = [op.offset ? `offset ${fmt(op.offset)} s${loopLength > 0 ? ` (wrapped at ${fmt(loopLength)} s)` : ''}` : '', op.mirror ? 'mirrored' : ''].filter(Boolean).join(', ');
   return `copy_keyframes "${nameOf(rec)}" ${fromName} → ${names.join(', ')}: ${chans.join(', ')}${how ? ` (${how})` : ''}`;
@@ -577,10 +723,15 @@ function asOpError(e: unknown, index: number, op: string): BbmcpError {
  *   (a parse failure is reported, not refused).
  * - Bone animators are keyed by the group uuid; keyframes stay grouped by channel. Animators left
  *   empty are dropped (Blockbench only saves animators with keyframes).
+ * - set_keyframes and remove_keyframes address a stored keyframe by its raw time (0.0001 s) or by
+ *   the frame both times snap to, so keyframes stored off the grid are reachable; set_keyframes
+ *   replaces every keyframe it matches.
  * - copy_keyframes in a loop animation wraps shifted times into [0, length) (length, or the last
  *   source keyframe time when no length is set yet); a closed loop (keyframes at 0 and at the
  *   length) gets boundary keyframes at 0 and at the length again, the one at 0 interpolated from
- *   the source when no shifted keyframe lands there (Molang evaluated as 0 for that one).
+ *   the source when no shifted keyframe lands there (see boundaryPoint). With an offset, Molang
+ *   `query.anim_time` in copied values becomes the shifted time (`math.mod` in loop animations);
+ *   what cannot follow the offset exactly is reported.
  * - After the batch, every edited animation's length is raised to its last keyframe time (as
  *   Blockbench's `setLength`); a length given explicitly and raised is reported.
  *

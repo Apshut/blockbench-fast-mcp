@@ -3,7 +3,7 @@
  * CLI parsing, open_in_desktop (injected launcher: never starts a real app), import with texture
  * lookup, texture import_png, compare:"previous", inline export, FILE_EXISTS, render defaults.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createImage, encodePng } from '@bbmcp/core';
@@ -145,6 +145,45 @@ describe('headless tools', () => {
     expect(structured<{ written: Array<{ path: string }> }>(first).written.map((w) => w.path)).toEqual(['m.json', 'm.png']);
     const again = await call('model_convert', { file: 'm.bbmodel', format: 'java_block' });
     expect(code(again)).toBe('FILE_EXISTS');
+  });
+
+  it('exports textures that differ only by case to distinct files', async () => {
+    const { call, root } = await setup();
+    await call('model_create', { file: 'm.bbmodel', template: 'java_block' });
+    for (const [name, fill] of [['Stone', '#c82828'], ['stone', '#2828c8']] as const) {
+      const r = await call('texture_edit', { file: 'm.bbmodel', ops: [{ op: 'create', name, width: 16, height: 16, fill }] });
+      expect(r.isError, textOf(r)).toBeFalsy();
+    }
+    const cubes = await call('model_edit', {
+      file: 'm.bbmodel',
+      ops: [
+        { op: 'add_cube', name: 'a', from: [0, 0, 0], to: [4, 4, 4], texture: 'Stone' },
+        { op: 'add_cube', name: 'b', from: [4, 0, 0], to: [8, 4, 4], texture: 'stone' },
+      ],
+    });
+    expect(cubes.isError, textOf(cubes)).toBeFalsy();
+    const ex = await call('model_convert', { file: 'm.bbmodel', format: 'java_block', out: 'out/m.json' });
+    expect(ex.isError, textOf(ex)).toBeFalsy();
+    const paths = structured<{ written: Array<{ path: string }> }>(ex).written.map((w) => w.path);
+    expect(new Set(paths.map((p) => p.toLowerCase())).size).toBe(paths.length);
+    expect(paths).toContain('out/stone_2.png');
+    expect(readFileSync(join(root, 'out/Stone.png')).equals(Buffer.from(encodePng(createImage(16, 16, [200, 40, 40, 255]))))).toBe(true);
+  });
+
+  it('lists the history of a model whose current file is corrupt (D-FIX-HISTORY-CORRUPT)', async () => {
+    const { call, root } = await setup();
+    await call('model_create', { file: 'm.bbmodel', template: 'java_block' });
+    await call('model_edit', { file: 'm.bbmodel', ops: [{ op: 'add_cube', name: 'c', from: [0, 0, 0], to: [4, 4, 4] }] });
+    writeFileSync(join(root, 'm.bbmodel'), '{ not json');
+    const list = await call('model_history', { file: 'm.bbmodel' });
+    expect(list.isError, textOf(list)).toBeFalsy();
+    expect(textOf(list)).toContain('unreadable');
+    const out = structured<{ revision?: string; note?: string; revisions: Array<{ revision: string }> }>(list);
+    expect(out.revision).toBeUndefined();
+    expect(out.note).toMatch(/JSON/);
+    expect(out.revisions.length).toBeGreaterThan(0);
+    const back = await call('model_history', { file: 'm.bbmodel', action: 'revert', revision: out.revisions[0]!.revision });
+    expect(back.isError, textOf(back)).toBeFalsy();
   });
 
   it('imports Java JSON with its textures from the resource-pack layout', async () => {

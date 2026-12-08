@@ -26,7 +26,20 @@ animation import writes:
 Times snap to the animation frame rate (`Timeline.snapTime`); a keyframe of the same channel
 within 0.0001 s is replaced and keeps its uuid (`Keyframe.replaceOthers`); after the batch an
 edited animation's length is raised to its last keyframe (`Animation.setLength`). Every adjustment
-is reported as an `anim.adjusted` warning. Models saved before bbmodel 5.0 are refused (their
+is reported as an `anim.adjusted` warning. `set_keyframes` and `remove_keyframes` address a stored
+keyframe by its raw time (0.0001 s) or by the frame both times snap to, so keyframes stored off
+the grid (snapping changed later, imported times like 0.333) are reached by the time shown;
+`set_keyframes` replaces every keyframe it matches. A requested time that reaches several stored
+keyframes of a channel (one frame) is reported, for `remove_keyframes` too.
+
+`copy_keyframes` with an offset rewrites `query.anim_time` in copied Molang values to the source's
+time: `math.mod(query.anim_time + L - offset, L)` in loop animations (L = the length),
+`(query.anim_time - offset)` otherwise. The keyframe rebuilt at 0 (and L) of a closed loop holds
+the source value there: a number for numbers and constant Molang, and, for other Molang on a
+linear segment, the expression `A + (B - A) * ratio` of the segment's two shifted values, which
+splits the segment exactly. On catmullrom, bezier or step segments, or with Molang statements, it
+holds the number evaluated there (exact at the boundary only) and a warning says so;
+`query.life_time` is not shifted (warned too). Models saved before bbmodel 5.0 are refused (their
 keyframes use the old axis convention), and so are formats without an Animate mode.
 
 ## Poses (pose.ts)

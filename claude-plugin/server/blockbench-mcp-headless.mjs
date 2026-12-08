@@ -2323,6 +2323,7 @@ function parseBbmodel(input, limits = {}) {
     }
     if (typeof el.name !== "string")
       el.name = el.type === "mesh" ? "mesh" : "cube";
+    repairGeometry(el, i, warnings);
     elementUuids.add(el.uuid);
   }
   for (let i = 0; i < textures.length; i++) {
@@ -2484,6 +2485,127 @@ function normalizeGroup(g) {
 }
 function isVec3(v) {
   return Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number");
+}
+var DEFAULT_CUBE_TO = [2, 2, 2];
+var DEFAULT_FACE_UV = [0, 0, 1, 1];
+var CUBE_FACE_NAMES = ["north", "east", "south", "west", "up", "down"];
+var DEFAULT_MESH_VERTICES = [[2, 4, 2], [2, 4, -2], [2, 0, 2], [2, 0, -2], [-2, 4, 2], [-2, 4, -2], [-2, 0, 2], [-2, 0, -2]];
+var DEFAULT_MESH_FACES = [[0, 2, 1, 3], [4, 5, 6, 7], [0, 1, 4, 5], [2, 6, 3, 7], [0, 4, 2, 6], [1, 3, 5, 7]];
+function repairGeometry(el, index, warnings) {
+  const kind = el.type === void 0 || el.type === "cube" ? "cube" : el.type === "mesh" ? "mesh" : null;
+  if (!kind)
+    return;
+  const fixed = kind === "cube" ? repairCube(el) : repairMesh(el);
+  if (fixed.length) {
+    warnings.push(`Element "${String(el.name)}" (elements[${index}], ${kind}) had missing or malformed geometry; loaded with Blockbench's defaults: ${fixed.join(", ")}.`);
+  }
+}
+function repairCube(el) {
+  const fixed = [];
+  for (const [key, def2] of [["from", [0, 0, 0]], ["to", DEFAULT_CUBE_TO]]) {
+    const v = mergeNumbers(el[key], def2);
+    if (v) {
+      el[key] = v;
+      fixed.push(`${key} ${JSON.stringify(v)}`);
+    }
+  }
+  if (!isObject(el.faces))
+    el.faces = {};
+  const faces = el.faces;
+  const added = [];
+  const uvs = [];
+  for (const name of CUBE_FACE_NAMES) {
+    if (!isObject(faces[name])) {
+      faces[name] = { uv: [...DEFAULT_FACE_UV] };
+      added.push(name);
+    }
+  }
+  for (const [name, f] of Object.entries(faces)) {
+    if (!isObject(f)) {
+      delete faces[name];
+      added.push(`${name} (dropped)`);
+      continue;
+    }
+    const uv = mergeNumbers(f.uv, DEFAULT_FACE_UV);
+    if (uv) {
+      f.uv = uv;
+      uvs.push(name);
+    }
+  }
+  if (added.length)
+    fixed.push(`default faces ${added.join(" ")}`);
+  if (uvs.length)
+    fixed.push(`uv of ${uvs.join(" ")}`);
+  return fixed;
+}
+function repairMesh(el) {
+  const fixed = [];
+  if (!isObject(el.vertices)) {
+    const keys = DEFAULT_MESH_VERTICES.map((_, k) => `v${k}`);
+    el.vertices = Object.fromEntries(DEFAULT_MESH_VERTICES.map((v, k) => [keys[k], [...v]]));
+    fixed.push("vertices (4x4x4 box)");
+    if (!isObject(el.faces)) {
+      const corner = [[0, 0], [0, 16], [16, 0], [16, 16]];
+      el.faces = Object.fromEntries(DEFAULT_MESH_FACES.map((idx, k) => {
+        const vk = idx.map((i) => keys[i]);
+        return [`f${k}`, { uv: Object.fromEntries(vk.map((key, i) => [key, [...corner[i]]])), vertices: vk }];
+      }));
+      fixed.push("faces (its six faces)");
+    }
+  } else {
+    const bad = [];
+    for (const [k, v] of Object.entries(el.vertices)) {
+      const nv = mergeNumbers(v, [0, 0, 0]);
+      if (nv) {
+        el.vertices[k] = nv;
+        bad.push(k);
+      }
+    }
+    if (bad.length)
+      fixed.push(`vertices ${bad.join(" ")}`);
+  }
+  if (!isObject(el.faces)) {
+    el.faces = {};
+    fixed.push("faces {}");
+  }
+  const faces = el.faces;
+  const dropped = [];
+  const cleaned = [];
+  for (const [k, f] of Object.entries(faces)) {
+    if (!isObject(f)) {
+      delete faces[k];
+      dropped.push(k);
+      continue;
+    }
+    const verts = Array.isArray(f.vertices) ? f.vertices : [];
+    const keys = verts.filter((v) => typeof v === "string" && v.length > 0);
+    const uv = isObject(f.uv) ? f.uv : {};
+    const missingUv = keys.filter((key) => !Array.isArray(uv[key]));
+    if (keys.length === verts.length && Array.isArray(f.vertices) && isObject(f.uv) && !missingUv.length)
+      continue;
+    for (const key of missingUv)
+      uv[key] = [0, 0];
+    f.vertices = keys;
+    f.uv = uv;
+    cleaned.push(k);
+  }
+  if (dropped.length)
+    fixed.push(`faces dropped ${dropped.join(" ")}`);
+  if (cleaned.length)
+    fixed.push(`face vertices/uv ${cleaned.join(" ")}`);
+  return fixed;
+}
+function mergeNumbers(v, def2) {
+  const at = (k) => Array.isArray(v) ? v[k] : void 0;
+  if (Array.isArray(v) && v.length >= def2.length && def2.every((_, k) => isFiniteNumber(at(k))))
+    return void 0;
+  return def2.map((d, k) => {
+    const x = at(k);
+    return isFiniteNumber(x) ? x : d;
+  });
+}
+function isFiniteNumber(v) {
+  return typeof v === "number" && Number.isFinite(v);
 }
 function isObject(v) {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -3004,7 +3126,7 @@ var ModelDoc = class _ModelDoc {
   resolve(address, labels) {
     const a = address.trim();
     if (!a)
-      throw new BbmcpError("INVALID_ARGUMENT", "Empty node address.", { hint: 'Use a short id, a name path like "body/head", or "$label".' });
+      throw new BbmcpError("INVALID_ARGUMENT", "Empty node address.", { hint: 'Use a short id, a unique name, a name path from the top level like "root/body/head", or "$label".' });
     if (a.startsWith("$")) {
       const key = a.slice(1);
       const u = labels?.[key];
@@ -3070,11 +3192,16 @@ var ModelDoc = class _ModelDoc {
       }
       if (!hit) {
         const where2 = current ? `under "${d.path.get(current)}"` : "at root";
-        const local = nearestNames(seg, kids.map((u) => d.seg.get(u)));
-        const candidates = local.length ? local.map((s) => current ? `${d.path.get(current)}/${s}` : s) : nearestNames(seg, [...d.byName.keys()]).flatMap((n) => (d.byName.get(n) ?? []).map((u) => d.path.get(u)));
+        const deeper = segs.length > 1 ? this.endingWith(segs).map((u) => d.path.get(u)) : [];
+        const nearDeeper = segs.length > 1 && !deeper.length ? this.nearChildPaths(segs) : [];
+        let hint = 'Paths are names joined with "/" from a top-level node; check model_inspect outline.';
+        if (deeper.length === 1)
+          hint = `Paths start at a top-level node: use "${deeper[0]}" (or the id or a unique name).`;
+        else if (deeper.length > 1)
+          hint = "Paths start at a top-level node: use one of the full paths listed (or an id).";
         throw new BbmcpError("NOT_FOUND", `No node "${seg}" ${where2}.`, {
-          hint: 'Paths are names joined with "/" from the root; check model_inspect outline.',
-          candidates
+          hint,
+          candidates: [.../* @__PURE__ */ new Set([...deeper, ...nearDeeper, ...this.nearestPaths(seg, kids)])].slice(0, 10)
         });
       }
       current = hit;
@@ -3087,6 +3214,69 @@ var ModelDoc = class _ModelDoc {
       }
     }
     return current;
+  }
+  /**
+   * Nodes (at most `max`, outliner order) whose path ends with `segs` but starts below the top
+   * level, e.g. "root/body/head" for "body/head". Name paths stay anchored at the top level
+   * (D-PATHS), and the bedrock_entity template puts everything under one "root" bone, so the short
+   * form is a common miss; listing the full paths lets the agent retry with the right one.
+   */
+  endingWith(segs, max = 5) {
+    const d = this.d();
+    const out = [];
+    for (const u of d.order) {
+      let cur = u;
+      let ok = true;
+      for (let k = segs.length - 1; k >= 0 && ok; k--) {
+        if (!cur) {
+          ok = false;
+          break;
+        }
+        const r = this.recs.get(cur);
+        const name = r.data.name;
+        const indexed = name + d.seg.get(cur).slice(escapeSeg(name).length);
+        ok = segs[k] === name || segs[k] === indexed;
+        cur = r.parent;
+      }
+      if (ok && cur)
+        out.push(u);
+      if (out.length >= max)
+        break;
+    }
+    return out;
+  }
+  /**
+   * Full paths of the children close to the last segment (`nearestNames`) of the nodes whose path
+   * ends with all the other segments, below the top level: "root/body/tail" for "body/tial".
+   */
+  nearChildPaths(segs) {
+    const d = this.d();
+    const out = [];
+    for (const p of this.endingWith(segs.slice(0, -1))) {
+      const kids = this.recs.get(p).onode?.children.map(entryUuid) ?? [];
+      const bySeg = new Map(kids.map((u) => [d.seg.get(u), u]));
+      for (const n of nearestNames(segs[segs.length - 1], bySeg.keys()))
+        out.push(d.path.get(bySeg.get(n)));
+    }
+    return out;
+  }
+  /**
+   * Candidate paths for a missing segment: the siblings at the failing level and the names anywhere
+   * in the model, ranked together by closeness. Ranking siblings alone first let a distant one
+   * ("root" for "tial") hide a close name deeper in the model ("root/body/tail").
+   */
+  nearestPaths(seg, siblings) {
+    const d = this.d();
+    const bySeg = new Map(siblings.map((u) => [d.seg.get(u), u]));
+    const out = [];
+    for (const n of nearestNames(seg, [...bySeg.keys(), ...d.byName.keys()])) {
+      const sib = bySeg.get(n);
+      if (sib !== void 0)
+        out.push(d.path.get(sib));
+      for (const u of d.byName.get(n) ?? [])
+        out.push(d.path.get(u));
+    }
+    return out;
   }
   /** Like {@link resolve} but returns undefined instead of throwing NOT_FOUND/AMBIGUOUS. */
   tryResolve(address, labels) {
@@ -11274,7 +11464,7 @@ var zUV4 = tuple([num, num, num, num]).describe("[u1, v1, u2, v2] in UV pixels (
 var zFaceName = _enum(["north", "south", "east", "west", "up", "down"]).meta({ id: "Face" });
 var FaceSel = union([zFaceName, literal("all"), array(zFaceName).min(1)]).describe('A face, a list of faces, or "all". north=-Z, south=+Z, east=+X, west=-X.').meta({ id: "FaceSelection" });
 var Label = string2().regex(/^[A-Za-z_][A-Za-z0-9_]*$/).describe('Symbolic name for what this op creates. Later ops in the SAME batch refer to it as "$<as>"; the result maps it to the real id.').meta({ id: "Label" });
-var NodeRef = string2().min(1).describe('Node address: short id ("a1b2c3d4"), name path ("body/head/left_eye", duplicates as "cube[2]"), unique name ("head"), or "$label" from an earlier op in the batch.').meta({ id: "NodeRef" });
+var NodeRef = string2().min(1).describe('Node address: short id ("a1b2c3d4"), name path from the top ("root/body/head", duplicates "cube[2]"), unique name ("head"), or "$label" set earlier in the batch.').meta({ id: "NodeRef" });
 var NodeRefs = union([NodeRef, array(NodeRef).min(1)]).describe("One node address or a list of them.").meta({ id: "NodeRefs" });
 var ParentRef = union([NodeRef, _null3()]).describe("Parent group address; null or omitted = model root.").meta({ id: "ParentRef" });
 var TextureRef = string2().min(1).describe('Texture name ("stone" or "stone.png"), short id, or "$label" from a texture create/import op.').meta({ id: "TextureRef" });
@@ -11741,7 +11931,7 @@ var AnimationInfoShape = {
 var ModelInspectInput = strict.object({
   ...TargetShape,
   detail: _enum(["summary", "outline", "full", "animations"]).default("outline").describe("summary: counts/bounds/textures; outline: one line per node; full: JSON fields per node; animations: keyframes."),
-  path: string2().optional().describe('Glob on name paths: "body/head/**", "**/leg*". Default: everything.'),
+  path: string2().optional().describe('Glob on paths from the top: "root/body/**", "**/leg*". Default: all.'),
   fields: array(string2()).optional().describe('detail=full: only these fields (e.g. ["from","to","rotation","faces"]).'),
   limit: number2().int().min(1).max(LIMITS.maxInspectPage).default(300).describe("Max nodes per page."),
   cursor: string2().optional().describe("From next_cursor of the previous page.")
@@ -11893,6 +12083,9 @@ var ModelHistoryInput = strict.object({
 });
 var ModelHistoryOutput = object({
   ...ModelRefOut,
+  // list works when the current file is unreadable (D-FIX-HISTORY-CORRUPT): no revision then.
+  revision: Revision.optional().describe("Current revision; absent when list found the current file unreadable (see note)."),
+  note: string2().optional().describe("list: why the current file is unreadable."),
   action: _enum(["list", "revert"]),
   revisions: array(object({ revision: Revision, time: string2(), summary: string2().optional(), bytes: number2().optional() })).optional().describe("Newest first."),
   reverted_from: Revision.optional()
@@ -11930,7 +12123,7 @@ var TOOLS = [
   def({
     name: "model_create",
     title: "Create model",
-    description: "Create a new Blockbench model from a template: java_block (Minecraft Java block, 16x16x16), java_item, bedrock_entity (Bedrock bones, box UV) or generic; with a blank texture by default. Returns the outline and revision; then build it with model_edit. Units: 16 px = 1 block.",
+    description: 'Create a new Blockbench model from a template: java_block (Minecraft Java block, 16x16x16), java_item, bedrock_entity (Bedrock bones, box UV) or generic; with a blank texture by default. java_block and java_item start with one cube ("block" / "item"): delete or reuse it. Returns the outline and revision; then build it with model_edit. Units: 16 px = 1 block.',
     inputSchema: ModelCreateInput,
     outputSchema: ModelCreateOutput,
     // destructiveHint: overwrite:true replaces an existing file (it is snapshotted to history first).
@@ -12042,7 +12235,7 @@ function serverInstructions(mode) {
 ${target3}
 
 Efficient loop (minimize model turns):
-1. model_inspect once (outline). Ids ("#a1b2c3d4") and name paths ("body/head") are addresses; no need to re-inspect after edits.
+1. model_inspect once (outline). Ids ("#a1b2c3d4"), unique names ("head") and name paths from the top level ("root/body/head") are addresses; no need to re-inspect after edits.
 2. model_edit with ONE batch: add_tree builds nested groups + cubes (mirror:"x" makes the symmetric half); give created nodes "as":"name" and reference them as "$name" in later ops of the same batch. Use duplicate (count, offset, rotate_step) for repeats. The batch is atomic; an error names the failing op index and close matches, so fix that op and resend.
 3. Look at the image returned by model_edit (thumb by default). Use model_render with layout "sheet" (front/right/top/iso), silhouette or highlight for a closer review.
 4. Paint with texture_edit (palette "pixels" rows, ramp for 3-5 hue-shifted tones), then model_validate and pass its suggested_ops straight to model_edit.
@@ -12377,6 +12570,13 @@ function uniqueKey(base, taken) {
   taken.add(key);
   return key;
 }
+function uniqueFileKey(base, taken) {
+  let key = base;
+  for (let i = 2; taken.has(key.toLowerCase()); i++)
+    key = `${base}_${i}`;
+  taken.add(key.toLowerCase());
+  return key;
+}
 function texturePngBytes(tex, opts) {
   const r = decodeTextureImage(tex, opts);
   if (!r.image)
@@ -12384,12 +12584,12 @@ function texturePngBytes(tex, opts) {
   return { png: encodePng(r.image) };
 }
 function exportTextureFile(tex, ref, taken, opts, lossy, memo3) {
-  const key = typeof tex.source === "string" && tex.source.startsWith("data:") ? tex.source : void 0;
-  let bytes = key === void 0 ? void 0 : memo3?.get(key);
+  const source2 = typeof tex.source === "string" && tex.source.startsWith("data:") ? tex.source : void 0;
+  let bytes = source2 === void 0 ? void 0 : memo3?.get(source2);
   if (!bytes) {
     bytes = texturePngBytes(tex, opts);
-    if (key !== void 0)
-      memo3?.set(key, bytes);
+    if (source2 !== void 0)
+      memo3?.set(source2, bytes);
   }
   const { png, problem } = bytes;
   if (!png) {
@@ -12397,8 +12597,14 @@ function exportTextureFile(tex, ref, taken, opts, lossy, memo3) {
     return null;
   }
   const base = stripExtension(tex.name.split(/[\\/]/).pop() || "texture") || "texture";
-  const fileName = uniqueKey(base.replace(/[^\w.\-]/g, "_"), taken) + ".png";
-  return { fileName, ref, png };
+  const wanted = base.replace(/[^\w.\-]/g, "_");
+  const key = uniqueFileKey(wanted, taken);
+  const fileName = key + ".png";
+  if (key === wanted)
+    return { fileName, ref, png };
+  const renamed = ref + key.slice(wanted.length);
+  lossy.note("texture_renamed", "texture file names must be unique ignoring case, so the file and its reference were renamed", `"${tex.name}" written as ${fileName} (${renamed})`);
+  return { fileName, ref: renamed, png };
 }
 function parseError(message, hint) {
   throw new BbmcpError("PARSE_ERROR", message, hint ? { hint } : {});
@@ -12770,11 +12976,17 @@ function checkAnimations(r, only) {
           if (!Number.isFinite(k.time))
             continue;
           const tc = timecodeString(k.time, anim.snapping);
-          seen.set(tc, (seen.get(tc) ?? 0) + 1);
+          seen.set(tc, [...seen.get(tc) ?? [], k.time]);
         }
-        const dups = [...seen].filter(([, c]) => c > 1).map(([tc, c]) => `${tc} s (${c}x)`);
+        const dups = [...seen].filter(([, times]) => times.length > 1).slice(0, 6);
         if (dups.length) {
-          report("lint.anim_duplicate_keyframe", `Animation ${name}, ${animatorName}.${channel}: several keyframes at ${dups.slice(0, 6).join(", ")} (snapping ${anim.snapping} fps); only the last one is exported. Fix: animation_edit remove_keyframes with those times, then set_keyframes once.`);
+          const shown = dups.map(([tc, times]) => {
+            const off = times.some((t) => Math.abs(t - Number(tc)) >= 1e-4);
+            return `${tc} s (${times.length}x)${off ? ` [stored at ${times.map((t) => trimFloatNumber(t)).join(", ")}]` : ""}`;
+          });
+          const fixTimes = `[${dups.map(([tc]) => Number(tc)).join(", ")}]`;
+          const fix = a.type === "bone" ? `animation_edit set_keyframes at the time (it replaces them all), or remove_keyframes times ${fixTimes} (removes them all).` : "delete the extra keyframes in Blockbench (animation_edit edits bone keyframes only).";
+          report("lint.anim_duplicate_keyframe", `Animation ${name}, ${animatorName}.${channel}: several keyframes at ${shown.join(", ")} (snapping ${anim.snapping} fps); only the last one is exported. Fix: ${fix}`);
         }
       }
     }
@@ -12825,6 +13037,11 @@ function describeJavaRotation(rules) {
 }
 
 // packages/core/dist/validate/element-checks.js
+var boxUvSize = (c, float) => [0, 1, 2].map((i) => {
+  const s = Math.abs(c.to[i] - c.from[i]);
+  return float ? s : Math.max(0, Math.floor(c.to[i] - c.from[i] + 1e-7));
+});
+var boxFootprint = ([sx, sy, sz]) => [2 * (sz + sx), sz + sy];
 var EPS = 1e-6;
 var UV_TOLERANCE = 1e-4;
 function faceRef(textures, face) {
@@ -12981,8 +13198,9 @@ function checkBedrockCube(r, n, c) {
   const [w, h, d] = cubeSize(c);
   const [u, v] = c.uv_offset ?? [0, 0];
   const res = doc.resolution;
-  const right = u + 2 * (w + d);
-  const bottom = v + d + h;
+  const [fw, fh] = boxFootprint(boxUvSize(c, doc.format === "modded_entity"));
+  const right = u + fw;
+  const bottom = v + fh;
   if (u < -UV_TOLERANCE || v < -UV_TOLERANCE || right > res.width + UV_TOLERANCE || bottom > res.height + UV_TOLERANCE) {
     r.node("bedrock.uv_bounds", n.uuid, `Box UV of "${n.name}" covers u ${round4(u)}..${round4(right)}, v ${round4(v)}..${round4(bottom)} but the texture is ${res.width}x${res.height}.`);
   }
@@ -13017,6 +13235,8 @@ function checkCubeUvs(r, n, c) {
   const doc = r.doc;
   const box = boxUvEnabled(doc, c);
   const skipBounds = box && r.set === "bedrock_entity";
+  const boxLayout = box && !skipBounds;
+  let boxTex = null;
   const size = cubeSize(c);
   const degenerate = [];
   const inverted = [];
@@ -13041,6 +13261,10 @@ function checkCubeUvs(r, n, c) {
     }
     if (skipBounds)
       continue;
+    if (boxLayout) {
+      boxTex ??= { w: uvW, h: uvH };
+      continue;
+    }
     if (f.uv.every((v) => v === 0))
       continue;
     const loU = Math.min(u1, u2), hiU = Math.max(u1, u2), loV = Math.min(v1, v2), hiV = Math.max(v1, v2);
@@ -13052,6 +13276,16 @@ function checkCubeUvs(r, n, c) {
         unfixable = true;
       else
         shifts.push({ op: "set_uv", target: n.id, face: name, uv: [round4(u1 + su), round4(v1 + sv), round4(u2 + su), round4(v2 + sv)] });
+    }
+  }
+  if (boxLayout && boxTex) {
+    const [u, v] = c.uv_offset ?? [0, 0];
+    const [fw, fh] = boxFootprint(boxUvSize(c, doc.format === "modded_entity"));
+    if (u < -UV_TOLERANCE || v < -UV_TOLERANCE || u + fw > boxTex.w + UV_TOLERANCE || v + fh > boxTex.h + UV_TOLERANCE) {
+      const su = shiftInto(u, u + fw, boxTex.w);
+      const sv = shiftInto(v, v + fh, boxTex.h);
+      const fixable = su !== null && sv !== null;
+      r.node("lint.uv_out_of_bounds", n.uuid, `Cube "${n.name}": the box UV layout covers u ${round4(u)}..${round4(u + fw)}, v ${round4(v)}..${round4(v + fh)} but the texture is ${boxTex.w}x${boxTex.h}; texels outside it are undefined.${fixable ? "" : " No uv_offset fits it: shrink the cube or enlarge the texture."}`, { ops: fixable ? [{ op: "set_uv", target: n.id, uv_offset: [round4(u + su), round4(v + sv)] }] : [] });
     }
   }
   if (degenerate.length) {
@@ -14138,10 +14372,10 @@ function fmtVec(v) {
 }
 
 // packages/core/dist/ops/uv.js
-function boxUvSize(c) {
+function boxUvSize2(c) {
   return [0, 1, 2].map((i) => Math.max(0, Math.floor(c.to[i] - c.from[i] + 1e-7)));
 }
-function boxFootprint(size) {
+function boxFootprint2(size) {
   const [sx, sy, sz] = size;
   return [2 * (sz + sx), sz + sy];
 }
@@ -14177,7 +14411,7 @@ function boxUvRects(size, offset, mirror) {
 }
 function applyBoxUv(c) {
   const offset = c.uv_offset ?? [0, 0];
-  const rects = boxUvRects(boxUvSize(c), offset, c.mirror_uv === true);
+  const rects = boxUvRects(boxUvSize2(c), offset, c.mirror_uv === true);
   c.faces ??= {};
   for (const f of FACE_NAMES) {
     const face = c.faces[f];
@@ -14318,7 +14552,7 @@ function makeIsland(ctx, item, d, sx, sy) {
     return { item, w: texels(u, d), h: texels(v, d), align: 1 };
   }
   if (item.kind === "box") {
-    const [fw, fh] = boxFootprint(boxUvSize(ctx.dataOf(item.uuid)));
+    const [fw, fh] = boxFootprint2(boxUvSize2(ctx.dataOf(item.uuid)));
     const align = sx < 1 ? Math.max(1, Math.round(1 / sx)) : 1;
     return { item, w: Math.ceil(fw / sx - 1e-9), h: Math.ceil(fh / sy - 1e-9), align };
   }
@@ -14639,7 +14873,8 @@ function mirrorFaces(axis2, faces) {
     const f = { ...face };
     if (Array.isArray(face.uv)) {
       const [u1, v1, u2, v2] = face.uv;
-      f.uv = flipsU(axis2, target3) ? [u2, v1, u1, v2] : [u1, v2, u2, v1];
+      const turned = f.rotation === 90 || f.rotation === 270;
+      f.uv = flipsU(axis2, target3) !== turned ? [u2, v1, u1, v2] : [u1, v2, u2, v1];
     }
     if (typeof f.cullface === "string" && f.cullface)
       f.cullface = swapFaceName(axis2, f.cullface);
@@ -15733,15 +15968,16 @@ function exportJava(doc, opts) {
     const link = javaTextureLink(t.name, t.data.folder, t.data.namespace);
     const particle = t.data.particle === true;
     const used = usedTextures.has(i);
-    if (particle)
-      textures["particle"] = link;
     if (!used && !particle)
       return;
-    if (used)
-      textures[texKey[i]] = link;
     const file = exportTextureFile(t.data, link, takenFiles, opts.textures, lossy, pngs);
     if (file)
       files.push(file);
+    const ref = file ? file.ref : link;
+    if (particle)
+      textures["particle"] = ref;
+    if (used)
+      textures[texKey[i]] = ref;
   });
   const json = { format_version: version2 };
   if (typeof model["credit"] === "string" && model["credit"])
@@ -17823,6 +18059,7 @@ function animationInfo(doc, uuid2, withTracks) {
 
 // packages/core/dist/animate/ops.js
 var SAME_TIME = 1e-4;
+var AXES3 = ["x", "y", "z"];
 var NO_ANIMATION_FORMATS = /* @__PURE__ */ new Set(["java_block", "bedrock_block", "image"]);
 function notice(ctx, message) {
   ctx.notices.push({ rule: "anim.adjusted", severity: "warning", message });
@@ -17860,6 +18097,9 @@ function snappingOf(rec) {
 }
 function snap(rec, time3) {
   return snapTime(time3, snappingOf(rec));
+}
+function sameKeyTime(rec, stored, requested) {
+  return Math.abs(stored - requested) < SAME_TIME || Math.abs(snap(rec, stored) - snap(rec, requested)) < SAME_TIME;
 }
 function fmt2(n) {
   const r = Math.round(n * 1e4) / 1e4;
@@ -18113,10 +18353,16 @@ var setKeyframes = (ctx, op) => {
       const scalar = !Array.isArray(spec.value) && (spec.post === void 0 || !Array.isArray(spec.post));
       const uniform = channel === "scale" && scalar && points.every((p) => p.x === p.y && p.x === p.z);
       const interpolation = spec.interpolation ?? op.interpolation;
-      const at = list.findIndex((k) => k["channel"] === channel && typeof k["time"] === "number" && Math.abs(k["time"] - time3) < SAME_TIME);
+      const matches = (k) => k["channel"] === channel && typeof k["time"] === "number" && sameKeyTime(rec, k["time"], spec.time);
+      const at = list.findIndex(matches);
+      const matched = list.filter(matches);
+      if (matched.length > 1) {
+        notice(ctx, `${where2}: replaced ${matched.length} stored keyframes on the same ${snappingOf(rec)} fps frame (${matched.map((k) => fmt2(k["time"])).join(", ")} s).`);
+      }
       if (at >= 0) {
         const old = list[at];
         list[at] = keyframeJson2(channel, time3, points, interpolation, uniform, typeof old["uuid"] === "string" ? old["uuid"] : void 0);
+        list = list.filter((k, i) => i === at || !matches(k));
       } else
         list.push(keyframeJson2(channel, time3, points, interpolation, uniform));
     }
@@ -18134,7 +18380,8 @@ var removeKeyframes = (ctx, op) => {
   const chans = channels(op.channel);
   const all = animators(rec);
   const groups = op.bone !== void 0 ? new Set(refs(op.bone).map((r) => boneUuid(ctx, r))) : null;
-  const times = op.times?.map((t) => snap(rec, t));
+  const times = op.times;
+  const several = [];
   let count = 0;
   for (const [key, a] of Object.entries(all)) {
     if (!isRecord(a) || key === "effects")
@@ -18148,8 +18395,18 @@ var removeKeyframes = (ctx, op) => {
         continue;
     }
     const list = keyframesOf(a).filter(isRecord);
+    if (times) {
+      const animatorName = typeof a["name"] === "string" ? a["name"] : key;
+      for (const c of chans) {
+        for (const t of times) {
+          const hits = list.filter((k) => k["channel"] === c && typeof k["time"] === "number" && sameKeyTime(rec, k["time"], t));
+          if (hits.length > 1)
+            several.push(`${animatorName}.${c} @ ${fmt2(t)} s: ${hits.length} (${hits.map((k) => fmt2(k["time"])).join(", ")} s)`);
+        }
+      }
+    }
     const kept = list.filter((k) => {
-      const hit = chans.includes(k["channel"]) && (!times || typeof k["time"] === "number" && times.some((t) => Math.abs(t - k["time"]) < SAME_TIME));
+      const hit = chans.includes(k["channel"]) && (!times || typeof k["time"] === "number" && times.some((t) => sameKeyTime(rec, k["time"], t)));
       return !hit;
     });
     count += list.length - kept.length;
@@ -18158,13 +18415,49 @@ var removeKeyframes = (ctx, op) => {
   pruneAnimators(rec);
   if (!count)
     notice(ctx, `remove_keyframes on "${nameOf(rec)}" matched no keyframe.`);
+  if (several.length) {
+    notice(ctx, `remove_keyframes on "${nameOf(rec)}": one time removed several stored keyframes on the same ${snappingOf(rec)} fps frame: ${several.slice(0, 6).join("; ")}${several.length > 6 ? "; ..." : ""}.`);
+  }
   ctx.touched.add(uuidOf(rec));
   return `remove_keyframes "${nameOf(rec)}": ${count} keyframe(s)`;
 };
-function copiedKeyframe(k, time3, mirror) {
+var ANIM_TIME_RE = /(?<![\w.])(?:query|q)\.anim_time(?!\w)/gi;
+var LIFE_TIME_RE = /(?<![\w.])(?:query|q)\.life_time(?!\w)/i;
+var STATEMENTS_RE = /;|\breturn\b|(?:^|[^=!<>])=(?!=)/i;
+function molangNumber(n) {
+  const r = Math.round(n * 1e6) / 1e6;
+  return String(Object.is(r, -0) ? 0 : r);
+}
+function isNumeric(s) {
+  return s.trim() !== "" && Number.isFinite(Number(s));
+}
+function animTimeShift(offset, loopLength) {
+  let expr;
+  if (loopLength > 0) {
+    const o = (offset % loopLength + loopLength) % loopLength;
+    if (o > 1e-9 && loopLength - o > 1e-9)
+      expr = (name) => `math.mod(${name} + ${molangNumber(loopLength - o)}, ${molangNumber(loopLength)})`;
+  } else if (offset !== 0) {
+    expr = (name) => `(${name} ${offset > 0 ? "-" : "+"} ${molangNumber(Math.abs(offset))})`;
+  }
+  if (!expr)
+    return (v) => v;
+  const e = expr;
+  return (v) => isNumeric(v) ? v : v.replace(ANIM_TIME_RE, (name) => e(name));
+}
+function copiedKeyframe(k, time3, mirror, shift) {
   const c = JSON.parse(JSON.stringify(k));
   c["uuid"] = newUuid();
   c["time"] = time3;
+  if (shift && Array.isArray(c["data_points"])) {
+    for (const p of c["data_points"]) {
+      if (!isRecord(p))
+        continue;
+      for (const axis2 of ["x", "y", "z"])
+        if (typeof p[axis2] === "string")
+          p[axis2] = shift(p[axis2]);
+    }
+  }
   if (mirror) {
     const channel = c["channel"];
     const flip = channel === "rotation" ? ["y", "z"] : channel === "position" ? ["x"] : [];
@@ -18191,16 +18484,62 @@ function copiedKeyframe(k, time3, mirror) {
   }
   return c;
 }
-function valueAt(ctx, rec, list, t) {
+var KEY_EPSILON = 1 / 1200;
+function boundaryPoint(ctx, rec, list, at, shift) {
   const loaded = loadAnimation(ctx.work, { ...rec, animators: { k: { type: "bone", keyframes: list } } }, 0, false);
   const kfs = [...loaded.animators[0]?.channels.values() ?? []].flat();
-  const v = interpolateChannel(kfs, t, "loop", (kf, axis2, dp) => {
+  const molangCtx = { anim_time: at, life_time: at };
+  const v = interpolateChannel(kfs, at, "loop", (kf, axis2, dp) => {
     const i = dp ? Math.max(0, Math.min(dp, kf.data_points.length - 1)) : 0;
-    const n = Number(kf.data_points[i]?.[["x", "y", "z"][axis2]]);
-    return Number.isFinite(n) ? n : 0;
+    return evalMolang(kf.data_points[i]?.[AXES3[axis2]], molangCtx);
   }) ?? [0, 0, 0];
-  const s = (n) => mergeMolang(Math.round(n * 1e4) / 1e4);
-  return { x: s(v[0]), y: s(v[1]), z: s(v[2]) };
+  const numeric = (n) => mergeMolang(Math.round(n * 1e4) / 1e4);
+  let before;
+  let after;
+  for (const kf of kfs) {
+    if (kf.time < at) {
+      if (!before || kf.time > before.time)
+        before = kf;
+    } else if (!after || kf.time < after.time)
+      after = kf;
+  }
+  const hit = before && Math.abs(before.time - at) < KEY_EPSILON ? before : after && Math.abs(after.time - at) < KEY_EPSILON ? after : void 0;
+  const linear = !hit && before?.interpolation === "linear" && (after?.interpolation === "linear" || after?.interpolation === "step");
+  const raw = (kf, dp, axis2) => (kf?.data_points[Math.min(dp, kf.data_points.length - 1)]?.[axis2] ?? "0").trim() || "0";
+  const dynamic = (s) => {
+    if (isNumeric(s))
+      return false;
+    if (s.search(ANIM_TIME_RE) >= 0 || LIFE_TIME_RE.test(s))
+      return true;
+    const notes = /* @__PURE__ */ new Set();
+    evalMolang(s, molangCtx, notes);
+    return notes.size > 0;
+  };
+  const wrappable = (s) => !STATEMENTS_RE.test(s) && checkMolang(s) === null;
+  const term = (s) => isNumeric(s) && Number(s) >= 0 ? String(Number(s)) : `(${s})`;
+  let approx = false;
+  const axisValue = (axis2, i) => {
+    if (hit) {
+      const s = raw(hit, 0, axis2);
+      return dynamic(s) ? shift(s) : numeric(v[i]);
+    }
+    const a = raw(before, before && before.data_points.length > 1 ? 1 : 0, axis2);
+    const b = raw(after, 0, axis2);
+    if (!dynamic(a) && !dynamic(b))
+      return numeric(v[i]);
+    if (!linear || !before || !after || !wrappable(a) || !wrappable(b)) {
+      approx = true;
+      return numeric(v[i]);
+    }
+    const alpha = (at - before.time) / (after.time - before.time);
+    const sa = shift(a), sb = shift(b);
+    if (sa === sb || alpha < 1e-6)
+      return sa;
+    if (alpha > 1 - 1e-6)
+      return sb;
+    return `${term(sa)} + (${term(sb)} - ${term(sa)}) * ${molangNumber(alpha)}`;
+  };
+  return { point: { x: axisValue("x", 0), y: axisValue("y", 1), z: axisValue("z", 2) }, approx };
 }
 var copyKeyframes = (ctx, op) => {
   const rec = target(ctx, op.animation);
@@ -18222,7 +18561,10 @@ var copyKeyframes = (ctx, op) => {
   }
   const loopLength = rec["loop"] === "loop" ? typeof rec["length"] === "number" && rec["length"] > 0 ? rec["length"] : latestTime(srcRec) : 0;
   const dropped = [];
+  const approximate = [];
   const perChannel = /* @__PURE__ */ new Map();
+  const shift = animTimeShift(op.offset, loopLength);
+  const shifted = shift("query.anim_time") !== "query.anim_time";
   for (const channel of chans) {
     const src = srcList.filter((k) => k["channel"] === channel && typeof k["time"] === "number").sort((a, b) => a["time"] - b["time"]);
     const out = [];
@@ -18243,13 +18585,16 @@ var copyKeyframes = (ctx, op) => {
         t = snap(rec, t);
         if (near(t, L))
           t = 0;
-        put(copiedKeyframe(k, t, op.mirror));
+        put(copiedKeyframe(k, t, op.mirror, shift));
       }
       if (closed) {
         if (!out.some((k) => near(k["time"], 0))) {
           const at = ((0 - op.offset) % L + L) % L;
           const first = copiedKeyframe(src[0], 0, false);
-          first["data_points"] = [valueAt(ctx, srcRec, src, at)];
+          const boundary = boundaryPoint(ctx, srcRec, src, at, shift);
+          first["data_points"] = [boundary.point];
+          if (boundary.approx)
+            approximate.push(`${channel} (source value at ${fmt2(at)} s)`);
           const mirrored = copiedKeyframe(first, 0, op.mirror);
           put(mirrored);
         }
@@ -18263,7 +18608,7 @@ var copyKeyframes = (ctx, op) => {
           dropped.push(`${channel} @ ${fmt2(k["time"])}`);
           continue;
         }
-        put(copiedKeyframe(k, t, op.mirror));
+        put(copiedKeyframe(k, t, op.mirror, shift));
       }
     }
     out.sort((a, b) => a["time"] - b["time"]);
@@ -18280,6 +18625,12 @@ var copyKeyframes = (ctx, op) => {
   }
   if (dropped.length)
     notice(ctx, `copy_keyframes: keyframes shifted before 0 s were dropped (${dropped.slice(0, 6).join(", ")}).`);
+  if (approximate.length) {
+    notice(ctx, `copy_keyframes ${fromName}: the keyframes rebuilt at 0 s and ${fmt2(loopLength)} s hold a number for ${approximate.join(", ")}: Molang on a catmullrom, bezier or step segment, or with statements or a parse error, cannot be split there; the copy matches the source at the loop boundary but may differ next to it. Check with model_render animation + time.`);
+  }
+  if (shifted && srcList.some((k) => chans.includes(k["channel"]) && JSON.stringify(k["data_points"] ?? []).search(LIFE_TIME_RE) >= 0)) {
+    notice(ctx, `copy_keyframes ${fromName}: Molang reading query.life_time is copied unchanged (only query.anim_time follows the offset), so that part keeps the source's phase.`);
+  }
   ctx.touched.add(uuidOf(rec));
   const how = [op.offset ? `offset ${fmt2(op.offset)} s${loopLength > 0 ? ` (wrapped at ${fmt2(loopLength)} s)` : ""}` : "", op.mirror ? "mirrored" : ""].filter(Boolean).join(", ");
   return `copy_keyframes "${nameOf(rec)}" ${fromName} \u2192 ${names.join(", ")}: ${chans.join(", ")}${how ? ` (${how})` : ""}`;
@@ -18569,9 +18920,18 @@ function inspectModel(doc, req) {
     taken = lines.length;
     out.outline = lines.join("\n");
   }
+  if (path && !matched.length)
+    out.outline = noMatchNotice(doc, path);
   if (offset + taken < matched.length)
     out.next_cursor = encodeCursor({ r: revision, o: offset + taken, p: path });
   return out;
+}
+function noMatchNotice(doc, path) {
+  const tops = doc.model.outliner.map((e) => doc.pathOf(typeof e === "string" ? e : e.uuid));
+  const shown = tops.slice(0, 5).map((p) => `"${shownName2(p)}"`).join(", ") + (tops.length > 5 ? ", ..." : "");
+  const anyDepth = `**/${path.replace(/^\/+/, "")}`;
+  const deeper = path.startsWith("**") ? 0 : doc.matchPath(anyDepth).length;
+  return `No node matches path "${shownName2(path)}". Paths start at a top-level node` + (tops.length ? ` (${shown})` : " (the model is empty)") + (deeper ? `; "${shownName2(anyDepth)}" matches ${deeper} node(s).` : ".");
 }
 function animationTracksText(list) {
   if (!list?.length)
@@ -19137,6 +19497,16 @@ function opRamp(ctx, op) {
   return `ramp "${op.as}" ${colors.join(" ")}`;
 }
 
+// packages/core/dist/texture/frames.js
+var ANIMATED_TEXTURE_FORMATS = /* @__PURE__ */ new Set(["free", "image", "bedrock", "bedrock_old", "bedrock_block", "java_block"]);
+function textureFrameCount(format, imgWidth, imgHeight, uvW, uvH) {
+  if (!ANIMATED_TEXTURE_FORMATS.has(format))
+    return 1;
+  const ratio = imgWidth / imgHeight;
+  const framesRaw = Math.ceil(uvW / uvH / ratio - 0.05);
+  return ratio !== uvW / uvH && framesRaw > 1 ? framesRaw : 1;
+}
+
 // packages/core/dist/texture/preview.js
 var DEFAULT_MAX_EDGE = 512;
 var CHECKER_CELL = 8;
@@ -19164,7 +19534,10 @@ function texturePreview(doc, textureUuid, opts = {}) {
   blit(out, scaled, 0, 0, { mode: "over" });
   if (opts.uvOverlay) {
     const reserved = opts.reserve ? [{ x0: 0, y0: 0, x1: opts.reserve.width - 1, y1: opts.reserve.height - 1 }] : [];
-    drawOverlay(out, uvShapes(doc, textureUuid), out.width / info.uvWidth, out.height / info.uvHeight, reserved);
+    const uvW = doc.perTextureUvSize ? info.uvWidth : doc.resolution.width;
+    const uvH = doc.perTextureUvSize ? info.uvHeight : doc.resolution.height;
+    const frames = textureFrameCount(doc.format, src.width, src.height, uvW, uvH);
+    drawOverlay(out, uvShapes(doc, textureUuid), out.width / info.uvWidth, out.height / frames / info.uvHeight, reserved);
   }
   return out;
 }
@@ -20223,9 +20596,7 @@ function sceneTexture(info, cache, flags, doc, missing, overBudget2) {
     (decoded.reason === "budget" ? overBudget2 : missing).add(info.name);
     return missingChecker(uvW, uvH);
   }
-  const ratio = img.width / img.height;
-  const framesRaw = Math.ceil(uvW / uvH / ratio - 0.05);
-  const frames = ratio !== uvW / uvH && framesRaw > 1 ? framesRaw : 1;
+  const frames = textureFrameCount(doc.format, img.width, img.height, uvW, uvH);
   return { width: img.width, height: img.height, data: img.data, uScale: img.width / uvW, vScale: img.height / frames / uvH };
 }
 function missingChecker(uvW, uvH) {
@@ -38176,6 +38547,18 @@ async function tryRead(ctx, rel) {
   }
 }
 async function writePlanned(ctx, plan, overwrite) {
+  const seen = /* @__PURE__ */ new Map();
+  for (const p of plan) {
+    const key = p.abs.toLowerCase();
+    const rel = ctx.guard.toRelative(p.abs);
+    const first = seen.get(key);
+    if (first !== void 0) {
+      throw new BbmcpError("INVALID_ARGUMENT", `${first} and ${rel} are the same file on case-insensitive file systems; nothing was written.`, {
+        hint: 'Use another "out", or rename one of the textures.'
+      });
+    }
+    seen.set(key, rel);
+  }
   if (!overwrite) {
     const existing = plan.filter((p) => existsSync2(p.abs));
     if (existing.length) {
@@ -38209,23 +38592,35 @@ async function modelHistory(ctx, input) {
     if (!input.revision)
       throw new BbmcpError("INVALID_ARGUMENT", 'revert needs "revision".', { hint: 'Pick one from model_history {action:"list"}.' });
     const r = await ctx.store.revert(file, input.revision);
-    const rel = ctx.guard.toRelative(await ctx.guard.resolveRead(file));
+    const rel2 = ctx.guard.toRelative(await ctx.guard.resolveRead(file));
     const from = r.revertedFrom === "none" || r.revertedFrom === "unreadable" ? void 0 : r.revertedFrom;
-    return result2(`Reverted ${rel} to ${r.revision}${from ? ` (was ${from}; that state is in the history too)` : ""}.`, {
-      file: rel,
+    return result2(`Reverted ${rel2} to ${r.revision}${from ? ` (was ${from}; that state is in the history too)` : ""}.`, {
+      file: rel2,
       revision: r.revision,
       action: "revert",
       ...from ? { reverted_from: from } : {}
     });
   }
-  const loaded = await ctx.store.load(file);
-  const entries = await ctx.store.history(loaded.rel, input.limit);
+  let loaded;
+  let unreadable;
+  try {
+    loaded = await ctx.store.load(file);
+  } catch (e) {
+    if (!(e instanceof BbmcpError) || e.code !== "PARSE_ERROR" && e.code !== "LIMIT_EXCEEDED")
+      throw e;
+    unreadable = e.message;
+  }
+  const rel = loaded?.rel ?? ctx.guard.toRelative(await ctx.guard.resolveRead(file));
+  const entries = await ctx.store.history(rel, input.limit);
   const revisions = entries.map((e) => ({ revision: e.revision, time: e.time, ...e.summary ? { summary: e.summary } : {}, bytes: e.bytes }));
-  const text = [
-    `${loaded.rel}: current revision ${loaded.revision}; ${revisions.length} earlier revision(s) in .bbmcp/history (newest first).`,
-    ...revisions.map((r) => `${r.revision} ${r.time}${r.summary ? ` ${r.summary}` : ""}`)
-  ].join("\n");
-  return result2(text, { file: loaded.rel, revision: loaded.revision, action: "list", revisions });
+  const head = loaded ? `${rel}: current revision ${loaded.revision}; ${revisions.length} earlier revision(s) in .bbmcp/history (newest first).` : `${rel}: the current file is unreadable (${unreadable}); ${revisions.length} earlier revision(s) in .bbmcp/history (newest first). Revert to one with model_history {action:"revert", revision}.`;
+  const text = [head, ...revisions.map((r) => `${r.revision} ${r.time}${r.summary ? ` ${r.summary}` : ""}`)].join("\n");
+  return result2(text, {
+    file: rel,
+    ...loaded ? { revision: loaded.revision } : { note: unreadable },
+    action: "list",
+    revisions
+  });
 }
 async function appControl(ctx, input) {
   switch (input.action) {

@@ -16,6 +16,7 @@ import {
   type TextureImageOptions,
 } from '../image/index.js';
 import { drawText, measureText } from '../render/index.js';
+import { textureFrameCount } from './frames.js';
 
 const DEFAULT_MAX_EDGE = 512;
 const CHECKER_CELL = 8;
@@ -80,9 +81,13 @@ export function texturePreview(
   }
   blit(out, scaled, 0, 0, { mode: 'over' });
   if (opts.uvOverlay) {
-    // UV px → output px.
+    // UV px → output px. An animated texture (frames stacked vertically) maps the UV space onto
+    // its first frame only, like the renderer: the vertical scale is divided by the frame count.
     const reserved: Box[] = opts.reserve ? [{ x0: 0, y0: 0, x1: opts.reserve.width - 1, y1: opts.reserve.height - 1 }] : [];
-    drawOverlay(out, uvShapes(doc, textureUuid), (out.width) / info.uvWidth, (out.height) / info.uvHeight, reserved);
+    const uvW = doc.perTextureUvSize ? info.uvWidth : doc.resolution.width;
+    const uvH = doc.perTextureUvSize ? info.uvHeight : doc.resolution.height;
+    const frames = textureFrameCount(doc.format, src.width, src.height, uvW, uvH);
+    drawOverlay(out, uvShapes(doc, textureUuid), out.width / info.uvWidth, out.height / frames / info.uvHeight, reserved);
   }
   return out;
 }

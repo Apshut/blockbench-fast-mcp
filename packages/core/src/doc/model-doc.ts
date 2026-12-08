@@ -407,7 +407,7 @@ export class ModelDoc {
    */
   resolve(address: string, labels?: Readonly<Record<string, string>>): string {
     const a = address.trim();
-    if (!a) throw new BbmcpError('INVALID_ARGUMENT', 'Empty node address.', { hint: 'Use a short id, a name path like "body/head", or "$label".' });
+    if (!a) throw new BbmcpError('INVALID_ARGUMENT', 'Empty node address.', { hint: 'Use a short id, a unique name, a name path from the top level like "root/body/head", or "$label".' });
 
     if (a.startsWith('$')) {
       const key = a.slice(1);
@@ -467,13 +467,15 @@ export class ModelDoc {
       }
       if (!hit) {
         const where = current ? `under "${d.path.get(current)}"` : 'at root';
-        const local = nearestNames(seg, kids.map((u) => d.seg.get(u)!));
-        const candidates = local.length
-          ? local.map((s) => (current ? `${d.path.get(current)}/${s}` : s))
-          : nearestNames(seg, [...d.byName.keys()]).flatMap((n) => (d.byName.get(n) ?? []).map((u) => d.path.get(u)!));
+        const deeper = segs.length > 1 ? this.endingWith(segs).map((u) => d.path.get(u)!) : [];
+        // "body/tial": no full path ends with it, but one ends with "body/" + a name close to "tial".
+        const nearDeeper = segs.length > 1 && !deeper.length ? this.nearChildPaths(segs) : [];
+        let hint = 'Paths are names joined with "/" from a top-level node; check model_inspect outline.';
+        if (deeper.length === 1) hint = `Paths start at a top-level node: use "${deeper[0]}" (or the id or a unique name).`;
+        else if (deeper.length > 1) hint = 'Paths start at a top-level node: use one of the full paths listed (or an id).';
         throw new BbmcpError('NOT_FOUND', `No node "${seg}" ${where}.`, {
-          hint: 'Paths are names joined with "/" from the root; check model_inspect outline.',
-          candidates,
+          hint,
+          candidates: [...new Set([...deeper, ...nearDeeper, ...this.nearestPaths(seg, kids)])].slice(0, 10),
         });
       }
       current = hit;
@@ -486,6 +488,68 @@ export class ModelDoc {
       }
     }
     return current!;
+  }
+
+  /**
+   * Nodes (at most `max`, outliner order) whose path ends with `segs` but starts below the top
+   * level, e.g. "root/body/head" for "body/head". Name paths stay anchored at the top level
+   * (D-PATHS), and the bedrock_entity template puts everything under one "root" bone, so the short
+   * form is a common miss; listing the full paths lets the agent retry with the right one.
+   */
+  private endingWith(segs: readonly string[], max = 5): string[] {
+    const d = this.d();
+    const out: string[] = [];
+    for (const u of d.order) {
+      let cur: string | null = u;
+      let ok = true;
+      for (let k = segs.length - 1; k >= 0 && ok; k--) {
+        if (!cur) {
+          ok = false;
+          break;
+        }
+        const r: Rec = this.recs.get(cur)!;
+        const name = r.data.name;
+        // The segment as typed: plain name, or name + "[k]" when it has same-named siblings.
+        const indexed = name + d.seg.get(cur)!.slice(escapeSeg(name).length);
+        ok = segs[k] === name || segs[k] === indexed;
+        cur = r.parent;
+      }
+      if (ok && cur) out.push(u);
+      if (out.length >= max) break;
+    }
+    return out;
+  }
+
+  /**
+   * Full paths of the children close to the last segment (`nearestNames`) of the nodes whose path
+   * ends with all the other segments, below the top level: "root/body/tail" for "body/tial".
+   */
+  private nearChildPaths(segs: readonly string[]): string[] {
+    const d = this.d();
+    const out: string[] = [];
+    for (const p of this.endingWith(segs.slice(0, -1))) {
+      const kids = this.recs.get(p)!.onode?.children.map(entryUuid) ?? [];
+      const bySeg = new Map(kids.map((u) => [d.seg.get(u)!, u] as const));
+      for (const n of nearestNames(segs[segs.length - 1]!, bySeg.keys())) out.push(d.path.get(bySeg.get(n)!)!);
+    }
+    return out;
+  }
+
+  /**
+   * Candidate paths for a missing segment: the siblings at the failing level and the names anywhere
+   * in the model, ranked together by closeness. Ranking siblings alone first let a distant one
+   * ("root" for "tial") hide a close name deeper in the model ("root/body/tail").
+   */
+  private nearestPaths(seg: string, siblings: readonly string[]): string[] {
+    const d = this.d();
+    const bySeg = new Map(siblings.map((u) => [d.seg.get(u)!, u] as const));
+    const out: string[] = [];
+    for (const n of nearestNames(seg, [...bySeg.keys(), ...d.byName.keys()])) {
+      const sib = bySeg.get(n);
+      if (sib !== undefined) out.push(d.path.get(sib)!);
+      for (const u of d.byName.get(n) ?? []) out.push(d.path.get(u)!);
+    }
+    return out;
   }
 
   /** Like {@link resolve} but returns undefined instead of throwing NOT_FOUND/AMBIGUOUS. */

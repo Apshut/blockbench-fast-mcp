@@ -24,6 +24,16 @@ describe('exportBedrock goldens', () => {
 });
 
 describe('exportBedrock details', () => {
+  it('renames the reference together with a file that collides ignoring case', () => {
+    const doc = mini({ format: 'bedrock', textures: 2 });
+    doc.updateTexture(doc.model.textures[0]!.uuid, { name: 'Stone.png' });
+    doc.updateTexture(doc.model.textures[1]!.uuid, { name: 'stone.png' });
+    addBox(doc, 'c', [0, 0, 0], [4, 4, 4]);
+    addBox(doc, 'd', [0, 0, 0], [2, 2, 2], { faces: allFaces(undefined, 1) });
+    const out = exportBedrock(doc, {});
+    expect(out.textures.map((t) => [t.fileName, t.ref])).toEqual([['Stone.png', 'textures/entity/Stone'], ['stone_2.png', 'textures/entity/stone_2']]);
+    expect(out.lossy.map((l) => l.step)).toContain('texture_renamed');
+  });
   function oneCube() {
     const doc = mini({ format: 'bedrock', size: 64 });
     const g = doc.addGroup({ name: 'bone', origin: [5, 2, 2], rotation: [10, 20, 30] });

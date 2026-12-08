@@ -38,7 +38,9 @@
   1:1, never downscaled); 8 px grey checker below, source-over blend. `renderUvOverlay(doc, uuid, size)` is
   `texturePreview` with `maxEdge = size` and the overlay; the tile is not padded to a square.
 - **UV overlay.** One 1 px outline per face using the texture, drawn *inside* the face rectangle
-  (`[round(u1*s), round(u2*s)-1]`), color cycled per element. Box-UV cubes (`cube.box_uv ?? meta.box_uv`) use the
+  (`[round(u1*s), round(u2*s)-1]`), color cycled per element. An animated texture (frames stacked vertically,
+  `frames.ts` `textureFrameCount`, the renderer's rule) maps the UV space onto frame 0: the vertical scale `s` is
+  divided by the frame count. Box-UV cubes (`cube.box_uv ?? meta.box_uv`) use the
   unfolded layout from `uv_offset` and size (w,h,d floored like Blockbench's `size(axis, 'box_uv')`):
   up `(u+d, v, w, d)`, down `(u+d+w, v, w, d)`, east `(u, v+d, d, h)`, north `(u+d, v+d, w, h)`,
   west `(u+d+w, v+d, d, h)`, south `(u+2d+w, v+d, w, h)`; `mirror_uv` swaps east/west. The stored face uv is

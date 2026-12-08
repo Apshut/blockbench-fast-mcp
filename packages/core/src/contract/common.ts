@@ -111,7 +111,7 @@ export const Label = z
 export const NodeRef = z
   .string()
   .min(1)
-  .describe('Node address: short id ("a1b2c3d4"), name path ("body/head/left_eye", duplicates as "cube[2]"), unique name ("head"), or "$label" from an earlier op in the batch.').meta({ id: 'NodeRef' });
+  .describe('Node address: short id ("a1b2c3d4"), name path from the top ("root/body/head", duplicates "cube[2]"), unique name ("head"), or "$label" set earlier in the batch.').meta({ id: 'NodeRef' });
 export const NodeRefs = z.union([NodeRef, z.array(NodeRef).min(1)]).describe('One node address or a list of them.').meta({ id: 'NodeRefs' });
 export const ParentRef = z
   .union([NodeRef, z.null()])

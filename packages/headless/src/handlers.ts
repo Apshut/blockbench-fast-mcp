@@ -735,6 +735,19 @@ async function tryRead(ctx: HeadlessContext, rel: string): Promise<Uint8Array | 
 
 /** Checks every target first (FILE_EXISTS before anything is written), then writes atomically. */
 async function writePlanned(ctx: HeadlessContext, plan: Planned[], overwrite: boolean): Promise<Array<{ path: string; kind: Planned['kind']; bytes: number }>> {
+  // Two targets that differ only by case are one file on Windows/macOS: the second write would silently replace the first.
+  const seen = new Map<string, string>();
+  for (const p of plan) {
+    const key = p.abs.toLowerCase();
+    const rel = ctx.guard.toRelative(p.abs);
+    const first = seen.get(key);
+    if (first !== undefined) {
+      throw new BbmcpError('INVALID_ARGUMENT', `${first} and ${rel} are the same file on case-insensitive file systems; nothing was written.`, {
+        hint: 'Use another "out", or rename one of the textures.',
+      });
+    }
+    seen.set(key, rel);
+  }
   if (!overwrite) {
     const existing = plan.filter((p) => existsSync(p.abs));
     if (existing.length) {
@@ -782,14 +795,29 @@ async function modelHistory(ctx: HeadlessContext, input: ModelHistoryInputT): Pr
       ...(from ? { reverted_from: from } : {}),
     });
   }
-  const loaded = await ctx.store.load(file);
-  const entries = await ctx.store.history(loaded.rel, input.limit);
+  // The history matters most when the current file is damaged, so an unreadable file does not stop
+  // the listing (D-FIX-HISTORY-CORRUPT).
+  let loaded: { rel: string; revision: string } | undefined;
+  let unreadable: string | undefined;
+  try {
+    loaded = await ctx.store.load(file);
+  } catch (e) {
+    if (!(e instanceof BbmcpError) || (e.code !== 'PARSE_ERROR' && e.code !== 'LIMIT_EXCEEDED')) throw e;
+    unreadable = e.message;
+  }
+  const rel = loaded?.rel ?? ctx.guard.toRelative(await ctx.guard.resolveRead(file));
+  const entries = await ctx.store.history(rel, input.limit);
   const revisions = entries.map((e) => ({ revision: e.revision, time: e.time, ...(e.summary ? { summary: e.summary } : {}), bytes: e.bytes }));
-  const text = [
-    `${loaded.rel}: current revision ${loaded.revision}; ${revisions.length} earlier revision(s) in .bbmcp/history (newest first).`,
-    ...revisions.map((r) => `${r.revision} ${r.time}${r.summary ? ` ${r.summary}` : ''}`),
-  ].join('\n');
-  return result(text, { file: loaded.rel, revision: loaded.revision, action: 'list', revisions });
+  const head = loaded
+    ? `${rel}: current revision ${loaded.revision}; ${revisions.length} earlier revision(s) in .bbmcp/history (newest first).`
+    : `${rel}: the current file is unreadable (${unreadable}); ${revisions.length} earlier revision(s) in .bbmcp/history (newest first). Revert to one with model_history {action:"revert", revision}.`;
+  const text = [head, ...revisions.map((r) => `${r.revision} ${r.time}${r.summary ? ` ${r.summary}` : ''}`)].join('\n');
+  return result(text, {
+    file: rel,
+    ...(loaded ? { revision: loaded.revision } : { note: unreadable }),
+    action: 'list',
+    revisions,
+  });
 }
 
 // ================================================================== app_control
