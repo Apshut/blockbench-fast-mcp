@@ -298,6 +298,13 @@ Not published yet (no npm package, no plugin release URL).
   software renderer while the Animate tab is open, and the summary gives the reason; in Edit mode
   the same model renders with WebGL.
 
+### Checked against the game's code (Minecraft Java 1.21.11 and 26.2, 2026-12-09)
+- The `x/y/z` element rotation of 1.21.11 is composed like this library's: the game's code builds
+  `rotationZYX(z, y, x)` (M = Rz·Ry·Rx around `origin`). 507 exported elements, placed with the
+  game's computation and its JOML library, match the model within float precision (0.00016 px),
+  while the reverse order misses by about 23 px. Not checked in the running game. See
+  D-JAVA-EULER-ORDER.
+
 ### Known limits
 - Not yet run in real Blockbench (MANUAL_TEST.md): the Renderer setting set to Software (6.1; the
   comparison above used the software silhouette path), the checker background and

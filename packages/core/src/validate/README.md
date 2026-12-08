@@ -118,5 +118,8 @@ exist in Java models.
   https://minecraft.wiki/w/Java_Edition_1.21.11
 - Snapshot article: https://www.minecraft.net/en-us/article/minecraft-snapshot-25w46a (not
   reachable from the sandbox; the wiki transcription was used)
+- The game's client code, 1.21.11 and 26.2 (read with `javap -c`): `x/y/z` become
+  `Matrix4f.rotationZYX(z, y, x)` (JOML) applied around `origin`, i.e. M = Rz·Ry·Rx, the order of the
+  table above ("X then Y then Z" about fixed axes) and of doc/math.ts (DECISIONS.md D-JAVA-EULER-ORDER)
 - Blockbench `js/formats/java/java_block.ts`: https://github.com/JannisX11/blockbench/blob/master/js/formats/java/java_block.ts
 - Blockbench `js/formats/bedrock/bedrock.js`: https://github.com/JannisX11/blockbench/blob/master/js/formats/bedrock/bedrock.js

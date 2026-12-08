@@ -2056,3 +2056,35 @@ only if it is opaque in every frame. Still textures (1 frame) read exactly as be
 order and timing (`.mcmeta`) are not read, so a frame the animation never shows still counts; the
 renderer draws frame 0, so a face transparent only in frame 0 looks invisible in `model_render`
 without being reported.
+
+## Java rotation order checked against the game (2026-12-09)
+
+**D-JAVA-EULER-ORDER — Minecraft Java 1.21.11 composes an element's `x/y/z` rotation as
+M = Rz·Ry·Rx around `origin`, the matrix of D-COORDS (closes the open point of the audit and of
+D-IMP-JAVA-SCREW).** The exporter writes the Euler angles of Blockbench's ZYX order as `x/y/z`
+(1.21.11+), but only the wiki's wording ("first rotated around X, then Y, then Z") said how the game
+reads them, and that wording fits two different matrices (rotations about fixed axes, or about the
+already rotated ones). Checked on 2026-12-09 in the game's own code: the client jars of a local
+installation (1.21.11, obfuscated, and 26.2, not obfuscated), read with `javap -c`, nothing
+downloaded or run in the game.
+- 26.2: `CuboidModelElement$Deserializer` reads `"x"`, `"y"`, `"z"` (default 0, after
+  `axis`/`angle`) into `CuboidRotation$EulerXYZRotation(x, y, z)`, whose matrix is
+  `new Matrix4f().rotationZYX(z, y, x)` in radians; `SingleAxisRotation` uses
+  `Matrix4f.rotation(angle, unit vector of the positive axis)`; `FaceBakery.rotateVertexBy` places a
+  vertex at M (v - origin) + origin (positions in block units, a uniform 1/16 scale that does not
+  change the order).
+- 1.21.11: the same JOML calls under obfuscated names: the deserializer `hqb$a` reads `x`, `y`, `z`
+  into `hqd$a(x, y, z)`, which returns `rotationZYX(z, y, x)`; `hqd$c` is the single-axis rotation;
+  `hqd` has the record layout of 26.2's `CuboidRotation` (origin, value, rescale, matrix); the face
+  baker `hqi` applies `hqd`'s matrix with the same subtract, transform, add.
+- JOML defines `rotationZYX(z, y, x)` as `rotationZ(z).rotateY(y).rotateX(x)` = Rz·Ry·Rx, which is
+  `eulerToMatrix` (doc/math.ts, three.js order 'ZYX').
+- Numbers, with JOML 1.10.8 (the library the 1.21.11 version file declares): 507 elements exported
+  by `exportJava` for 1.21.11 (307 cubes rotated on three random axes, including y = ±90, and 200
+  cubes under two rotated groups, merged by D-IMP-JAVA-SCREW), placed with the game's computation,
+  match the model's world corners within 0.000034 px (no groups) and 0.000162 px (groups), float
+  precision; the reverse order (`rotationXYZ(x, y, z)`) misses by 22 to 23 px, so the test tells the
+  two apart. The single-axis rotation matches `eulerToMatrix` with one angle (12 cases, within
+  4.7e-7).
+Not checked: a render in the running game, and the `rescale` path (the scaled matrix) numerically.
+The scripts are outside the repository (they need the game's jar and JOML, which CI does not have).

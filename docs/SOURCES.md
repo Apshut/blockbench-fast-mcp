@@ -78,6 +78,9 @@ accepted `^3.25 || ^4.0`. Installed: **zod 4.6.7** (one deduped copy). Schemas u
   `[-45, 45]` angle restriction was removed; old `axis/angle` still accepted. Older versions: one
   axis, angle in {-45, -22.5, 0, 22.5, 45}. validate/ implements these rules per version; the
   1.21.6 step is confirmed in the next section.
+- The game's client code (1.21.11 and 26.2 jars of a local installation, read with `javap -c`):
+  `x/y/z` give `Matrix4f.rotationZYX(z, y, x)` (JOML), applied around `origin`, the same matrix as
+  doc/math.ts. Details and the numeric check in DECISIONS.md, D-JAVA-EULER-ORDER.
 
 ## Tooling versions
 
