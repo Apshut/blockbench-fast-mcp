@@ -149,6 +149,9 @@ Not published yet (no npm package, no plugin release URL).
   viewport shows its own pose again (rest in Edit mode, the timeline's pose in Animate).
 - Found and fixed: previewing an animation in the Animate tab changed the desktop revision (see
   Fixed).
+- Armatures (8.3): a generic model with an armature and an animated bone renders its poses with the
+  software renderer while the Animate tab is open, and the summary gives the reason; in Edit mode
+  the same model renders with WebGL.
 
 ### Known limits
 - Not yet run in real Blockbench (MANUAL_TEST.md): the Renderer setting set to Software (6.1; the
@@ -156,8 +159,7 @@ Not published yet (no npm package, no plugin release URL).
   `compare: "previous"` (6.2), Animate/Display mode and Solid view fallbacks, Paint mode and
   preview scenes (6.4), billboards (6.4b), projects in other tabs (6.5), forced WebGL error, blank
   render and failed preview creation (6.6), playback in the Animate tab and reverting an import
-  through `model_history` (7.1), bezier keyframes against Blockbench's export (7.2), and posed
-  renders of a model with armatures in the Animate tab (8.3).
+  through `model_history` (7.1), and bezier keyframes against Blockbench's export (7.2).
 - Not yet run in real Blockbench: "Load Plugin from File" over a loaded copy, and closing the
   serving window (MANUAL_TEST.md 5). When the serving window closes, the other windows do not
   start serving by themselves (**Start server**). A window running a build older than this one

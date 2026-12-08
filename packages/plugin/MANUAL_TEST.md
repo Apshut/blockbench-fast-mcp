@@ -304,9 +304,14 @@ the fix of 8.2 (results below each item).
       timeline's pose again.
       Result: timeline at 0.25 s (legs straight), render at 0.5 s showed the legs at ±25°, and
       the viewport still showed the 0.25 s pose afterwards.
-- [ ] A project with an armature (generic model), Animate tab open: the render says
+- [x] A project with an armature (generic model), Animate tab open: the render says
       "renderer: software (... posed in Animate without armatures)".
-      Not run: no model with armatures at hand.
+      Result (2026-12-08): a new generic model with a group `arm` (one cube), an armature with one
+      bone added from the outliner's add menu, and an animation rotating `arm` by 60° around Z.
+      Animate tab open: `model_render {animation:"swing", time:[0,0.5], views:["front"]}` said
+      "renderer: software (Blockbench is in "animate" mode (the viewport shows the model only as
+      edited in Edit and Paint, or posed in Animate without armatures))", and its 0.5 s tile shows
+      the stick swung by 60°. The same call in Edit mode said "renderer: Blockbench (WebGL)".
 - [x] `model_render {animation:"walk", time:0.5, compare:"previous"}` after an animation edit:
       software renderer, "before:"/"after:" tiles at 0.5 s.
       Result: checked at 0.125 s: "renderer: software (compare drawn by the software renderer
