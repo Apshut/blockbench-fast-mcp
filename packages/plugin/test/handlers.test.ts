@@ -6,7 +6,7 @@
 import * as path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Core from '@bbmcp/core';
-import { ModelDoc, createImage, type DocDiff, type ToolResultLike } from '@bbmcp/core';
+import { BbmcpError, ModelDoc, createImage, type DocDiff, type ToolResultLike } from '@bbmcp/core';
 import type { LiveProject } from '../src/desktop/bb.js';
 import { createDesktopHandlers } from '../src/desktop/handlers.js';
 import { DesktopHost } from '../src/desktop/host.js';
@@ -189,6 +189,75 @@ describe('other desktop tools', () => {
     world.bb.Project = null;
     world.bb.ModelProject.all.length = 0;
     await expect(call('model_inspect', { detail: 'outline', limit: 300 })).rejects.toMatchObject({ code: 'NO_MODEL' });
+  });
+});
+
+describe('saving a project inside the export folder (audit: confinement)', () => {
+  it('model_create, model_convert import and save_as write through the folder file layer, then let the codec record the save', async () => {
+    const log: string[] = [];
+    const java = JSON.stringify({ textures: { '0': 'block/stone' }, elements: [{ from: [0, 0, 0], to: [16, 16, 16], faces: { north: { uv: [0, 0, 16, 16], texture: '#0' } } }] });
+    const files = {
+      exists: (p: string) => p.endsWith('.json'), // the import source exists, no save target does
+      read: () => new TextEncoder().encode(java),
+      write: (p: string, data: Uint8Array | string) => void log.push(`write ${p} ${typeof data === 'string' ? JSON.parse(data).name : 'bytes'}`),
+      mkdirp: (d: string) => void log.push(`mkdirp ${d}`),
+    };
+    const codecWrite = vi.fn();
+    const afterSave = vi.fn();
+    world.bb.Codecs.project = { compile: () => docWithCube(0).toJSON(), load: () => undefined, write: codecWrite, afterSave };
+    const host = new DesktopHost({ bb: world.bb, path: path.win32, windows: true, config: () => ({ ...config, exportFolder: 'C:\\exports' }), files: () => files });
+    const h = createDesktopHandlers(host);
+
+    await h.model_create!({ template: 'generic', file: 'sub/new', overwrite: true, texture: false }, {});
+    await h.model_convert!({ action: 'import', format: 'java_block', source: 'stone.json', out: 'stone.bbmodel', overwrite: true, inline: false }, {});
+    await h.app_control!({ action: 'save_as', path: 'copy.bbmodel' }, {});
+
+    // overwrite:true skips the FILE_EXISTS check, never the file layer (whose writes refuse links and aliases).
+    expect(log).toEqual([
+      'mkdirp C:\\exports\\sub', 'write C:\\exports\\sub\\new.bbmodel test',
+      'mkdirp C:\\exports', 'write C:\\exports\\stone.bbmodel test',
+      'mkdirp C:\\exports', 'write C:\\exports\\copy.bbmodel test',
+    ]);
+    expect(codecWrite).not.toHaveBeenCalled();
+    expect(afterSave.mock.calls).toEqual([['C:\\exports\\sub\\new.bbmodel'], ['C:\\exports\\stone.bbmodel'], ['C:\\exports\\copy.bbmodel']]);
+  });
+
+  it('never leaves the project pointing at a path whose save was refused (a later save would follow it)', async () => {
+    const refused = (p: string) => /linked/.test(p);
+    const files = {
+      exists: (p: string) => {
+        if (refused(p)) throw new BbmcpError('PATH_OUTSIDE_ROOT', `Path "${p}" goes through a link.`);
+        return false;
+      },
+      read: () => new Uint8Array(),
+      write: (p: string) => {
+        if (p.endsWith('fail.bbmodel')) throw new BbmcpError('IO_ERROR', 'disk full');
+      },
+      mkdirp: () => undefined,
+    };
+    const load = vi.fn();
+    const afterSave = vi.fn();
+    const codecWrite = vi.fn();
+    world.bb.Codecs.project = { compile: () => docWithCube(0).toJSON(), load, write: codecWrite, afterSave };
+    world.bb.Project!.save_path = 'C:\\exports\\before.bbmodel';
+    const host = new DesktopHost({ bb: world.bb, path: path.win32, windows: true, config: () => ({ ...config, exportFolder: 'C:\\exports' }), files: () => files });
+    const h = createDesktopHandlers(host);
+    const run = async (tool: keyof typeof h, input: Record<string, unknown>) => h[tool]!(input, {});
+
+    // The whole path is checked before the project opens, overwrite or not.
+    await expect(run('model_create', { template: 'generic', file: 'linked/x', overwrite: true, texture: false })).rejects.toMatchObject({ code: 'PATH_OUTSIDE_ROOT' });
+    expect(load).not.toHaveBeenCalled();
+    // A project opens without a path; a failed write puts the previous path back.
+    await expect(run('app_control', { action: 'save_as', path: 'fail.bbmodel' })).rejects.toMatchObject({ code: 'IO_ERROR' });
+    expect(world.bb.Project!.save_path).toBe('C:\\exports\\before.bbmodel');
+    await expect(run('model_create', { template: 'generic', file: 'fail', overwrite: true, texture: false })).rejects.toMatchObject({ code: 'IO_ERROR' });
+    expect(load.mock.calls[0]![1]).toMatchObject({ path: '', no_file: true });
+    // A save_as refused for a link leaves the path as it was, so a later save writes there.
+    await expect(run('app_control', { action: 'save_as', path: 'linked/x.bbmodel' })).rejects.toMatchObject({ code: 'PATH_OUTSIDE_ROOT' });
+    expect(world.bb.Project!.save_path).toBe('C:\\exports\\before.bbmodel');
+    await run('app_control', { action: 'save' });
+    expect(codecWrite.mock.calls.map((c) => c[1])).toEqual(['C:\\exports\\before.bbmodel']);
+    expect(afterSave).not.toHaveBeenCalled();
   });
 });
 

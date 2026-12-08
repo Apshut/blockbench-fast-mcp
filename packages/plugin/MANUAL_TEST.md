@@ -25,6 +25,13 @@ each step in the final report.
 - [ ] Edits appear live in the viewport; the user's camera does not move (except `app_control frame`).
 - [ ] Exports land in the export folder only; Blockbench asks once for folder access.
 - [ ] `app_control save_as` with `../outside.bbmodel` fails with PATH_OUTSIDE_ROOT.
+- [ ] `model_create {file: "sub/a.bbmodel", template: "generic"}` saves into the export folder (the
+  folder prompt comes first if it was never allowed); the tab is named `a`, File > Recent lists the
+  file, and Ctrl+S saves it again in place (D-FIX-DESKTOP-ALIASES: saves go through the folder layer).
+- [ ] With a junction inside the export folder (`mklink /J <folder>\linkedpack <elsewhere>`):
+  `model_create {file: "linkedpack/x.bbmodel", overwrite: true}`, `app_control save_as` to the same
+  path, and the same path through the junction's short name (`dir /x`, e.g. `LINKED~1/x.bbmodel`) all
+  fail with PATH_OUTSIDE_ROOT, and nothing appears in the junction's target.
 
 ## 3. Ctrl+Z reverts exactly one agent batch
 - [ ] Ask for one model_edit that adds several groups and cubes (an `add_tree` with `mirror`).

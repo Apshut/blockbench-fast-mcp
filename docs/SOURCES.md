@@ -119,4 +119,10 @@ Node 22.18.0, npm 11.5.2, TypeScript **7.0.2**, vitest **5.1.2**, esbuild **0.28
   It was checked that the texture module's box-UV face rectangles equal the renderer's
   cube.js-derived ones (`boxUvFaces`), including the mirror_uv east/west swap.
 - texture: OKLab/OKLCH (<https://bottosson.github.io/posts/oklab/>); Bresenham line.
-- plugin: Blockbench files and client config docs cited in packages/plugin/README.md.
+- plugin: Blockbench files and client config docs cited in packages/plugin/README.md. Export-folder
+  saves (D-FIX-DESKTOP-ALIASES): Blockbench
+  [`js/io/codec.ts`](https://github.com/JannisX11/blockbench/blob/master/js/io/codec.ts) (`write`,
+  `afterSave`), [`js/util/scoped_fs.ts`](https://github.com/JannisX11/blockbench/blob/master/js/util/scoped_fs.ts)
+  (lexical scope check) and [`js/file_system.ts`](https://github.com/JannisX11/blockbench/blob/master/js/file_system.ts)
+  (`Blockbench.writeFile` uses the unscoped `fs`), [`js/formats/bbmodel.js`](https://github.com/JannisX11/blockbench/blob/master/js/formats/bbmodel.js)
+  (`load` sets `save_path` unless `no_file`; Save As sets it before compiling).

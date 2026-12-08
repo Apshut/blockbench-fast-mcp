@@ -38,16 +38,46 @@ export interface ConfinedPathGuard {
 export type ReaddirTyped = (dir: string) => Array<{ name: string; isSymbolicLink(): boolean }>;
 
 /**
- * Refuses `abs` when any EXISTING path component below `root` is a symbolic link or junction
- * (Windows junctions are reported as links by libuv's directory listing). Both the plugin's guard
- * and Blockbench's scoped fs are lexical, so a link inside the export folder would otherwise let
- * exports and reads escape it. Uses only directory listings, which the scoped fs allows.
+ * What a path opens, links followed: `fs.statSync(p, { bigint: true, throwIfNoEntry: false })`
+ * (undefined when nothing is there). Two names open the same entry when `dev` and `ino` match.
+ */
+export type FileIdentity = (abs: string) => { dev: bigint | number; ino: bigint | number } | undefined;
+
+/**
+ * Refuses `abs` when any EXISTING path component below `root` is a symbolic link or junction.
+ * Both the plugin's guard and Blockbench's scoped fs are lexical, so a link inside the export
+ * folder would otherwise let exports and reads escape it. The scoped fs has no `lstat`, so links
+ * come from the directory listing (libuv marks every Windows reparse point as a link, junctions
+ * included, and also OneDrive Files On-Demand entries, which are refused the same way).
+ *
+ * Each name is matched to the listed entry the OS opens: the exact name first, else the only
+ * entry it equals case-insensitively (Windows) after NFC normalization. Any other spelling the OS
+ * still resolves (a Windows 8.3 short name such as `LONGJU~1`, a case or Unicode variant on a
+ * volume that folds names differently, or a name several entries fold to) is matched by identity
+ * (`identity`: device and inode, links followed): every listed entry that is the same file or
+ * folder is checked, so an alias cannot hide the link behind it. A name that opens nothing does
+ * not exist yet: nothing below it can be a link.
  * @throws BbmcpError PATH_OUTSIDE_ROOT
  */
-export function assertNoLinks(root: string, abs: string, path: PathModule, readdir: ReaddirTyped, windows: boolean): void {
+export function assertNoLinks(
+  root: string,
+  abs: string,
+  path: PathModule,
+  readdir: ReaddirTyped,
+  windows: boolean,
+  identity: FileIdentity,
+): void {
   const rel = path.relative(root, abs);
   if (!rel) return;
-  const fold = (s: string) => (windows ? s.toLowerCase() : s);
+  const fold = (s: string) => (windows ? s.normalize('NFC').toLowerCase() : s.normalize('NFC'));
+  const refuse = (why: string, hint: string) => new BbmcpError('PATH_OUTSIDE_ROOT', `Path "${rel}" ${why}.`, { hint });
+  const idOf = (p: string) => {
+    try {
+      return identity(p);
+    } catch {
+      throw refuse(`cannot be checked: "${p}" could not be read`, 'Use a path inside the export folder that Blockbench can read.');
+    }
+  };
   let dir = root;
   for (const seg of rel.split(/[\\/]/)) {
     if (!seg) continue;
@@ -57,14 +87,33 @@ export function assertNoLinks(root: string, abs: string, path: PathModule, readd
     } catch {
       return; // this folder does not exist yet: nothing below it can be a link
     }
-    const hit = entries.find((e) => fold(e.name) === fold(seg));
-    if (!hit) return;
-    if (hit.isSymbolicLink()) {
-      throw new BbmcpError('PATH_OUTSIDE_ROOT', `Path "${path.relative(root, abs)}" goes through "${seg}", a link or junction; links inside the export folder are refused.`, {
-        hint: 'Use a real folder inside the export folder.',
+    const exact = entries.filter((e) => e.name === seg);
+    let hits = exact.length ? exact : entries.filter((e) => fold(e.name) === fold(seg));
+    if (hits.length !== 1) {
+      const target = idOf(path.resolve(dir, seg));
+      if (!target) return; // the name opens nothing: it does not exist yet
+      if (!target.ino) {
+        throw refuse(`uses "${seg}", which this file system cannot match to a listed entry (no file ids)`, 'Use the full folder and file names, as a file explorer shows them.');
+      }
+      hits = entries.filter((e) => {
+        const id = idOf(path.resolve(dir, e.name));
+        return id !== undefined && String(id.dev) === String(target.dev) && String(id.ino) === String(target.ino);
       });
+      if (!hits.length) {
+        throw refuse(`uses "${seg}", which opens an entry the folder listing does not show`, 'Use the full folder and file names, as a file explorer shows them.');
+      }
     }
-    dir = path.resolve(dir, hit.name);
+    const link = hits.find((e) => e.isSymbolicLink());
+    if (link) {
+      const alias = link.name === seg ? '' : ` (another name of "${link.name}")`;
+      throw windows
+        ? refuse(
+            `goes through "${seg}"${alias}, which Windows lists as a link: a symbolic link or junction, or a OneDrive Files On-Demand file or folder. Links inside the export folder are refused`,
+            'Use a real folder inside the export folder. Inside a OneDrive-synced folder, OneDrive files and folders are listed as links: choose an export folder outside OneDrive.',
+          )
+        : refuse(`goes through "${seg}"${alias}, a link; links inside the export folder are refused`, 'Use a real folder inside the export folder.');
+    }
+    dir = path.resolve(dir, hits[0]!.name);
   }
 }
 

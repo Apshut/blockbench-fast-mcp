@@ -76,6 +76,22 @@ Not published yet (no npm package, no plugin release URL).
   its texture, in renders and in exports. Their canvases now grow instead (pixels and UVs
   unchanged, animation frames kept apart), and optifine_entity and multi-file Bedrock models,
   which have per-texture UV sizes, only grow the full texture. See D-FIX-GROW-SHARED.
+- **Desktop: the export folder can no longer be left through a link.** A junction inside the
+  export folder was refused by its name but not by its Windows short name (`LONGJU~1`), which
+  allowed reads and writes outside the folder; such aliases are now refused. `model_create` with
+  `file`, `model_convert` import with `out` and `app_control save_as` saved through Blockbench's
+  own unconfined writer: they now go through the export-folder file layer like every other
+  write (links refused on the whole path, atomic write, folder permission prompt), then record
+  the save as Blockbench's Save does. The project now points at the new path only once that
+  save has passed its checks, so a refused save can no longer leave a later `save` writing
+  through the link. Case and Unicode variants of a real folder's name are accepted (the entry
+  they open is checked). In an export folder inside a OneDrive-synced folder, OneDrive files and
+  folders are refused, as exports already were: Windows lists them as links. See
+  D-FIX-DESKTOP-ALIASES.
+- **Headless: `model_list` sees OneDrive files.** Windows reports OneDrive Files On-Demand files
+  and folders as links in directory listings, so a root in a OneDrive-synced folder listed no
+  model while the same paths opened fine. Such entries are now listed; real links and junctions
+  are still left out. See D-FIX-LIST-REPARSE.
 - Desktop: previewing an animation, selecting a bone or playing in the Animate tab no longer
   changes the revision. Blockbench creates empty bone animators for that and saves them; the
   revision now leaves out animators without keyframes or options, so an `if_revision` taken

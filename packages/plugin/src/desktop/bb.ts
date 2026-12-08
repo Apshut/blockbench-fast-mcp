@@ -97,6 +97,8 @@ export interface LiveCodec {
   compile(options?: Record<string, unknown>): unknown;
   load?(model: unknown, file: { path: string; name?: string; no_file?: boolean }): unknown;
   write?(content: unknown, path: string): unknown;
+  /** What `write` runs once the file is written: Project.save_path, name, saved flag, recent projects. */
+  afterSave?(path: string): void;
 }
 
 /** The Blockbench globals used by the adapter. */

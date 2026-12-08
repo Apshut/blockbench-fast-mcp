@@ -53,8 +53,9 @@ write access to the root already). Cross-process locking is not provided (`ifRev
   `.bbmcp` is realpath'd and must be exactly `<root>/.bbmcp` (a link there gives IO_ERROR before
   anything is created through it). Revert snapshots the current file first and writes the snapshot's
   bytes verbatim; reverting to the current revision is a no-op.
-- `list` does not follow symlinks/junctions (no escape, no cycles), skips dot folders and
-  `node_modules`, caps the scan at 200 000 entries (LIMIT_EXCEEDED), starts at the literal prefix of the
+- `list` does not follow symlinks/junctions (no escape, no cycles; Windows cloud files, which
+  the directory listing reports as links but lstat does not, are listed: D-FIX-LIST-REPARSE),
+  skips dot folders and `node_modules`, caps the scan at 200 000 entries (LIMIT_EXCEEDED), starts at the literal prefix of the
   glob (validated through the guard), and matches case-insensitively where the guard does.
 - `externalTextureReader`: tries `relative_path` (against the model folder) then `path`, each through
   `resolveReadSync`; only `.png`, regular files, within `maxFileBytes`; everything else is `undefined`.

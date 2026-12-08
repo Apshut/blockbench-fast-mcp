@@ -371,9 +371,14 @@ by the scripts of [`examples/WALKTHROUGH.md`](examples/WALKTHROUGH.md)).
   constant time. Missing or wrong token: 401. Turn **Require token** off only for local experiments.
 - Request bodies over 4 MiB, heads over 16 KiB and more than 64 connections are refused. A request
   head must arrive within 10 s; chunked bodies are parsed linearly with capped framing and trailers.
-- File access (exports, "save as", PNG imports, reference images) is limited to the **Export folder**
-  and goes through Blockbench's own permission prompt. Links or junctions inside that folder are
-  refused, and exports are written atomically (temp file, then rename).
+- File access (exports, projects saved by `model_create`, imports and "save as", PNG imports,
+  reference images) is limited to the **Export folder** and goes through Blockbench's own permission
+  prompt. Links or junctions inside that folder are refused, also when reached through another name
+  of a folder (a Windows 8.3 short name such as `LONGJU~1`), and every write is atomic (temp file,
+  then rename). The one exception is `app_control save`: like Ctrl+S, it writes the project back to
+  its own file through Blockbench (that path was chosen by the user, or by one of the confined
+  saves above). Windows lists OneDrive files as links too, so keep the export folder outside
+  OneDrive (see Troubleshooting).
 - The **Copy config** snippets contain the token: keep files that hold it out of version control
   (the panel says where each one goes and how to use an environment variable instead).
 
@@ -398,6 +403,11 @@ by the scripts of [`examples/WALKTHROUGH.md`](examples/WALKTHROUGH.md)).
   `net` module. Choose **Always allow**. If you denied it, reload the plugin. A second prompt asks
   for folder access on the first export.
 - **Exports fail on desktop.** Set **Export folder** to an absolute path first.
+- **Desktop: "... which Windows lists as a link" inside the export folder.** The path goes through a
+  junction or symbolic link, or through a OneDrive file or folder (an export folder inside a
+  OneDrive-synced folder): Windows lists OneDrive Files On-Demand files and folders as links, and the
+  plugin cannot tell them apart from junctions, so it refuses them. Only new files placed directly
+  in the export folder pass, until OneDrive syncs them. Choose an export folder outside OneDrive.
 - **`PATH_OUTSIDE_ROOT`.** The path resolved outside `--root` (or the export folder). Use a path relative to the root, or
   `@name/...` for another root. "links may not cross roots": address the file through its own root (`@name/...`).
 - **Desktop image says `renderer: software (...)`.** Expected for silhouette/labels/bounds/compare, dry runs,

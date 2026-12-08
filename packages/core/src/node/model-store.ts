@@ -6,7 +6,7 @@
  */
 import { createHash } from 'node:crypto';
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { lstat, readdir, stat } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
 import type { ParseLimits } from '../bbmodel/parse.js';
 import { BbmcpError, revisionMismatch } from '../contract/errors.js';
@@ -373,14 +373,22 @@ export function createModelStore(guard: PathGuard, opts: ModelStoreOptions = {})
             if (++scanned > MAX_LIST_SCANNED) {
               throw new BbmcpError('LIMIT_EXCEEDED', `More than ${MAX_LIST_SCANNED} entries scanned.`, { hint: 'Use a more specific glob such as "models/**/*.bbmodel".' });
             }
-            // Dirent types come from lstat: symlinks and junctions are neither directories nor files here.
-            if (ent.isDirectory()) {
+            // Symlinks and junctions are neither folders nor files here. But on Windows, libuv's
+            // directory listing marks EVERY reparse point as a link, including cloud files and
+            // folders (OneDrive Files On-Demand) that lstat, like the path guard, sees as plain
+            // files and folders: ask lstat for those.
+            let kind = ent.isDirectory() ? 'dir' : ent.isFile() ? 'file' : undefined;
+            if (ent.isSymbolicLink()) {
+              const st = await lstat(join(dir, ent.name)).catch(() => undefined);
+              kind = st && !st.isSymbolicLink() ? (st.isDirectory() ? 'dir' : st.isFile() ? 'file' : undefined) : undefined;
+            }
+            if (kind === 'dir') {
               if (skipped(ent.name)) continue;
               const child = join(dir, ent.name);
               // A folder owned by a deeper root (nested roots) is that root's business.
               if (multi && guard.locate(child).root.root !== root.root) continue;
               pending.push(child);
-            } else if (ent.isFile()) {
+            } else if (kind === 'file') {
               const rel = guard.locate(join(dir, ent.name)).rel;
               if (!compiled.test(rel)) continue;
               if (after !== undefined && !(idx > after.idx || (idx === after.idx && rel > after.rel))) continue;

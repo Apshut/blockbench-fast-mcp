@@ -36595,7 +36595,7 @@ async function createPathGuard(roots, opts = {}) {
 // packages/core/dist/node/model-store.js
 import { createHash as createHash2 } from "node:crypto";
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
-import { readdir as readdir2, stat as stat3 } from "node:fs/promises";
+import { lstat as lstat3, readdir as readdir2, stat as stat3 } from "node:fs/promises";
 import { dirname as dirname3, extname as extname2, join as join3, resolve as resolve2 } from "node:path";
 
 // packages/core/dist/node/glob.js
@@ -37190,14 +37190,19 @@ function createModelStore(guard, opts = {}) {
             if (++scanned > MAX_LIST_SCANNED) {
               throw new BbmcpError("LIMIT_EXCEEDED", `More than ${MAX_LIST_SCANNED} entries scanned.`, { hint: 'Use a more specific glob such as "models/**/*.bbmodel".' });
             }
-            if (ent.isDirectory()) {
+            let kind = ent.isDirectory() ? "dir" : ent.isFile() ? "file" : void 0;
+            if (ent.isSymbolicLink()) {
+              const st = await lstat3(join3(dir, ent.name)).catch(() => void 0);
+              kind = st && !st.isSymbolicLink() ? st.isDirectory() ? "dir" : st.isFile() ? "file" : void 0 : void 0;
+            }
+            if (kind === "dir") {
               if (skipped(ent.name))
                 continue;
               const child = join3(dir, ent.name);
               if (multi && guard.locate(child).root.root !== root.root)
                 continue;
               pending.push(child);
-            } else if (ent.isFile()) {
+            } else if (kind === "file") {
               const rel = guard.locate(join3(dir, ent.name)).rel;
               if (!compiled2.test(rel))
                 continue;

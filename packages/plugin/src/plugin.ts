@@ -231,7 +231,8 @@ function scopedFiles(): (folder: string) => FileAccess {
     const nodePath = requireNativeModule('path') as PathModule;
     const windows = SystemInfo.platform === 'win32';
     // Both the plugin guard and the scoped fs are lexical: refuse links below the folder (SEC-5).
-    const noLinks = (p: string) => assertNoLinks(folder, p, nodePath, (d) => fs.readdirSync(d, { withFileTypes: true }), windows);
+    const noLinks = (p: string) =>
+      assertNoLinks(folder, p, nodePath, (d) => fs.readdirSync(d, { withFileTypes: true }), windows, (q) => fs.statSync(q, { bigint: true, throwIfNoEntry: false }));
     const access: FileAccess = {
       exists: (p) => (noLinks(p), fs.existsSync(p)),
       read: (p) => (noLinks(p), new Uint8Array(fs.readFileSync(p))),

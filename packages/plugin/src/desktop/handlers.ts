@@ -120,16 +120,18 @@ function modelCreate(host: DesktopHost, input: ModelCreateInputT): ToolResultLik
   if (input.file) {
     const guard = host.guard();
     savePath = guard.resolve(ensureExt(input.file, '.bbmodel'), 'write');
-    if (!input.overwrite && host.files().exists(savePath)) {
+    // exists() runs the link and alias checks on the whole path, overwrite or not, before anything opens.
+    if (host.files().exists(savePath) && !input.overwrite) {
       throw new BbmcpError('FILE_EXISTS', `${guard.display(savePath)} already exists.`, { hint: 'Pass overwrite: true or another file name.' });
     }
   }
   const codec = requireCodec(host, 'project');
-  codec.load!(doc.toJSON(), { path: savePath ?? '', name, no_file: savePath === undefined });
+  // Opened without a path: save_path is set only by a confined save that passed its checks.
+  codec.load!(doc.toJSON(), { path: '', name, no_file: true });
   const project = host.bb.Project;
   if (!project) throw new BbmcpError('IO_ERROR', 'Blockbench did not open the new project.');
   project.name = name;
-  if (savePath) codec.write!(codec.compile(), savePath);
+  if (savePath) saveProjectConfined(host, savePath);
   const live = host.compile();
   const out = {
     project: host.projectId(project),
@@ -634,16 +636,18 @@ function convertImport(host: DesktopHost, input: ModelConvertInputT): ToolResult
   let savePath: string | undefined;
   if (input.out) {
     savePath = guard.resolve(ensureExt(input.out, '.bbmodel'), 'write');
-    if (!input.overwrite && host.files().exists(savePath)) {
+    // exists() runs the link and alias checks on the whole path, overwrite or not, before anything opens.
+    if (host.files().exists(savePath) && !input.overwrite) {
       throw new BbmcpError('FILE_EXISTS', `${guard.display(savePath)} already exists.`, { hint: 'Pass overwrite: true.' });
     }
   }
   const codec = requireCodec(host, 'project');
-  codec.load!(imported.doc.toJSON(), { path: savePath ?? '', name, no_file: savePath === undefined });
+  // Opened without a path: save_path is set only by a confined save that passed its checks.
+  codec.load!(imported.doc.toJSON(), { path: '', name, no_file: true });
   const project = host.bb.Project;
   if (!project) throw new BbmcpError('IO_ERROR', 'Blockbench did not open the imported project.');
   project.name = name;
-  if (savePath) codec.write!(codec.compile(), savePath);
+  if (savePath) saveProjectConfined(host, savePath);
   const live = host.compile();
   const written = savePath ? [{ path: guard.display(savePath), kind: 'bbmodel' as const }] : [];
   return result(
@@ -764,9 +768,7 @@ function appControl(host: DesktopHost, input: AppControlInputT): ToolResultLike 
       if (!input.path) throw new BbmcpError('INVALID_ARGUMENT', 'save_as needs "path".');
       const guard = host.guard();
       const target = guard.resolve(ensureExt(input.path, '.bbmodel'), 'write');
-      const codec = requireCodec(host, 'project');
-      host.files().mkdirp(dirOf(target));
-      codec.write!(codec.compile(), target);
+      saveProjectConfined(host, target);
       const rev = host.compile().revision();
       return result(`Saved as ${target}.`, { ...base, ok: true, message: 'Saved as.', file: target, revision: rev });
     }
@@ -834,6 +836,34 @@ function requireCodec(host: DesktopHost, id: string) {
   const codec = host.bb.Codecs[id];
   if (!codec || !codec.load || !codec.write) throw new BbmcpError('INTERNAL', `Blockbench codec "${id}" not available.`);
   return codec;
+}
+
+/**
+ * Saves the active project as `target` (absolute, already resolved by the guard) through the
+ * export-folder file layer, like every other desktop write: links and aliases are refused on the
+ * whole path, the write is atomic (temp file, then rename) and Blockbench asks for the folder.
+ * `Codec.write` would write through Blockbench's own unscoped fs instead. The codec's `afterSave`
+ * then records the save as Blockbench's Save does (Project.save_path, name, saved flag, recent
+ * projects). Plain `save` (the project's own path) still uses `Codec.write`, so the project only
+ * points at `target` once its checks have passed, and points back if the write fails.
+ */
+function saveProjectConfined(host: DesktopHost, target: string): void {
+  const codec = requireCodec(host, 'project');
+  const files = host.files();
+  files.mkdirp(dirOf(target)); // link and alias checks of the folder, then created
+  files.exists(target); // the same checks on the whole path
+  const project = host.bb.Project;
+  const previous = project?.save_path ?? '';
+  // Like Blockbench's Save As: save_path first, since relative texture paths are computed from it.
+  if (project) project.save_path = target;
+  try {
+    const content = codec.compile();
+    files.write(target, typeof content === 'string' ? content : JSON.stringify(content));
+  } catch (e) {
+    if (project) project.save_path = previous;
+    throw e;
+  }
+  codec.afterSave?.(target);
 }
 
 /** Reads a file inside the export folder. */
