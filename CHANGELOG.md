@@ -61,8 +61,21 @@ Not published yet (no npm package, no plugin release URL).
   test caps it at 31 000.
 - The plugin bundle binds pngjs's `process.nextTick` calls to an injected stub: no free `process`
   reference is left (Blockbench hides it from plugins).
+- **Unknown keys are rejected.** Every tool input and every model, texture and animation op
+  (nested objects included) refuses keys it does not know, and the error names the key meant:
+  `ops.0.nodes.0: Unknown key "pivot" (did you mean "origin"?)`. They used to be dropped
+  silently: `pivot` left a bone's pivot at [0,0,0], `interp` left keyframes linear, and a
+  top-level `"dryrun": true` made a real edit. The JSON Schemas now say
+  `"additionalProperties": false`, which brings the three always-loaded tools to 31 645
+  characters (test cap 32 000). See D-STRICT-KEYS.
 
 ### Fixed
+- **Texture growth no longer scrambles the other textures.** When `add_cube`, `add_mesh` or
+  `auto_uv` grew a full texture in a Java or Bedrock entity model, the other textures were
+  upscaled while their faces kept their UVs, so each of those faces showed a quarter (or less) of
+  its texture, in renders and in exports. Their canvases now grow instead (pixels and UVs
+  unchanged, animation frames kept apart), and optifine_entity and multi-file Bedrock models,
+  which have per-texture UV sizes, only grow the full texture. See D-FIX-GROW-SHARED.
 - Desktop: previewing an animation, selecting a bone or playing in the Animate tab no longer
   changes the revision. Blockbench creates empty bone animators for that and saves them; the
   revision now leaves out animators without keyframes or options, so an `if_revision` taken

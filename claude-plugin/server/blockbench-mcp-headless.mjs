@@ -10677,6 +10677,14 @@ function object(shape, params) {
   };
   return new ZodObject(def2);
 }
+function strictObject(shape, params) {
+  return new ZodObject({
+    type: "object",
+    shape,
+    catchall: never(),
+    ...util_exports.normalizeParams(params)
+  });
+}
 function looseObject(shape, params) {
   return new ZodObject({
     type: "object",
@@ -11143,6 +11151,27 @@ var RENDER_DEFAULTS = {
   sheetViews: ["front", "right", "top", "iso"],
   backgroundColor: "#3c3f45"
 };
+var KEY_SYNONYMS = {
+  pivot: "origin",
+  interp: "interpolation",
+  lerp: "interpolation",
+  lerp_mode: "interpolation"
+};
+function unknownKeysMessage(keys, allowed) {
+  const named = keys.map((k) => {
+    const synonym = KEY_SYNONYMS[k.toLowerCase()];
+    const guess = synonym !== void 0 && allowed.includes(synonym) ? synonym : nearestNames(k, allowed, 1)[0];
+    return guess !== void 0 ? `"${k}" (did you mean "${guess}"?)` : `"${k}"`;
+  });
+  return `Unknown key${keys.length > 1 ? "s" : ""} ${named.join(", ")}. Accepted: ${allowed.join(", ")}.`;
+}
+function strictObject2(shape) {
+  const allowed = Object.keys(shape);
+  return strictObject(shape, {
+    error: (iss) => iss.code === "unrecognized_keys" ? unknownKeysMessage(iss.keys, allowed) : void 0
+  });
+}
+var strict = { object: strictObject2 };
 var num = number2();
 var zVec2 = tuple([num, num]).meta({ id: "Vec2" });
 var zName = string2().min(1).max(LIMITS.maxNameLength);
@@ -11194,7 +11223,7 @@ var RenderView = _enum(["front", "back", "left", "right", "top", "bottom", "iso"
 var Rot90 = union([literal(0), literal(90), literal(180), literal(270)]).meta({ id: "UvRotation" });
 var MarkerColor = number2().int().min(0).max(7).describe("Outliner marker color index 0..7.").meta({ id: "MarkerColor" });
 var Index = number2().int().min(0).max(1e5).describe("Position among the parent's children (0 = first). Default: last.").meta({ id: "ChildIndex" });
-var FaceSpec = object({
+var FaceSpec = strict.object({
   uv: zUV4.optional(),
   texture: union([TextureRef, _null3()]).optional().describe("Texture for this face; null = no texture (face hidden)."),
   rotation: Rot90.optional().describe("UV rotation in degrees."),
@@ -11202,7 +11231,7 @@ var FaceSpec = object({
   tint: number2().int().min(-1).max(255).optional().describe("Java tint index (-1 = none)."),
   enabled: boolean2().optional()
 }).describe("Per-face settings. Faces not listed keep their defaults.").meta({ id: "FaceSpec" });
-var FacesSpec = object({
+var FacesSpec = strict.object({
   north: FaceSpec.optional(),
   south: FaceSpec.optional(),
   east: FaceSpec.optional(),
@@ -11230,7 +11259,7 @@ var toOrSize = (v, ctx) => {
     ctx.addIssue({ code: "custom", message: 'Give exactly one of "to" or "size".' });
   }
 };
-var AddGroupOp = object({
+var AddGroupOp = strict.object({
   op: literal("add_group"),
   as: Label.optional(),
   name: zName,
@@ -11240,7 +11269,7 @@ var AddGroupOp = object({
   rotation: zDeg3.optional(),
   color: MarkerColor.optional()
 }).describe("Create an empty group (bone). Use add_tree to create a group with its content in one op.");
-var AddCubeOp = object({
+var AddCubeOp = strict.object({
   op: literal("add_cube"),
   as: Label.optional(),
   name: zName.optional().describe('Default "cube".'),
@@ -11248,12 +11277,12 @@ var AddCubeOp = object({
   index: Index.optional(),
   ...cubeFields
 }).superRefine(toOrSize).describe('Create one cube (cuboid element) from "from" + "to"/"size".');
-var MeshFaceSpec = object({
+var MeshFaceSpec = strict.object({
   vertices: array(number2().int().min(0).max(1e5)).min(3).max(4).describe('Indices into "vertices", counter-clockwise seen from outside.'),
   uv: array(zVec2).optional().describe("UV per vertex (same order), in UV px. Default: planar auto UV."),
   texture: union([TextureRef, _null3()]).optional()
 }).meta({ id: "MeshFace" });
-var AddMeshOp = object({
+var AddMeshOp = strict.object({
   op: literal("add_mesh"),
   as: Label.optional(),
   name: zName.optional().describe('Default "mesh".'),
@@ -11265,7 +11294,7 @@ var AddMeshOp = object({
   faces: array(MeshFaceSpec).min(1).describe("Triangles or quads."),
   texture: union([TextureRef, _null3()]).optional().describe("Texture for all faces without their own.")
 }).describe("Create a polygon mesh (generic / Bedrock formats only; Java block models cannot contain meshes).");
-var TreeGroupNode = lazy(() => object({
+var TreeGroupNode = lazy(() => strict.object({
   group: zName.describe("Group (bone) name."),
   as: Label.optional(),
   origin: zVec3.optional().describe("Pivot in px."),
@@ -11273,13 +11302,13 @@ var TreeGroupNode = lazy(() => object({
   color: MarkerColor.optional(),
   children: array(TreeNode).optional()
 }).meta({ id: "TreeGroup" }));
-var TreeCubeNode = object({
+var TreeCubeNode = strict.object({
   cube: zName.describe("Cube name."),
   as: Label.optional(),
   ...cubeFields
 }).superRefine(toOrSize).meta({ id: "TreeCube" });
 var TreeNode = lazy(() => union([TreeGroupNode, TreeCubeNode])).meta({ id: "TreeNode" });
-var AddTreeOp = object({
+var AddTreeOp = strict.object({
   op: literal("add_tree"),
   parent: ParentRef.optional(),
   index: Index.optional(),
@@ -11287,7 +11316,7 @@ var AddTreeOp = object({
   mirror: _enum(["x", "z"]).optional().describe('Also create the mirrored half across the center plane. Mirrored copies are named "<name>_r" and originals "<name>_l" (existing _l/_r/left/right suffixes are swapped instead). Nodes that straddle the plane are created once, unmirrored. A group is mirrored as a unit (group_l/group_r) unless its content straddles the plane; to mirror only its children, create the group first and pass it as "parent".'),
   mirror_plane: number2().optional().describe("Coordinate of the mirror plane in px. Default: 8 for Java formats, 0 otherwise.")
 }).describe('Create a nested hierarchy of groups and cubes in ONE op. Labels on mirrored nodes: "$x" = original, "$x_l" / "$x_r" = each side.');
-var UpdateSet = object({
+var UpdateSet = strict.object({
   name: zName,
   from: zVec3,
   to: zVec3,
@@ -11303,7 +11332,7 @@ var UpdateSet = object({
   mirror_uv: boolean2(),
   shade: boolean2()
 }).partial().describe("Absolute values to set. Cube-only fields are rejected on groups.");
-var UpdateOp = object({
+var UpdateOp = strict.object({
   op: literal("update"),
   target: NodeRefs,
   set: UpdateSet.optional(),
@@ -11311,20 +11340,20 @@ var UpdateOp = object({
   grow: union([number2(), zVec3]).optional().describe("Cubes: px added on EACH side (negative shrinks). [x,y,z] per axis."),
   rotate_by: zDeg3.optional().describe("Degrees added to the current rotation.")
 }).describe('Change nodes with absolute ("set") and/or relative (move, grow, rotate_by) values. Relative values apply after "set".');
-var DeleteOp = object({ op: literal("delete"), target: NodeRefs }).describe("Delete nodes; deleting a group deletes its subtree.");
-var ReparentOp = object({
+var DeleteOp = strict.object({ op: literal("delete"), target: NodeRefs }).describe("Delete nodes; deleting a group deletes its subtree.");
+var ReparentOp = strict.object({
   op: literal("reparent"),
   target: NodeRefs,
   parent: ParentRef,
   index: Index.optional()
 }).describe("Move nodes under another group (null = root). Coordinates are kept as-is (they are absolute).");
-var RenameOp = object({ op: literal("rename"), target: NodeRef, name: zName }).describe("Rename one node.");
-var SetPivotOp = object({
+var RenameOp = strict.object({ op: literal("rename"), target: NodeRef, name: zName }).describe("Rename one node.");
+var SetPivotOp = strict.object({
   op: literal("set_pivot"),
   target: NodeRef,
   origin: union([zVec3, _enum(["center", "bottom_center", "top_center"])]).describe("New pivot in px, or a point of the node bounds.")
 }).describe("Set the rotation pivot (origin) without moving the geometry.");
-var DuplicateOp = object({
+var DuplicateOp = strict.object({
   op: literal("duplicate"),
   target: NodeRef,
   as: Label.optional().describe('Copies get "$<as>_1".."$<as>_N"; "$<as>" = the first copy.'),
@@ -11335,7 +11364,7 @@ var DuplicateOp = object({
   parent: ParentRef.optional().describe("Default: same parent as the target."),
   name: string2().max(LIMITS.maxNameLength).optional().describe('Name template; "{i}" = copy number from 1. Default: original name + "_" + i.')
 }).describe("Copy a node or subtree N times with cumulative offset/rotation (fence posts, teeth, stairs, wheel spokes).");
-var MirrorOp = object({
+var MirrorOp = strict.object({
   op: literal("mirror"),
   target: NodeRefs,
   axis: _enum(["x", "y", "z"]).default("x"),
@@ -11343,7 +11372,7 @@ var MirrorOp = object({
   as: Label.optional(),
   rename: boolean2().default(true).describe('Swap _l/_r (left/right) suffixes on the copy, or append "_r".')
 }).describe("Create mirrored copies of existing nodes/subtrees (UVs mirrored too).");
-var AutoUvOp = object({
+var AutoUvOp = strict.object({
   op: literal("auto_uv"),
   target: union([NodeRefs, literal("all")]),
   mode: _enum(["box", "per_face"]).optional().describe("Default: box for box-UV cubes, per_face otherwise."),
@@ -11352,7 +11381,7 @@ var AutoUvOp = object({
   padding: number2().int().min(0).max(8).default(0).describe("Empty texels between packed islands."),
   grow_texture: boolean2().default(true).describe("Enlarge the texture (power of two) when the islands do not fit; otherwise fail.")
 }).describe("Lay out non-overlapping UVs for elements on a texture at a consistent texel density.");
-var SetUvOp = object({
+var SetUvOp = strict.object({
   op: literal("set_uv"),
   target: NodeRefs,
   face: FaceSel.default("all"),
@@ -11361,7 +11390,7 @@ var SetUvOp = object({
   uv_offset: zVec2.optional().describe("Box UV cubes: the box UV origin."),
   mirror_uv: boolean2().optional()
 }).describe("Set UV rectangles / rotation explicitly (per face) or the box UV offset.");
-var AssignTextureOp = object({
+var AssignTextureOp = strict.object({
   op: literal("assign_texture"),
   target: union([NodeRefs, literal("all")]),
   texture: union([TextureRef, _null3()]).describe("null removes the texture (face hidden)."),
@@ -11397,7 +11426,7 @@ var region = {
   w: Len.optional(),
   h: Len.optional()
 };
-var TexCreateOp = object({
+var TexCreateOp = strict.object({
   op: literal("create"),
   as: Label.optional(),
   name: zName.describe('Texture name, e.g. "lantern" (".png" optional).'),
@@ -11405,7 +11434,7 @@ var TexCreateOp = object({
   height: Side,
   fill: Color.optional().describe("Initial color. Default transparent.")
 }).describe("Create a new embedded texture. Its UV space is the project resolution.");
-var TexResizeOp = object({
+var TexResizeOp = strict.object({
   op: literal("resize"),
   texture: TexSel,
   width: Side,
@@ -11413,15 +11442,15 @@ var TexResizeOp = object({
   mode: _enum(["canvas", "scale"]).default("canvas").describe("canvas: keep pixels, crop/extend; scale: nearest-neighbor resample."),
   anchor: _enum(["top_left", "center"]).default("top_left")
 }).describe("Change the pixel size of a texture.");
-var TexImportPngOp = object({
+var TexImportPngOp = strict.object({
   op: literal("import_png"),
   as: Label.optional(),
   path: string2().min(1).describe('Headless: PNG path relative to the root ("@name/..." for another root). Desktop: absolute path inside the allowed folder.'),
   name: zName.optional().describe("Default: file name."),
   replace: TextureRef.optional().describe("Replace the pixels of this texture instead of adding a new one.")
 }).describe("Embed a PNG file as a texture.");
-var TexDeleteOp = object({ op: literal("delete"), texture: TextureRef }).describe("Remove a texture. Faces that used it lose their texture (lint.face_without_texture tells which); other faces keep theirs.");
-var TexSetOp = object({
+var TexDeleteOp = strict.object({ op: literal("delete"), texture: TextureRef }).describe("Remove a texture. Faces that used it lose their texture (lint.face_without_texture tells which); other faces keep theirs.");
+var TexSetOp = strict.object({
   op: literal("set"),
   texture: TexSel,
   name: zName.optional().describe('Rename the texture (".png" optional).'),
@@ -11429,8 +11458,8 @@ var TexSetOp = object({
   namespace: string2().max(64).regex(/^[a-z0-9_.-]*$/).optional().describe('Java resource namespace, e.g. "mymod" ("" or "minecraft" = vanilla).'),
   folder: string2().max(128).regex(/^[a-z0-9_./-]*$/).optional().describe('Java folder under textures/, e.g. "block" \u2192 "<namespace>:block/<name>".')
 }).describe("Change texture properties: name, particle flag, Java resource location.");
-var TexFillOp = object({ op: literal("fill"), texture: TexSel, color: Color, ...region }).describe("Fill the texture or a region with one color (overwrites, alpha included).");
-var TexRectOp = object({
+var TexFillOp = strict.object({ op: literal("fill"), texture: TexSel, color: Color, ...region }).describe("Fill the texture or a region with one color (overwrites, alpha included).");
+var TexRectOp = strict.object({
   op: literal("rect"),
   texture: TexSel,
   x: Px,
@@ -11440,9 +11469,9 @@ var TexRectOp = object({
   color: Color,
   filled: boolean2().default(true).describe("false = 1 px border only.")
 }).describe("Draw a rectangle.");
-var TexLineOp = object({ op: literal("line"), texture: TexSel, from: Point, to: Point, color: Color }).describe("Draw a 1 px line (Bresenham), endpoints included.");
-var TexOutlineOp = object({ op: literal("outline"), texture: TexSel, color: Color, ...region }).describe("Draw a 1 px outline around the opaque pixels in the region (on transparent neighbors, 4-connected).");
-var TexPixelsOp = object({
+var TexLineOp = strict.object({ op: literal("line"), texture: TexSel, from: Point, to: Point, color: Color }).describe("Draw a 1 px line (Bresenham), endpoints included.");
+var TexOutlineOp = strict.object({ op: literal("outline"), texture: TexSel, color: Color, ...region }).describe("Draw a 1 px outline around the opaque pixels in the region (on transparent neighbors, 4-connected).");
+var TexPixelsOp = strict.object({
   op: literal("pixels"),
   texture: TexSel,
   x: Px.default(0).describe("Left of the first row."),
@@ -11450,7 +11479,7 @@ var TexPixelsOp = object({
   palette: record(string2().length(1), Color).describe('One character \u2192 color, e.g. {"a":"#3b2a1a","b":"#5c4129","_":"transparent"}.'),
   rows: array(string2()).min(1).describe('Pixel rows, one char per pixel, top to bottom. Characters not in the palette ("." or space) leave the pixel unchanged.')
 }).describe("Paint exact pixel art from palette-indexed rows. The most compact way to draw textures.");
-var TexGradientOp = object({
+var TexGradientOp = strict.object({
   op: literal("gradient"),
   texture: TexSel,
   ...region,
@@ -11459,7 +11488,7 @@ var TexGradientOp = object({
   direction: _enum(["vertical", "horizontal", "diagonal"]).default("vertical").describe("vertical = top\u2192bottom."),
   steps: number2().int().min(2).max(32).optional().describe("Quantize into this many bands (pixel-art banding). Default: smooth.")
 }).describe("Fill a region with a linear gradient.");
-var TexRampOp = object({
+var TexRampOp = strict.object({
   op: literal("ramp"),
   as: Label.describe('Ramp name; later ops use "$<as>.0" (darkest) .. "$<as>.N".'),
   base: Color.describe("Mid tone."),
@@ -11491,7 +11520,7 @@ var LoopMode = _enum(["once", "loop", "hold"]).describe("once: plays once, then 
 var Interpolation = _enum(["linear", "catmullrom", "step"]).describe("linear; catmullrom: smooth curve through the keyframes; step: holds the value until the next keyframe.").meta({ id: "Interpolation" });
 var AxisValue = union([number2(), string2().min(1).max(LIMITS.maxMolangLength)]);
 var KeyValue = union([tuple([AxisValue, AxisValue, AxisValue]), AxisValue]).describe('[x, y, z]: numbers or Molang strings ("math.sin(query.anim_time * 360) * 10"). One value = all three axes (uniform scale).').meta({ id: "KeyValue" });
-var KeyframeSpec = object({
+var KeyframeSpec = strict.object({
   time: Seconds.describe("Seconds from the start; snapped to the animation frame rate (1/snapping s)."),
   value: KeyValue,
   post: KeyValue.optional().describe('Value right after "time" (a jump): "value" ends the segment before, "post" starts the next one.'),
@@ -11501,7 +11530,7 @@ var Track = array(KeyframeSpec).min(1).max(LIMITS.maxKeyframesPerTrack);
 var ChannelSel = union([_enum(ANIMATION_CHANNELS), array(_enum(ANIMATION_CHANNELS)).min(1)]).describe("rotation, position, scale, or a list. Default: all three.").meta({ id: "ChannelSelection" });
 var Target = AnimationRef.optional().describe('Default: the tool-level "animation", else the one created earlier in the batch, else the only one.');
 var Snapping = number2().int().min(10).max(500).describe("Frame rate in fps: keyframe times snap to 1/snapping s. Default 24; 20 = Minecraft ticks.");
-var CreateAnimationOp = object({
+var CreateAnimationOp = strict.object({
   op: literal("create_animation"),
   name: zName.describe('Unique name. Bedrock entities usually use "animation.<model>.<action>".'),
   loop: LoopMode.optional().describe('Default "loop" (with copy_from: the copied loop mode).'),
@@ -11510,13 +11539,13 @@ var CreateAnimationOp = object({
   override: boolean2().optional().describe("Bedrock override_previous_animation. Default false."),
   copy_from: AnimationRef.optional().describe("Start as a copy of this animation (keyframes and settings).")
 }).describe("Create an animation. Later ops of the batch address it by default.");
-var UpdateAnimationOp = object({
+var UpdateAnimationOp = strict.object({
   op: literal("update_animation"),
   animation: Target,
-  set: object({ name: zName, loop: LoopMode, length: Seconds, snapping: Snapping, override: boolean2() }).partial().describe("New values. A length shorter than the last keyframe is raised to it (as Blockbench does).")
+  set: strict.object({ name: zName, loop: LoopMode, length: Seconds, snapping: Snapping, override: boolean2() }).partial().describe("New values. A length shorter than the last keyframe is raised to it (as Blockbench does).")
 }).describe("Rename an animation or change its loop mode, length, frame rate or override flag.");
-var DeleteAnimationOp = object({ op: literal("delete_animation"), animation: AnimationRef }).describe("Delete an animation.");
-var SetKeyframesOp = object({
+var DeleteAnimationOp = strict.object({ op: literal("delete_animation"), animation: AnimationRef }).describe("Delete an animation.");
+var SetKeyframesOp = strict.object({
   op: literal("set_keyframes"),
   animation: Target,
   bone: NodeRef.describe("The group (bone) to animate."),
@@ -11529,14 +11558,14 @@ var SetKeyframesOp = object({
   if (!v.rotation && !v.position && !v.scale)
     ctx.addIssue({ code: "custom", message: 'Give at least one of "rotation", "position", "scale".' });
 }).describe("Add or replace keyframes of one bone, per channel.");
-var RemoveKeyframesOp = object({
+var RemoveKeyframesOp = strict.object({
   op: literal("remove_keyframes"),
   animation: Target,
   bone: NodeRefs.optional().describe("Default: every bone."),
   channel: ChannelSel.optional(),
   times: array(Seconds).min(1).optional().describe("Only keyframes at these times (snapped like set_keyframes). Default: all.")
 }).describe("Remove keyframes (of some bones, channels or times).");
-var CopyKeyframesOp = object({
+var CopyKeyframesOp = strict.object({
   op: literal("copy_keyframes"),
   animation: Target,
   from: NodeRef.describe("Source bone."),
@@ -11575,8 +11604,8 @@ var RenderOptionsShape = {
   animation: string2().min(1).optional().describe("Pose the bones with this animation."),
   time: union([number2().min(0), array(number2().min(0)).min(1).max(LIMITS.maxPoseTimes)]).optional().describe('Seconds into "animation" (default 0); a list = one tile per time (default view iso).')
 };
-var RenderOptions = object(RenderOptionsShape);
-var ModelListInput = object({
+var RenderOptions = strict.object(RenderOptionsShape);
+var ModelListInput = strict.object({
   glob: string2().default("**/*.bbmodel").describe('Headless: glob relative to each root; "@name/<glob>" searches one root. Desktop: ignored.'),
   limit: number2().int().min(1).max(500).default(100),
   cursor: string2().optional().describe("From next_cursor of the previous page.")
@@ -11593,7 +11622,7 @@ var ModelListOutput = object({
   })),
   next_cursor: string2().optional()
 });
-var ModelCreateInput = object({
+var ModelCreateInput = strict.object({
   file: string2().min(1).optional().describe('Headless (required): new .bbmodel path relative to the root ("@name/..." for another root). Desktop: optional save path; a new project tab opens either way.'),
   template: ModelFormatName.describe("java_block: 16x16x16 block (1 cube); java_item: flat item; bedrock_entity: root bone, box UV, 64x64; generic: empty free-form model."),
   name: zName.optional().describe("Model name. Default: file name."),
@@ -11616,7 +11645,7 @@ var AnimationInfoShape = {
   bones: number2(),
   tracks: string2().optional()
 };
-var ModelInspectInput = object({
+var ModelInspectInput = strict.object({
   ...TargetShape,
   detail: _enum(["summary", "outline", "full", "animations"]).default("outline").describe("summary: counts/bounds/textures; outline: one line per node; full: JSON fields per node; animations: keyframes."),
   path: string2().optional().describe('Glob on name paths: "body/head/**", "**/leg*". Default: everything.'),
@@ -11645,7 +11674,7 @@ var ModelInspectOutput = object({
   nodes: array(InspectNode).optional(),
   next_cursor: string2().optional()
 });
-var ModelEditInput = object({
+var ModelEditInput = strict.object({
   ...TargetShape,
   ops: array(ModelOp).min(1).max(LIMITS.maxOpsPerBatch).describe("Applied in order, atomically: all or nothing."),
   if_revision: Revision.optional().describe("Fail with REVISION_MISMATCH if the model changed since this revision."),
@@ -11667,7 +11696,7 @@ var ModelEditOutput = object({
   warnings_omitted: number2().int().optional().describe("Warnings beyond the first 50, not listed here (model_validate lists them all)."),
   lints: _enum(["ran", "disabled", "unavailable", "failed"]).optional().describe("Whether lint warnings were computed (disabled = validate:false).")
 });
-var TextureEditInput = object({
+var TextureEditInput = strict.object({
   ...TargetShape,
   texture: TextureRef.optional().describe("Default texture for ops without their own. Default: the first texture."),
   ops: array(TextureOp).min(1).max(LIMITS.maxOpsPerBatch).describe("Applied in order, atomically."),
@@ -11686,7 +11715,7 @@ var TextureEditOutput = object({
   ramps: record(string2(), array(string2())).optional().describe("Ramp name \u2192 colors, darkest first."),
   changes: array(string2())
 });
-var AnimationEditInput = object({
+var AnimationEditInput = strict.object({
   ...TargetShape,
   animation: AnimationRef.optional().describe("Default animation for ops without their own."),
   ops: array(AnimationOp).min(1).max(LIMITS.maxOpsPerBatch).describe("Applied in order, atomically: all or nothing."),
@@ -11704,7 +11733,7 @@ var AnimationEditOutput = object({
   changes: array(string2()).describe("One short line per op."),
   warnings: array(Issue).describe("Animation lints of the edited animations, and adjustments (snapped times, raised lengths).")
 });
-var ModelRenderInput = object({
+var ModelRenderInput = strict.object({
   ...TargetShape,
   ...RenderOptionsShape,
   uv: union([literal(true), TextureRef]).optional().describe("Add a UV view: the texture (true = first) with every face rectangle drawn on it."),
@@ -11719,7 +11748,7 @@ var ModelRenderOutput = object({
   views: array(string2()),
   renderer: _enum(["blockbench", "software"]).optional().describe("Desktop: renderer used.")
 });
-var ModelValidateInput = object({
+var ModelValidateInput = strict.object({
   ...TargetShape,
   format: _enum(["auto", "java_block", "java_item", "bedrock_entity", "generic"]).default("auto").describe("Rule set. auto = from the model format."),
   java_version: string2().optional().describe('Java rules target, e.g. "1.21.11", "1.20.1" or "25w46a" (rotation limits differ). Default: the model java_block_version, else latest (1.21.11).'),
@@ -11737,7 +11766,7 @@ var ModelValidateOutput = object({
   truncated: boolean2().optional()
 });
 var ConvertFormat = _enum(["java_block", "java_item", "bedrock_geometry", "bedrock_animation", "png"]);
-var ModelConvertInput = object({
+var ModelConvertInput = strict.object({
   ...TargetShape,
   action: _enum(["export", "import"]).default("export"),
   format: ConvertFormat.describe('export: java_block / java_item (Java model JSON + PNGs), bedrock_geometry (.geo.json + PNG), bedrock_animation (.animation.json), png (render). import: java_block or bedrock_geometry (creates a .bbmodel); bedrock_animation adds the animations to the model "file" (bones matched to groups by name).'),
@@ -11763,7 +11792,7 @@ var ModelConvertOutput = object({
   animations: array(string2()).optional().describe("bedrock_animation: exported or imported animation names."),
   replaced: array(string2()).optional().describe("bedrock_animation import: names that replaced an existing animation.")
 });
-var ModelHistoryInput = object({
+var ModelHistoryInput = strict.object({
   ...TargetShape,
   action: _enum(["list", "revert"]).default("list"),
   revision: Revision.optional().describe("revert: the revision to restore."),
@@ -11775,7 +11804,7 @@ var ModelHistoryOutput = object({
   revisions: array(object({ revision: Revision, time: string2(), summary: string2().optional(), bytes: number2().optional() })).optional().describe("Newest first."),
   reverted_from: Revision.optional()
 });
-var AppControlInput = object({
+var AppControlInput = strict.object({
   ...TargetShape,
   action: _enum(["project_info", "select", "frame", "save", "save_as", "open_in_desktop"]).describe("Desktop: project_info, select, frame (focus camera), save, save_as. Headless: open_in_desktop (launch Blockbench on the file), project_info."),
   nodes: NodeRefs.optional().describe("select / frame: nodes to act on."),
@@ -13661,9 +13690,9 @@ function projectJavaVersion(doc) {
   const v = doc.model["java_block_version"];
   return typeof v === "string" && v ? v : void 0;
 }
-function rotationRulesFor(doc, requested, strict) {
+function rotationRulesFor(doc, requested, strict2) {
   const wanted = requested ?? projectJavaVersion(doc) ?? "latest";
-  if (strict)
+  if (strict2)
     return javaRotationRules(wanted);
   try {
     return javaRotationRules(wanted);
@@ -14330,6 +14359,27 @@ function dominantColor(img) {
   }
   return best < 0 ? [0, 0, 0, 0] : [best >> 16 & 255, best >> 8 & 255, best & 255, 255];
 }
+function frameCount(img, uvW, uvH) {
+  const ratio = img.width / img.height;
+  const raw = Math.ceil(uvW / uvH / ratio - 0.05);
+  return ratio !== uvW / uvH && raw > 1 ? raw : 1;
+}
+function growCanvasPerFrame(img, f, frames) {
+  const next = createImage(img.width * f, img.height * f);
+  const rows = img.height / frames;
+  if (frames === 1 || !Number.isInteger(rows)) {
+    blit(next, img, 0, 0);
+    return next;
+  }
+  const rowBytes = img.width * 4;
+  for (let k = 0; k < frames; k++) {
+    for (let r = 0; r < rows; r++) {
+      const src = (k * rows + r) * rowBytes;
+      next.data.set(img.data.subarray(src, src + rowBytes), (k * rows * f + r) * next.width * 4);
+    }
+  }
+  return next;
+}
 function growSpace(ctx, index, f) {
   const work = ctx.work;
   const res = work.model.resolution;
@@ -14340,7 +14390,7 @@ function growSpace(ctx, index, f) {
     work.touch();
     return `grew the UV space ${before}\u2192${res.width}x${res.height}`;
   }
-  const shared = work.format !== "free";
+  const shared = !work.perTextureUvSize;
   const targets = shared ? work.model.textures.map((_, i) => i) : [index];
   let note = "";
   const sizes = targets.map((i) => {
@@ -14355,7 +14405,7 @@ function growSpace(ctx, index, f) {
       blit(next, img, 0, 0);
       note = `grew "${t.name}" ${img.width}x${img.height}\u2192${next.width}x${next.height}`;
     } else {
-      next = scaleNearest(img, img.width * f, img.height * f);
+      next = growCanvasPerFrame(img, f, frameCount(img, s.uvW, s.uvH));
     }
     work.updateTexture(t.uuid, { ...textureSourcePatch(next), uv_width: s.uvW * f, uv_height: s.uvH * f });
   }
@@ -14363,7 +14413,8 @@ function growSpace(ctx, index, f) {
     res.width = work.resolution.width * f;
     res.height = work.resolution.height * f;
     work.touch();
-    note += ` (project resolution ${before}\u2192${res.width}x${res.height}${targets.length > 1 ? ", other textures upscaled" : ""})`;
+    const others = targets.length - 1;
+    note += ` (project resolution ${before}\u2192${res.width}x${res.height}${others ? `; the canvas of ${others} other texture${others > 1 ? "s" : ""} grew the same way, pixels and UVs unchanged` : ""})`;
   }
   return note;
 }

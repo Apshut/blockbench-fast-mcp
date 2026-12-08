@@ -50,7 +50,9 @@ describe('tool contract metadata', () => {
     // 29 998 characters; 0.2.0 adds the inspect animations list, the render "renderer" field and
     // the "@name/" hint of "file" (30 568), then the render "animation"/"time" options and the
     // inspect detail "animations" with its "tracks" (30 978; animation_edit itself is not
-    // alwaysLoad). Grow this budget only on purpose.
+    // alwaysLoad). Strict input objects (D-STRICT-KEYS) add `"additionalProperties":false` to every
+    // input object (31 645): a misspelt key now fails the call instead of being ignored. Grow this
+    // budget only on purpose.
     type Std = { '~standard': { jsonSchema: Record<'input' | 'output', (o: { target: string }) => Record<string, unknown>> } };
     const conv = (s: unknown, io: 'input' | 'output') => (s as Std)['~standard'].jsonSchema[io]({ target: 'draft-2020-12' });
     let total = 0;
@@ -58,7 +60,29 @@ describe('tool contract metadata', () => {
       if (!t._meta?.['anthropic/alwaysLoad']) continue;
       total += JSON.stringify(conv(t.inputSchema, 'input')).length + JSON.stringify(conv(t.outputSchema, 'output')).length + t.description.length;
     }
-    expect(total).toBeLessThan(31_000);
+    expect(total).toBeLessThan(32_000);
+  });
+
+  describe('strict input objects (D-STRICT-KEYS)', () => {
+    const issues = (r: { success: boolean; error?: z.ZodError }) => (r.error?.issues ?? []).map((i) => `${i.path.join('.')}: ${i.message}`).join(' | ');
+    const edit = (ops: unknown[], extra: Record<string, unknown> = {}) => ModelEditInput.safeParse({ file: 'm.bbmodel', ops, ...extra });
+
+    it('refuses a misspelt key and names the key meant, at every level', () => {
+      expect(issues(edit([{ op: 'add_tree', nodes: [{ group: 'wing', pivot: [3, 11, 0] }] }]))).toMatch(/^ops\.0\.nodes\.0: Unknown key "pivot" \(did you mean "origin"\?\)\. Accepted: group, as, origin,/);
+      expect(issues(edit([{ op: 'add_tree', nodes: [{ group: 'g', children: [{ cube: 'c', from: [0, 0, 0], size: [1, 1, 1], rotaton: [0, 0, 30] }] }] }]))).toMatch(/children\.0: Unknown key "rotaton" \(did you mean "rotation"\?\)/);
+      expect(issues(edit([{ op: 'update', target: 'tail', set: { pivot: [0, 9, 5] } }]))).toMatch(/^ops\.0\.set: Unknown key "pivot" \(did you mean "origin"\?\)/);
+      expect(issues(edit([{ op: 'delete', target: 'x' }], { dryrun: true }))).toMatch(/^: Unknown key "dryrun" \(did you mean "dry_run"\?\)/);
+      expect(issues(TextureEditInput.safeParse({ file: 'm.bbmodel', ops: [{ op: 'fill', colour: '#ff0000' }] }))).toMatch(/Unknown key "colour" \(did you mean "color"\?\)/);
+      const keys = AnimationEditInput.safeParse({ file: 'm.bbmodel', ops: [{ op: 'set_keyframes', bone: 'leg', interp: 'catmullrom', rotation: [{ time: 0, value: [0, 0, 0] }] }] });
+      expect(issues(keys)).toMatch(/Unknown key "interp" \(did you mean "interpolation"\?\)/);
+      const convert = TOOLS.find((t) => t.name === 'model_convert')!.inputSchema;
+      expect(issues(convert.safeParse({ file: 'm.bbmodel', format: 'png', render: { veiws: ['top'] } }))).toMatch(/^render: Unknown key "veiws" \(did you mean "views"\?\)/);
+    });
+
+    it('keeps the real keys, including duplicate\'s own "pivot"', () => {
+      expect(edit([{ op: 'duplicate', target: 'spoke', count: 2, rotate_step: [0, 90, 0], pivot: [0, 0, 0] }]).success).toBe(true);
+      expect(edit([{ op: 'add_tree', nodes: [{ group: 'wing', origin: [3, 11, 0], children: [{ cube: 'c', from: [0, 0, 0], size: [1, 1, 1] }] }] }]).success).toBe(true);
+    });
   });
 
   it('model_convert knows the Bedrock animation format in both directions', () => {

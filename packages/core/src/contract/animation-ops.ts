@@ -9,7 +9,7 @@
  * Blockbench plays.
  */
 import * as z from 'zod';
-import { LIMITS, NodeRef, NodeRefs, zName } from './common.js';
+import { LIMITS, NodeRef, NodeRefs, strict, zName } from './common.js';
 
 /** Bone channels, in Blockbench's order. */
 export const ANIMATION_CHANNELS = ['rotation', 'position', 'scale'] as const;
@@ -41,7 +41,7 @@ export const KeyValue = z
   .describe('[x, y, z]: numbers or Molang strings ("math.sin(query.anim_time * 360) * 10"). One value = all three axes (uniform scale).')
   .meta({ id: 'KeyValue' });
 
-export const KeyframeSpec = z
+export const KeyframeSpec = strict
   .object({
     time: Seconds.describe('Seconds from the start; snapped to the animation frame rate (1/snapping s).'),
     value: KeyValue,
@@ -62,7 +62,7 @@ const Snapping = z.number().int().min(10).max(500).describe('Frame rate in fps: 
 
 // ------------------------------------------------------------------ animations
 
-export const CreateAnimationOp = z
+export const CreateAnimationOp = strict
   .object({
     op: z.literal('create_animation'),
     name: zName.describe('Unique name. Bedrock entities usually use "animation.<model>.<action>".'),
@@ -74,22 +74,22 @@ export const CreateAnimationOp = z
   })
   .describe('Create an animation. Later ops of the batch address it by default.');
 
-export const UpdateAnimationOp = z
+export const UpdateAnimationOp = strict
   .object({
     op: z.literal('update_animation'),
     animation: Target,
-    set: z
+    set: strict
       .object({ name: zName, loop: LoopMode, length: Seconds, snapping: Snapping, override: z.boolean() })
       .partial()
       .describe('New values. A length shorter than the last keyframe is raised to it (as Blockbench does).'),
   })
   .describe('Rename an animation or change its loop mode, length, frame rate or override flag.');
 
-export const DeleteAnimationOp = z.object({ op: z.literal('delete_animation'), animation: AnimationRef }).describe('Delete an animation.');
+export const DeleteAnimationOp = strict.object({ op: z.literal('delete_animation'), animation: AnimationRef }).describe('Delete an animation.');
 
 // ------------------------------------------------------------------ keyframes
 
-export const SetKeyframesOp = z
+export const SetKeyframesOp = strict
   .object({
     op: z.literal('set_keyframes'),
     animation: Target,
@@ -105,7 +105,7 @@ export const SetKeyframesOp = z
   })
   .describe('Add or replace keyframes of one bone, per channel.');
 
-export const RemoveKeyframesOp = z
+export const RemoveKeyframesOp = strict
   .object({
     op: z.literal('remove_keyframes'),
     animation: Target,
@@ -115,7 +115,7 @@ export const RemoveKeyframesOp = z
   })
   .describe('Remove keyframes (of some bones, channels or times).');
 
-export const CopyKeyframesOp = z
+export const CopyKeyframesOp = strict
   .object({
     op: z.literal('copy_keyframes'),
     animation: Target,

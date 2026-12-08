@@ -4,7 +4,7 @@
  * Phase 2 (not here): noise, dither, paint_face.
  */
 import * as z from 'zod';
-import { Color, LIMITS, Label, TextureRef, zName } from './common.js';
+import { Color, LIMITS, Label, strict, TextureRef, zName } from './common.js';
 
 const Side = z.number().int().min(1).max(LIMITS.maxTextureSide);
 const Px = z.number().int().min(-LIMITS.maxPixelCoord).max(LIMITS.maxPixelCoord).describe('Texture pixel coordinate.');
@@ -20,7 +20,7 @@ const region = {
   h: Len.optional(),
 };
 
-export const TexCreateOp = z
+export const TexCreateOp = strict
   .object({
     op: z.literal('create'),
     as: Label.optional(),
@@ -31,7 +31,7 @@ export const TexCreateOp = z
   })
   .describe('Create a new embedded texture. Its UV space is the project resolution.');
 
-export const TexResizeOp = z
+export const TexResizeOp = strict
   .object({
     op: z.literal('resize'),
     texture: TexSel,
@@ -42,7 +42,7 @@ export const TexResizeOp = z
   })
   .describe('Change the pixel size of a texture.');
 
-export const TexImportPngOp = z
+export const TexImportPngOp = strict
   .object({
     op: z.literal('import_png'),
     as: Label.optional(),
@@ -52,11 +52,11 @@ export const TexImportPngOp = z
   })
   .describe('Embed a PNG file as a texture.');
 
-export const TexDeleteOp = z
+export const TexDeleteOp = strict
   .object({ op: z.literal('delete'), texture: TextureRef })
   .describe('Remove a texture. Faces that used it lose their texture (lint.face_without_texture tells which); other faces keep theirs.');
 
-export const TexSetOp = z
+export const TexSetOp = strict
   .object({
     op: z.literal('set'),
     texture: TexSel,
@@ -67,11 +67,11 @@ export const TexSetOp = z
   })
   .describe('Change texture properties: name, particle flag, Java resource location.');
 
-export const TexFillOp = z
+export const TexFillOp = strict
   .object({ op: z.literal('fill'), texture: TexSel, color: Color, ...region })
   .describe('Fill the texture or a region with one color (overwrites, alpha included).');
 
-export const TexRectOp = z
+export const TexRectOp = strict
   .object({
     op: z.literal('rect'),
     texture: TexSel,
@@ -84,15 +84,15 @@ export const TexRectOp = z
   })
   .describe('Draw a rectangle.');
 
-export const TexLineOp = z
+export const TexLineOp = strict
   .object({ op: z.literal('line'), texture: TexSel, from: Point, to: Point, color: Color })
   .describe('Draw a 1 px line (Bresenham), endpoints included.');
 
-export const TexOutlineOp = z
+export const TexOutlineOp = strict
   .object({ op: z.literal('outline'), texture: TexSel, color: Color, ...region })
   .describe('Draw a 1 px outline around the opaque pixels in the region (on transparent neighbors, 4-connected).');
 
-export const TexPixelsOp = z
+export const TexPixelsOp = strict
   .object({
     op: z.literal('pixels'),
     texture: TexSel,
@@ -108,7 +108,7 @@ export const TexPixelsOp = z
   })
   .describe('Paint exact pixel art from palette-indexed rows. The most compact way to draw textures.');
 
-export const TexGradientOp = z
+export const TexGradientOp = strict
   .object({
     op: z.literal('gradient'),
     texture: TexSel,
@@ -120,7 +120,7 @@ export const TexGradientOp = z
   })
   .describe('Fill a region with a linear gradient.');
 
-export const TexRampOp = z
+export const TexRampOp = strict
   .object({
     op: z.literal('ramp'),
     as: Label.describe('Ramp name; later ops use "$<as>.0" (darkest) .. "$<as>.N".'),

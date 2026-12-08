@@ -298,7 +298,7 @@ The module READMEs stay the detailed reference; their decision sections are copi
 Servers already validate, but the desktop adapter and tests pass raw objects; parsing applies zod
 defaults (`count`, `padding`, `grow_texture`, `face`, `axis`, `rename`) and turns schema failures
 into `INVALID_OP` with `opIndex`. Unknown op names get nearest-name candidates. Unknown extra keys
-are stripped silently (zod default), not rejected.
+were stripped silently (zod default), not rejected; since D-STRICT-KEYS they are rejected.
 
 **D-OPS-ERRORS — error shape.** Every failure in op *i* is a `BbmcpError` with `opIndex: i` and a
 message prefixed with the op name (`update: No node "bdy" under "lantern".`). `NOT_FOUND`/`AMBIGUOUS`
@@ -358,6 +358,8 @@ an animation strip) up to `LIMITS.maxTextureSide` (1024):
   `uv_width/uv_height`, so every existing UV samples the same pixels;
 - shared-resolution formats (Java, Bedrock...): the project `resolution` doubles too, the grown
   texture is canvas-grown and every OTHER texture is upscaled (nearest) so its UVs keep mapping.
+  Wrong, superseded by D-FIX-GROW-SHARED: upscaling made every face of the other textures show a
+  1/f part of them.
 A texture whose pixels are not embedded (external file) cannot grow: `INVALID_OP` with a hint. The
 same packing (with growth) is used when add_cube / add_mesh auto-map textured faces.
 
@@ -1369,3 +1371,37 @@ there is no storage listener for the config (D-HANDOVER-CONFIG). A start without
 window that has just opened) retries for 1 s, in case a server in the same window is closing.
 The `storage` event between Electron windows was checked in Blockbench 5.2.4 on Windows on
 2026-12-08: the server moved between two windows, both ways (MANUAL_TEST.md 5).
+
+## Audit fixes (2026-12-08)
+
+**D-FIX-GROW-SHARED — texture growth keeps the other textures' mapping (supersedes the
+shared-resolution part of D-OPS-AUTOUV).** In shared-resolution formats Blockbench reads every UV
+against the project resolution (`Texture.getUVWidth`: `Project.texture_width` unless the format has
+per-texture UV size). Growth doubled that resolution and upscaled the other textures (nearest), so
+each of their faces showed a 1/f part of its texture: a face with UV [0,0,16,16] on a 4-colour
+texture became one colour, and the Java export wrote `uv [0,0,4,4]` with `texture_size 64`. Now the
+other textures' canvases grow by the same factor, pixels kept top-left and new texels transparent,
+so every existing UV samples the same texels. An animation strip grows frame by frame (frame count
+as in Blockbench `Texture.frameCount`, the renderer's rule), so each frame stays at the top-left of
+its own larger frame. The choice of "shared" now follows `ModelDoc.perTextureUvSize` instead of
+`format !== 'free'`: optifine_entity and multi-file Bedrock (per-texture UV size) grow only the full
+texture and touch neither the others nor the project resolution. The growth warning says the other
+canvases grew, pixels and UVs unchanged.
+
+**D-STRICT-KEYS — unknown input keys are rejected (supersedes the last sentence of
+D-OPS-VALIDATE-OPS).** The SDK parses tool inputs with the contract schemas before any handler runs,
+and zod's default `z.object` strips unknown keys, so a misspelt field succeeded without effect:
+`{"group": "wing", "pivot": [3, 11, 0]}` left the bone at [0,0,0] (limbs swing around the model
+origin), `set: {"pivot": ...}` changed nothing, `interp` left keyframes linear, and a top-level
+`"dryrun": true` made a real edit. Every input object of the contract (the 11 tool inputs, every
+model, texture and animation op, and their nested objects: tree nodes, faces, `set`, keyframes) is
+now built with `strict.object` (common.ts): unknown keys fail with an issue that names the closest
+accepted key (`nearestNames`, plus the synonyms pivot → origin and interp/lerp/lerp_mode →
+interpolation when the object has that key; duplicate keeps its own `pivot`) and lists the accepted
+keys. Through the SDK the agent reads `Input validation error: ... ops.0.nodes.0: Unknown key
+"pivot" (did you mean "origin"?). Accepted: group, as, origin, ...`; raw callers of `applyOps`
+(desktop adapter, tests) get INVALID_OP with `opIndex`. Output schemas stay plain objects. Cost:
+`"additionalProperties":false` in every input object raises the upfront size of the three
+alwaysLoad tools from 30 978 to 31 645 characters (+2.2 %); the test cap moves from 31 000 to
+32 000. A test call that passed `if_revision` to model_inspect (which has no such field, so it was
+ignored) was fixed.

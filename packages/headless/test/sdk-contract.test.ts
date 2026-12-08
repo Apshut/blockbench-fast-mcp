@@ -65,5 +65,14 @@ describe('contract x MCP SDK', () => {
     const bad = await client.callTool({ name: 'model_edit', arguments: { file: 'a.bbmodel', ops: [{ op: 'nope' }] } }).catch((e: unknown) => e);
     const text = JSON.stringify(bad instanceof Error ? bad.message : bad);
     expect(text.toLowerCase()).toMatch(/invalid|validation/);
+
+    // Unknown keys fail before the handler, naming the key meant (D-STRICT-KEYS): the SDK used to
+    // strip them, so "pivot" left the bone at [0,0,0] and "dryrun" made a real edit.
+    const errorText = async (args: Record<string, unknown>) => {
+      const r = await client.callTool({ name: 'model_edit', arguments: { file: 'a.bbmodel', ...args } }).catch((e: unknown) => e);
+      return r instanceof Error ? r.message : JSON.stringify((r as { content?: unknown }).content);
+    };
+    expect(await errorText({ ops: [{ op: 'add_tree', nodes: [{ group: 'wing', pivot: [3, 11, 0] }] }] })).toMatch(/ops\.0\.nodes\.0: Unknown key \\?"pivot\\?" \(did you mean \\?"origin\\?"\?\)/);
+    expect(await errorText({ dryrun: true, ops: [{ op: 'delete', target: 'x' }] })).toMatch(/Unknown key \\?"dryrun\\?" \(did you mean \\?"dry_run\\?"\?\)/);
   });
 });

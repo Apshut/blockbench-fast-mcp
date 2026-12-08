@@ -37,8 +37,8 @@
 **D-OPS-VALIDATE-OPS — every op is re-parsed with the contract's `ModelOp` inside `applyOps`.**
 Servers already validate, but the desktop adapter and tests pass raw objects; parsing applies zod
 defaults (`count`, `padding`, `grow_texture`, `face`, `axis`, `rename`) and turns schema failures
-into `INVALID_OP` with `opIndex`. Unknown op names get nearest-name candidates. Unknown extra keys
-are stripped silently (zod default), not rejected.
+into `INVALID_OP` with `opIndex`. Unknown op names get nearest-name candidates. Unknown keys
+are rejected with the closest accepted key (D-STRICT-KEYS; they used to be stripped silently).
 
 **D-OPS-ERRORS — error shape.** Every failure in op *i* is a `BbmcpError` with `opIndex: i` and a
 message prefixed with the op name (`update: No node "bdy" under "lantern".`). `NOT_FOUND`/`AMBIGUOUS`
@@ -94,10 +94,12 @@ texture by faces outside the target; `padding` separates the packed islands (not
 UVs). When the islands do not fit and `grow_texture` (default true), the texture doubles on both
 sides (power-of-two steps, kept square-proportional because Java reads a taller-than-wide texture as
 an animation strip) up to `LIMITS.maxTextureSide` (1024):
-- per-texture UV formats (`free`): the texture canvas grows (pixels stay top-left) with its
-  `uv_width/uv_height`, so every existing UV samples the same pixels;
-- shared-resolution formats (Java, Bedrock...): the project `resolution` doubles too, the grown
-  texture is canvas-grown and every OTHER texture is upscaled (nearest) so its UVs keep mapping.
+- per-texture UV formats (`ModelDoc.perTextureUvSize`: free, optifine_entity, multi-file Bedrock):
+  the texture canvas grows (pixels stay top-left) with its `uv_width/uv_height`, so every existing
+  UV samples the same pixels; the other textures are not touched;
+- shared-resolution formats (Java, Bedrock entity...): the project `resolution` doubles too, and the
+  canvas of every OTHER texture grows the same way (pixels kept top-left, new texels transparent,
+  animation frames kept apart), so their UVs still sample the same texels (D-FIX-GROW-SHARED).
 A texture whose pixels are not embedded (external file) cannot grow: `INVALID_OP` with a hint. The
 same packing (with growth) is used when add_cube / add_mesh auto-map textured faces.
 

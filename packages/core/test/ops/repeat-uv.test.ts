@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BbCube, Vec3 } from '../../src/bbmodel/types.js';
 import { dataUrlToImage } from '../../src/image/dataurl.js';
 import { getPixel } from '../../src/image/image.js';
+import { applyTextureOps } from '../../src/texture/index.js';
 import { catchError } from '../helpers.js';
 import { cube, emptyDoc, group, mesh, names, run, templateDoc } from './helpers.js';
 
@@ -90,6 +91,60 @@ describe('auto_uv', () => {
     expect(getPixel(img, 0, 0)).toEqual([200, 200, 200, 255]);
     expect(getPixel(img, 31, 31)).toEqual([200, 200, 200, 255]); // agent-UX F2: no transparent area
     expect(r.changes[0]!.summary).toMatch(/grew "test.png" 16x16→32x32/);
+  });
+
+  // Audit R2-1: upscaling the other textures made each of their faces show a 1/f part of the texture.
+  it('shared-resolution growth enlarges the canvas of the OTHER textures, so their faces keep their texels', () => {
+    const painted = applyTextureOps(templateDoc('java_block'), [
+      { op: 'create', name: 'planks', width: 16, height: 16, fill: '#ff0000' },
+      { op: 'rect', texture: 'planks', x: 8, y: 0, w: 8, h: 8, color: '#00ff00' },
+      { op: 'rect', texture: 'planks', x: 0, y: 8, w: 8, h: 8, color: '#0000ff' },
+      { op: 'create', name: 'anim', width: 16, height: 32, fill: '#ff0000' },
+      { op: 'rect', texture: 'anim', x: 0, y: 16, w: 16, h: 16, color: '#0000ff' },
+    ] as never).doc;
+    const base = run(painted, [{ op: 'assign_texture', target: 'block', texture: 'planks' }]).doc;
+    const tex = (d: typeof base, name: string) => d.textures().find((t) => t.name.replace(/\.png$/, '') === name)!;
+    const pixels = (d: typeof base, name: string) => dataUrlToImage(tex(d, name).data.source as string);
+    const before = pixels(base, 'planks');
+    const uvBefore = cube(base, 'block').faces.north!.uv;
+
+    const r = run(base, [{ op: 'add_cube', name: 'big', from: [0, 0, 0], size: [16, 16, 16], texture: 'test' }]);
+    const f = r.doc.resolution.width / 16;
+    expect(f).toBeGreaterThan(1);
+    expect(r.doc.resolution.height).toBe(16 * f);
+    // Same UVs, read against the grown resolution, over a canvas grown by the same factor: same texels.
+    expect(cube(r.doc, 'block').faces.north!.uv).toEqual(uvBefore);
+    const after = pixels(r.doc, 'planks');
+    expect([after.width, after.height, tex(r.doc, 'planks').uvWidth]).toEqual([16 * f, 16 * f, 16 * f]);
+    for (let y = 0; y < after.height; y++) {
+      for (let x = 0; x < after.width; x++) {
+        expect(getPixel(after, x, y)).toEqual(x < 16 && y < 16 ? getPixel(before, x, y) : [0, 0, 0, 0]);
+      }
+    }
+    // An animation strip (16x32 = 2 frames) keeps each frame at the top-left of its own larger frame.
+    const anim = pixels(r.doc, 'anim');
+    expect([anim.width, anim.height]).toEqual([16 * f, 32 * f]);
+    expect(getPixel(anim, 15, 15)).toEqual([255, 0, 0, 255]);
+    expect(getPixel(anim, 15, 16)).toEqual([0, 0, 0, 0]);
+    expect(getPixel(anim, 0, 16 * f)).toEqual([0, 0, 255, 255]);
+    expect(getPixel(anim, 15, 16 * f + 15)).toEqual([0, 0, 255, 255]);
+    expect(r.warnings.find((w) => w.rule === 'edit.texture_grown')!.message).toMatch(/canvas of 2 other textures grew the same way/);
+  });
+
+  it('per-texture UV formats (optifine_entity) grow only the full texture and leave the others untouched', () => {
+    const base = applyTextureOps(emptyDoc('optifine_entity'), [
+      { op: 'create', name: 'a', width: 16, height: 16, fill: '#808080' },
+      { op: 'create', name: 'b', width: 16, height: 16, fill: '#ff0000' },
+    ] as never).doc;
+    const b = () => base.textures().find((t) => t.name.startsWith('b'))!;
+    const sourceB = b().data.source;
+    const r = run(base, [{ op: 'add_cube', name: 'big', from: [0, 0, 0], size: [16, 16, 16], texture: 'a' }]);
+    const a2 = r.doc.textures().find((t) => t.name.startsWith('a'))!;
+    const b2 = r.doc.textures().find((t) => t.name.startsWith('b'))!;
+    expect(a2.width).toBeGreaterThan(16);
+    expect(a2.uvWidth).toBe(a2.width);
+    expect(r.doc.resolution).toEqual({ width: 16, height: 16 });
+    expect([b2.data.source, b2.width, b2.uvWidth]).toEqual([sourceB, 16, 16]);
   });
 
   it('box mode lays out the box footprint and switches the cube to box UV', () => {

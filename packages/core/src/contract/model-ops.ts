@@ -14,6 +14,7 @@ import {
   NodeRef,
   NodeRefs,
   ParentRef,
+  strict,
   TextureRef,
   zUV4,
   zVec2,
@@ -24,7 +25,7 @@ const Rot90 = z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(27
 const MarkerColor = z.number().int().min(0).max(7).describe('Outliner marker color index 0..7.').meta({ id: 'MarkerColor' });
 const Index = z.number().int().min(0).max(100_000).describe('Position among the parent\'s children (0 = first). Default: last.').meta({ id: 'ChildIndex' });
 
-export const FaceSpec = z
+export const FaceSpec = strict
   .object({
     uv: zUV4.optional(),
     texture: z.union([TextureRef, z.null()]).optional().describe('Texture for this face; null = no texture (face hidden).'),
@@ -35,7 +36,7 @@ export const FaceSpec = z
   })
   .describe('Per-face settings. Faces not listed keep their defaults.').meta({ id: 'FaceSpec' });
 
-export const FacesSpec = z
+export const FacesSpec = strict
   .object({
     north: FaceSpec.optional(),
     south: FaceSpec.optional(),
@@ -71,7 +72,7 @@ const toOrSize = (v: { to?: unknown; size?: unknown }, ctx: z.RefinementCtx) => 
 
 // ------------------------------------------------------------------ create
 
-export const AddGroupOp = z
+export const AddGroupOp = strict
   .object({
     op: z.literal('add_group'),
     as: Label.optional(),
@@ -84,7 +85,7 @@ export const AddGroupOp = z
   })
   .describe('Create an empty group (bone). Use add_tree to create a group with its content in one op.');
 
-export const AddCubeOp = z
+export const AddCubeOp = strict
   .object({
     op: z.literal('add_cube'),
     as: Label.optional(),
@@ -96,13 +97,13 @@ export const AddCubeOp = z
   .superRefine(toOrSize)
   .describe('Create one cube (cuboid element) from "from" + "to"/"size".');
 
-export const MeshFaceSpec = z.object({
+export const MeshFaceSpec = strict.object({
   vertices: z.array(z.number().int().min(0).max(100_000)).min(3).max(4).describe('Indices into "vertices", counter-clockwise seen from outside.'),
   uv: z.array(zVec2).optional().describe('UV per vertex (same order), in UV px. Default: planar auto UV.'),
   texture: z.union([TextureRef, z.null()]).optional(),
 }).meta({ id: 'MeshFace' });
 
-export const AddMeshOp = z
+export const AddMeshOp = strict
   .object({
     op: z.literal('add_mesh'),
     as: Label.optional(),
@@ -130,7 +131,7 @@ export type TreeNodeT =
   | ({ cube: string; as?: string } & Omit<z.infer<typeof AddCubeOp>, 'op' | 'as' | 'name' | 'parent' | 'index'>);
 
 export const TreeGroupNode: z.ZodType<Extract<TreeNodeT, { group: string }>> = z.lazy(() =>
-  z.object({
+  strict.object({
     group: zName.describe('Group (bone) name.'),
     as: Label.optional(),
     origin: zVec3.optional().describe('Pivot in px.'),
@@ -140,7 +141,7 @@ export const TreeGroupNode: z.ZodType<Extract<TreeNodeT, { group: string }>> = z
   }).meta({ id: 'TreeGroup' }),
 );
 
-export const TreeCubeNode = z
+export const TreeCubeNode = strict
   .object({
     cube: zName.describe('Cube name.'),
     as: Label.optional(),
@@ -151,7 +152,7 @@ export const TreeCubeNode = z
 
 export const TreeNode: z.ZodType<TreeNodeT> = z.lazy(() => z.union([TreeGroupNode, TreeCubeNode])).meta({ id: 'TreeNode' }) as z.ZodType<TreeNodeT>;
 
-export const AddTreeOp = z
+export const AddTreeOp = strict
   .object({
     op: z.literal('add_tree'),
     parent: ParentRef.optional(),
@@ -170,7 +171,7 @@ export const AddTreeOp = z
 
 // ------------------------------------------------------------------ change
 
-export const UpdateSet = z
+export const UpdateSet = strict
   .object({
     name: zName,
     from: zVec3,
@@ -190,7 +191,7 @@ export const UpdateSet = z
   .partial()
   .describe('Absolute values to set. Cube-only fields are rejected on groups.');
 
-export const UpdateOp = z
+export const UpdateOp = strict
   .object({
     op: z.literal('update'),
     target: NodeRefs,
@@ -201,11 +202,11 @@ export const UpdateOp = z
   })
   .describe('Change nodes with absolute ("set") and/or relative (move, grow, rotate_by) values. Relative values apply after "set".');
 
-export const DeleteOp = z
+export const DeleteOp = strict
   .object({ op: z.literal('delete'), target: NodeRefs })
   .describe('Delete nodes; deleting a group deletes its subtree.');
 
-export const ReparentOp = z
+export const ReparentOp = strict
   .object({
     op: z.literal('reparent'),
     target: NodeRefs,
@@ -214,11 +215,11 @@ export const ReparentOp = z
   })
   .describe('Move nodes under another group (null = root). Coordinates are kept as-is (they are absolute).');
 
-export const RenameOp = z
+export const RenameOp = strict
   .object({ op: z.literal('rename'), target: NodeRef, name: zName })
   .describe('Rename one node.');
 
-export const SetPivotOp = z
+export const SetPivotOp = strict
   .object({
     op: z.literal('set_pivot'),
     target: NodeRef,
@@ -228,7 +229,7 @@ export const SetPivotOp = z
 
 // ------------------------------------------------------------------ repeat
 
-export const DuplicateOp = z
+export const DuplicateOp = strict
   .object({
     op: z.literal('duplicate'),
     target: NodeRef,
@@ -242,7 +243,7 @@ export const DuplicateOp = z
   })
   .describe('Copy a node or subtree N times with cumulative offset/rotation (fence posts, teeth, stairs, wheel spokes).');
 
-export const MirrorOp = z
+export const MirrorOp = strict
   .object({
     op: z.literal('mirror'),
     target: NodeRefs,
@@ -255,7 +256,7 @@ export const MirrorOp = z
 
 // ------------------------------------------------------------------ UV and textures
 
-export const AutoUvOp = z
+export const AutoUvOp = strict
   .object({
     op: z.literal('auto_uv'),
     target: z.union([NodeRefs, z.literal('all')]),
@@ -267,7 +268,7 @@ export const AutoUvOp = z
   })
   .describe('Lay out non-overlapping UVs for elements on a texture at a consistent texel density.');
 
-export const SetUvOp = z
+export const SetUvOp = strict
   .object({
     op: z.literal('set_uv'),
     target: NodeRefs,
@@ -279,7 +280,7 @@ export const SetUvOp = z
   })
   .describe('Set UV rectangles / rotation explicitly (per face) or the box UV offset.');
 
-export const AssignTextureOp = z
+export const AssignTextureOp = strict
   .object({
     op: z.literal('assign_texture'),
     target: z.union([NodeRefs, z.literal('all')]),

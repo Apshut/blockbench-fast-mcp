@@ -1,9 +1,10 @@
 # Tool and op reference
 
 Source of truth: `packages/core/src/contract/` (tools.ts, model-ops.ts, texture-ops.ts, animation-ops.ts, common.ts).
-Every tool takes `file` (headless: required, path relative to the root; with several roots,
-`"@name/path"` addresses another root, and results print paths in the form to pass back) and
-`project` (desktop: optional id from `model_list`). Units: px, 16 px = 1 block.
+Every tool except `model_list` takes `file` (headless: required, path relative to the root; with
+several roots, `"@name/path"` addresses another root, and results print paths in the form to pass
+back), and every tool except `model_list` and `model_create` takes `project` (desktop: optional id
+from `model_list`). Unknown keys are rejected, with the key meant. Units: px, 16 px = 1 block.
 
 ## Tools (fixed order)
 

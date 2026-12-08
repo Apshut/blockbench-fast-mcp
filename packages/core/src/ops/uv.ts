@@ -11,7 +11,7 @@ import { FACE_NAMES } from '../bbmodel/types.js';
 import { LIMITS } from '../contract/common.js';
 import { BbmcpError } from '../contract/errors.js';
 import { round4 } from '../doc/math.js';
-import { blit, createImage, scaleNearest, type Image } from '../image/image.js';
+import { blit, createImage, type Image } from '../image/image.js';
 import { decodeTextureImage, textureSourcePatch } from '../image/texture-source.js';
 import type { BatchContext } from './context.js';
 
@@ -451,9 +451,44 @@ export function dominantColor(img: Image): [number, number, number, number] {
 }
 
 /**
- * Enlarges a UV space by `f`. Per-texture UV formats (free): only that texture grows (canvas grow,
- * pixels kept top-left) with its uv size. Shared-resolution formats (Java, Bedrock...): the project
- * resolution grows too, so every OTHER texture is upscaled (nearest) by `f` and keeps its mapping.
+ * Number of animation frames stacked vertically in a texture, as Blockbench counts them
+ * (`Texture.frameCount`; same rule as the renderer's `sceneTexture`). 1 for a still texture.
+ */
+function frameCount(img: Image, uvW: number, uvH: number): number {
+  const ratio = img.width / img.height;
+  const raw = Math.ceil(uvW / uvH / ratio - 0.05);
+  return ratio !== uvW / uvH && raw > 1 ? raw : 1;
+}
+
+/**
+ * Canvas `f` times larger with transparent new texels, each animation frame kept at the top-left of
+ * its own (larger) frame. Faces then sample the same texels once the UV space grows by `f` too.
+ */
+function growCanvasPerFrame(img: Image, f: number, frames: number): Image {
+  const next = createImage(img.width * f, img.height * f);
+  const rows = img.height / frames;
+  if (frames === 1 || !Number.isInteger(rows)) {
+    blit(next, img, 0, 0);
+    return next;
+  }
+  const rowBytes = img.width * 4;
+  for (let k = 0; k < frames; k++) {
+    for (let r = 0; r < rows; r++) {
+      const src = (k * rows + r) * rowBytes;
+      next.data.set(img.data.subarray(src, src + rowBytes), (k * rows * f + r) * next.width * 4);
+    }
+  }
+  return next;
+}
+
+/**
+ * Enlarges a UV space by `f`: the texture's canvas grows (pixels kept top-left, new texels in its
+ * dominant opaque colour). Per-texture UV formats (ModelDoc.perTextureUvSize: free,
+ * optifine_entity, multi-file Bedrock): only that texture changes, with its uv size.
+ * Shared-resolution formats (Java, Bedrock entity...): the project resolution grows too, and since
+ * Blockbench reads every UV against it (`Texture.getUVWidth`), every OTHER texture's canvas grows by
+ * `f` as well (new texels transparent, frames kept apart), so all existing UVs sample the same
+ * texels. Upscaling them instead would make each face show a 1/f part of its texture.
  */
 function growSpace(ctx: BatchContext, index: number, f: number): string {
   const work = ctx.work;
@@ -465,7 +500,7 @@ function growSpace(ctx: BatchContext, index: number, f: number): string {
     work.touch();
     return `grew the UV space ${before}→${res.width}x${res.height}`;
   }
-  const shared = work.format !== 'free';
+  const shared = !work.perTextureUvSize;
   const targets = shared ? work.model.textures.map((_, i) => i) : [index];
   let note = '';
   const sizes = targets.map((i) => {
@@ -482,7 +517,7 @@ function growSpace(ctx: BatchContext, index: number, f: number): string {
       blit(next, img, 0, 0);
       note = `grew "${t.name}" ${img.width}x${img.height}→${next.width}x${next.height}`;
     } else {
-      next = scaleNearest(img, img.width * f, img.height * f);
+      next = growCanvasPerFrame(img, f, frameCount(img, s.uvW, s.uvH));
     }
     work.updateTexture(t.uuid, { ...textureSourcePatch(next), uv_width: s.uvW * f, uv_height: s.uvH * f });
   }
@@ -490,7 +525,8 @@ function growSpace(ctx: BatchContext, index: number, f: number): string {
     res.width = work.resolution.width * f;
     res.height = work.resolution.height * f;
     work.touch();
-    note += ` (project resolution ${before}→${res.width}x${res.height}${targets.length > 1 ? ', other textures upscaled' : ''})`;
+    const others = targets.length - 1;
+    note += ` (project resolution ${before}→${res.width}x${res.height}${others ? `; the canvas of ${others} other texture${others > 1 ? 's' : ''} grew the same way, pixels and UVs unchanged` : ''})`;
   }
   return note;
 }

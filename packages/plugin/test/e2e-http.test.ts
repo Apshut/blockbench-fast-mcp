@@ -132,7 +132,7 @@ describe('desktop endpoint with the real core engines (fake Blockbench)', () => 
     expect(world.undo.finish).toHaveLength(1);
     expect(world.tree()).toEqual(expect.arrayContaining(['root/body/torso', 'root/body/tail', 'root/leg_l/leg_cube_l', 'root/leg_r/leg_cube_r']));
 
-    const after = await client.callTool({ name: 'model_inspect', arguments: { if_revision: out.revision } });
+    const after = await client.callTool({ name: 'model_inspect', arguments: {} });
     expect((after.structuredContent as { revision: string }).revision).toBe(out.revision);
     const render = await client.callTool({ name: 'model_render', arguments: { views: ['front', 'iso'] } });
     expect(render.isError).toBeFalsy();

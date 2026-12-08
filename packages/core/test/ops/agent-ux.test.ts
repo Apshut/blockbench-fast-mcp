@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { applyOps } from '../../src/ops/index.js';
 import type { ModelOpT } from '../../src/contract/model-ops.js';
 import { decodeTextureImage } from '../../src/image/texture-source.js';
+import { catchError } from '../helpers.js';
 import { templateDoc } from './helpers.js';
 
 const edit = (doc: Parameters<typeof applyOps>[0], ops: unknown[]) => applyOps(doc, ops as ModelOpT[]);
@@ -21,6 +22,16 @@ describe('implicit texture growth (agent-UX F2)', () => {
     expect(grown[0]!.message).toMatch(/grew/);
     const img = decodeTextureImage(tex.data).image!;
     for (let p = 3; p < img.data.length; p += 4) expect(img.data[p]).toBe(255);
+  });
+});
+
+describe('unknown op keys (D-STRICT-KEYS)', () => {
+  it('fail the batch with the op index and the key meant, for raw callers too (desktop adapter)', () => {
+    const doc = templateDoc('bedrock_entity');
+    const e = catchError(() => edit(doc, [{ op: 'add_group', name: 'ok' }, { op: 'add_group', name: 'wing', pivot: [3, 11, 0] }]));
+    expect(e.code).toBe('INVALID_OP');
+    expect(e.opIndex).toBe(1);
+    expect(e.message).toMatch(/Unknown key "pivot" \(did you mean "origin"\?\)/);
   });
 });
 

@@ -21,6 +21,7 @@ import {
   RenderView,
   Revision,
   Severity,
+  strict,
   TargetShape,
   TextureRef,
   TextureSummary,
@@ -72,12 +73,12 @@ export const RenderOptionsShape = {
     .optional()
     .describe('Seconds into "animation" (default 0); a list = one tile per time (default view iso).'),
 };
-export const RenderOptions = z.object(RenderOptionsShape);
+export const RenderOptions = strict.object(RenderOptionsShape);
 export type RenderOptionsT = z.infer<typeof RenderOptions>;
 
 // ================================================================== model_list
 
-export const ModelListInput = z.object({
+export const ModelListInput = strict.object({
   glob: z.string().default('**/*.bbmodel').describe('Headless: glob relative to each root; "@name/<glob>" searches one root. Desktop: ignored.'),
   limit: z.number().int().min(1).max(500).default(100),
   cursor: z.string().optional().describe('From next_cursor of the previous page.'),
@@ -99,7 +100,7 @@ export const ModelListOutput = z.object({
 
 // ================================================================== model_create
 
-export const ModelCreateInput = z.object({
+export const ModelCreateInput = strict.object({
   file: z
     .string()
     .min(1)
@@ -134,7 +135,7 @@ export const AnimationInfoShape = {
   tracks: z.string().optional(),
 };
 
-export const ModelInspectInput = z.object({
+export const ModelInspectInput = strict.object({
   ...TargetShape,
   detail: z
     .enum(['summary', 'outline', 'full', 'animations'])
@@ -178,7 +179,7 @@ export const ModelInspectOutput = z.object({
 
 // ================================================================== model_edit
 
-export const ModelEditInput = z.object({
+export const ModelEditInput = strict.object({
   ...TargetShape,
   ops: z.array(ModelOp).min(1).max(LIMITS.maxOpsPerBatch).describe('Applied in order, atomically: all or nothing.'),
   if_revision: Revision.optional().describe('Fail with REVISION_MISMATCH if the model changed since this revision.'),
@@ -209,7 +210,7 @@ export const ModelEditOutput = z.object({
 
 // ================================================================== texture_edit
 
-export const TextureEditInput = z.object({
+export const TextureEditInput = strict.object({
   ...TargetShape,
   texture: TextureRef.optional().describe('Default texture for ops without their own. Default: the first texture.'),
   ops: z.array(TextureOp).min(1).max(LIMITS.maxOpsPerBatch).describe('Applied in order, atomically.'),
@@ -231,7 +232,7 @@ export const TextureEditOutput = z.object({
 
 // ================================================================== animation_edit
 
-export const AnimationEditInput = z.object({
+export const AnimationEditInput = strict.object({
   ...TargetShape,
   animation: AnimationRef.optional().describe('Default animation for ops without their own.'),
   ops: z.array(AnimationOp).min(1).max(LIMITS.maxOpsPerBatch).describe('Applied in order, atomically: all or nothing.'),
@@ -252,7 +253,7 @@ export const AnimationEditOutput = z.object({
 
 // ================================================================== model_render
 
-export const ModelRenderInput = z.object({
+export const ModelRenderInput = strict.object({
   ...TargetShape,
   ...RenderOptionsShape,
   uv: z
@@ -273,7 +274,7 @@ export const ModelRenderOutput = z.object({
 
 // ================================================================== model_validate
 
-export const ModelValidateInput = z.object({
+export const ModelValidateInput = strict.object({
   ...TargetShape,
   format: z
     .enum(['auto', 'java_block', 'java_item', 'bedrock_entity', 'generic'])
@@ -300,7 +301,7 @@ export const ModelValidateOutput = z.object({
 // ================================================================== model_convert
 
 export const ConvertFormat = z.enum(['java_block', 'java_item', 'bedrock_geometry', 'bedrock_animation', 'png']);
-export const ModelConvertInput = z.object({
+export const ModelConvertInput = strict.object({
   ...TargetShape,
   action: z.enum(['export', 'import']).default('export'),
   format: ConvertFormat.describe('export: java_block / java_item (Java model JSON + PNGs), bedrock_geometry (.geo.json + PNG), bedrock_animation (.animation.json), png (render). import: java_block or bedrock_geometry (creates a .bbmodel); bedrock_animation adds the animations to the model "file" (bones matched to groups by name).'),
@@ -332,7 +333,7 @@ export const ModelConvertOutput = z.object({
 
 // ================================================================== model_history
 
-export const ModelHistoryInput = z.object({
+export const ModelHistoryInput = strict.object({
   ...TargetShape,
   action: z.enum(['list', 'revert']).default('list'),
   revision: Revision.optional().describe('revert: the revision to restore.'),
@@ -350,7 +351,7 @@ export const ModelHistoryOutput = z.object({
 
 // ================================================================== app_control
 
-export const AppControlInput = z.object({
+export const AppControlInput = strict.object({
   ...TargetShape,
   action: z
     .enum(['project_info', 'select', 'frame', 'save', 'save_as', 'open_in_desktop'])

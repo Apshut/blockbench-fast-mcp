@@ -4,6 +4,7 @@ Both were produced by driving the real headless server over stdio (scripts:
 `examples/scripts/iron_lantern.mjs`, `examples/scripts/fox_kit.mjs` in the repository; full call
 logs in `examples/transcripts/*.json`; renders in `examples/renders/`). Each took **5 agent calls
 in 5 turns**, plus read-only review renders that ran in parallel with `model_validate`.
+A `"…"` entry marks a part left out of the excerpt: it is not a key (the server rejects unknown keys).
 
 ## A. Java block: iron lantern (16x16 texture, 12 cubes)
 

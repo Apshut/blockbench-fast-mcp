@@ -3,6 +3,7 @@
  * v2 depends on); every exported schema converts with `z.toJSONSchema`.
  */
 import * as z from 'zod';
+import { nearestNames } from './errors.js';
 
 // ------------------------------------------------------------------ limits & defaults
 
@@ -44,6 +45,45 @@ export const RENDER_DEFAULTS = {
   sheetViews: ['front', 'right', 'top', 'iso'] as const,
   backgroundColor: '#3c3f45',
 } as const;
+
+// ------------------------------------------------------------------ strict objects
+
+/**
+ * Words agents reach for that this contract spells differently. "pivot" is the Bedrock / Blockbench
+ * name of `origin`; "interp" / "lerp_mode" stand for `interpolation`. Used only when the object
+ * really has the target key (duplicate has its own `pivot`).
+ */
+const KEY_SYNONYMS: Readonly<Record<string, string>> = {
+  pivot: 'origin',
+  interp: 'interpolation',
+  lerp: 'interpolation',
+  lerp_mode: 'interpolation',
+};
+
+/** Error text for keys an object does not accept, with the closest accepted key for each. */
+export function unknownKeysMessage(keys: readonly string[], allowed: readonly string[]): string {
+  const named = keys.map((k) => {
+    const synonym = KEY_SYNONYMS[k.toLowerCase()];
+    const guess = synonym !== undefined && allowed.includes(synonym) ? synonym : nearestNames(k, allowed, 1)[0];
+    return guess !== undefined ? `"${k}" (did you mean "${guess}"?)` : `"${k}"`;
+  });
+  return `Unknown key${keys.length > 1 ? 's' : ''} ${named.join(', ')}. Accepted: ${allowed.join(', ')}.`;
+}
+
+/**
+ * `z.strictObject` whose unknown-key error names the closest accepted key. Every INPUT object of the
+ * contract uses it, so a misspelt field ("pivot" for "origin", "dryrun" for "dry_run") fails the call
+ * instead of being dropped silently (D-STRICT-KEYS). Outputs stay plain `z.object`.
+ */
+export function strictObject<T extends z.core.$ZodLooseShape>(shape: T) {
+  const allowed = Object.keys(shape);
+  return z.strictObject(shape, {
+    error: (iss) => (iss.code === 'unrecognized_keys' ? unknownKeysMessage(iss.keys, allowed) : undefined),
+  });
+}
+
+/** `strict.object({...})` reads like `z.object({...})` in the schema files: the input-object builder. */
+export const strict = { object: strictObject } as const;
 
 // ------------------------------------------------------------------ primitives
 
