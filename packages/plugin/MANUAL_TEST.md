@@ -46,25 +46,33 @@ each step in the final report.
 - [ ] Turn "Require token" off → requests without a token succeed.
 - [ ] Disable the plugin → server stopped (connection refused), menu entry, settings and dialog gone.
       Re-enable → same token as before.
-- [ ] Reload. Change something a client can see (for example `PLUGIN_VERSION`), run
+- [x] Reload. Change something a client can see (for example `PLUGIN_VERSION`), run
       `node packages/plugin/build.mjs`, then **File > Plugins**, Blockbench MCP > **Reload**
       (Actualiser) in the window that serves → the dialog says "Running on …" and a client gets the
       new build without a restart (`initialize` → `serverInfo.version`, or the tool list). One menu
       entry, one settings category.
+      Run 2026-12-08 (5.2.4, Windows): 0.2.0 → a build of this fix → a second build, each reload in
+      the serving window; every time the new `serverInfo.version` answered from the same process,
+      with one Tools menu entry and one settings category.
 - [ ] **Load Plugin from File** with the same `blockbench_mcp.js` while it is loaded (Blockbench
       never unloads the first copy then) → still one menu entry and one settings category, and
       the new copy serves.
-- [ ] Several windows. Each Blockbench window runs its own copy of the plugin, and only one can
-      serve. Start Blockbench again while it runs, with no file: a second window opens. Its dialog
-      says "Port 37425 is in use, probably by another Blockbench window"; the first window keeps
-      serving.
-- [ ] In the second window, Reload the plugin → it serves (clients get its build), and within a
-      second the first window's dialog says "Stopped: another Blockbench window took over port
-      37425…". Changing another setting there (Edit image, Export folder) leaves the server where
-      it is. **Start server** in the first window moves the server back. When the serving window
-      closes, the other window does not start serving by itself: click **Start server** there.
-      The handover between windows relies on localStorage `storage` events. It has not been run in
-      Blockbench yet; only the unit tests cover it (`reload.test.ts`).
+- [x] Several windows. Each Blockbench window runs its own copy of the plugin, and only one can
+      serve. Start Blockbench again while it runs, with no file (or **File > New Window**): a
+      second window opens. Its dialog says "Port 37425 is in use, probably by another Blockbench
+      window"; the first window keeps serving. Run 2026-12-08 with File > New Window.
+- [x] In the second window, Reload the plugin → it serves (clients get its build), and the first
+      window's dialog says "Stopped: another Blockbench window took over port 37425…". Changing
+      another setting there (Edit image, Export folder) leaves the server where it is. **Start
+      server** in the first window moves the server back. When the serving window closes, the
+      other window does not start serving by itself: click **Start server** there.
+      The handover between windows relies on localStorage `storage` events. Run 2026-12-08 (5.2.4,
+      Windows): after the Reload in the second window, its build answered from that window's
+      process at the first check (about 4 s after the click). The first window's dialog said
+      "Stopped: another Blockbench window took over port 37425. Start server serves from this
+      window again." Edit image set to Sheet and back in the first window left the server in the
+      second. Start server in the first window took it back, and the second window's dialog then
+      showed the same "Stopped" text. Not run yet: closing the serving window.
       Background (2026-12-08, Blockbench 5.2.4, Windows, before the fix): after a Reload, the dialog
       said "Port 37425 is already in use" and clients kept the old build until Blockbench was
       restarted. Several windows were open (Blockbench had been started again with no file) and

@@ -64,7 +64,7 @@ Not published yet (no npm package, no plugin release URL).
 
 ### Fixed
 - Desktop: a plugin reload serves the new build without restarting Blockbench, in whichever
-  window it is reloaded (covered by unit tests; not yet run in Blockbench, see Known limits).
+  window it is reloaded (checked in Blockbench 5.2.4 on 2026-12-08, see below).
   Every Blockbench window runs its own copy of the plugin, and only one copy can listen on the
   port. On 2026-12-08, with several windows open, a reload left the old build answering, with
   "Port 37425 is already in use" in the dialog. Now:
@@ -102,6 +102,16 @@ Not published yet (no npm package, no plugin release URL).
   other, and are drawn after all outlines. In a render
   sheet, the corner under the "uv" caption takes no label.
 
+### Checked in real Blockbench 5.2.4 (Windows, 2026-12-08)
+- Plugin reload and several windows (MANUAL_TEST.md 5), with builds tagged by version and read
+  back through `initialize` → `serverInfo.version`. Two reloads in the serving window, the first
+  from the released 0.2.0: the new build answered each time from the same process, with one menu
+  entry and one settings category.
+- A second window (File > New Window) left the server in the first window and said so. A Reload
+  in the second window moved the server there (checked about 4 s after the click), and the first
+  window's dialog said another window took it over. Changing Edit image in the first window did not move it
+  back; Start server there did.
+
 ### Checked in real Blockbench 5.2.4 (Windows, 2026-12-07)
 - Script checks over HTTP: `model_render`, the `model_edit` image and the PNG export report
   "Blockbench (WebGL)"; in front, right, top and iso the model's pixel box on a transparent
@@ -132,10 +142,10 @@ Not published yet (no npm package, no plugin release URL).
   through `model_history` (7.1), bezier keyframes against Blockbench's export (7.2), and all of
   animation authoring and posed renders (8: `animation_edit` as one undo step, playback of the
   written keyframes, posed WebGL renders in Edit and Animate mode).
-- Not yet run in real Blockbench: moving the server between windows (MANUAL_TEST.md 5). It relies
-  on localStorage `storage` events between Blockbench windows. A window running a build older than
-  this one never releases the port: reload the plugin there or close that window. When the serving
-  window closes, the other windows do not start serving by themselves (**Start server**).
+- Not yet run in real Blockbench: "Load Plugin from File" over a loaded copy, and closing the
+  serving window (MANUAL_TEST.md 5). When the serving window closes, the other windows do not
+  start serving by themselves (**Start server**). A window running a build older than this one
+  never releases the port: reload the plugin there or close that window.
 - Animation controllers are not supported.
 - `compare: "previous"` still uses the software renderer on desktop.
 

@@ -1357,5 +1357,6 @@ build loaded with "Load Plugin from File" over an older build in the same window
 serving by itself when the serving window closes (**Start server**). A token regenerated in a
 window that does not serve reaches the serving window's server only when that server restarts:
 there is no storage listener for the config (D-HANDOVER-CONFIG). A start without a claim (a
-window that has just opened) retries for 1 s, in case a server in the same window is closing. The `storage` event between Electron
-windows has not been run in Blockbench yet (MANUAL_TEST.md 5).
+window that has just opened) retries for 1 s, in case a server in the same window is closing.
+The `storage` event between Electron windows was checked in Blockbench 5.2.4 on Windows on
+2026-12-08: the server moved between two windows, both ways (MANUAL_TEST.md 5).
