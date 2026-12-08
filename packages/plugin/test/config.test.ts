@@ -61,6 +61,23 @@ describe('config store', () => {
     expect(new ConfigStore(storage).get().port).toBe(DEFAULT_PORT);
   });
 
+  it('takes in what another window saved, and never writes stale values back', () => {
+    const storage = memoryStorage();
+    const first = new ConfigStore(storage); // one store per Blockbench window, same localStorage
+    const second = new ConfigStore(storage);
+    const heard: string[] = [];
+    first.onChange((c) => heard.push(c.exportFolder));
+    const token = second.regenerateToken();
+    second.update({ port: 40100 });
+    expect(first.get()).toMatchObject({ token, port: 40100 });
+    expect(heard).toEqual([]); // other windows' saves do not notify
+    first.update({ exportFolder: 'C:/exports' });
+    expect(JSON.parse(storage.getItem(CONFIG_STORAGE_KEY)!)).toMatchObject({ token, port: 40100, exportFolder: 'C:/exports' });
+    expect(heard).toEqual(['C:/exports']);
+    storage.setItem(CONFIG_STORAGE_KEY, '{not json'); // unreadable: keep the values
+    expect(first.get().token).toBe(token);
+  });
+
   it('builds tokens from the random source', () => {
     expect(generateToken((b) => b.fill(255))).toBe('_'.repeat(42) + '8');
     expect(generateToken((b) => b.fill(0))).toBe('A'.repeat(43));

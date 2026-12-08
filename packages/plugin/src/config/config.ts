@@ -64,9 +64,16 @@ export function isValidPort(port: unknown): port is number {
 /**
  * Persistent config with change notifications. The first load generates the token (first run) and
  * saves it immediately.
+ *
+ * Every Blockbench window has its own store on the same localStorage entry. `get` and `update`
+ * first take in what another window saved (a regenerated token, a new port), so a window that
+ * takes the server over (../handover.ts) serves the current values and an update never writes
+ * stale ones back. Changes saved by another window do not notify this window's listeners.
  */
 export class ConfigStore {
   private value: PluginConfig;
+  /** The stored JSON `value` was read from or written as (to skip parsing when nothing changed). */
+  private raw: string | null = null;
   private readonly listeners = new Set<(config: PluginConfig, previous: PluginConfig) => void>();
 
   constructor(
@@ -78,16 +85,19 @@ export class ConfigStore {
 
   /** Current values (a copy). */
   get(): PluginConfig {
+    this.sync();
     return { ...this.value };
   }
 
   /** Merges `patch`, validates, persists and notifies listeners when something changed. */
   update(patch: Partial<PluginConfig>): PluginConfig {
+    this.sync();
     const previous = this.value;
     const next = sanitize({ ...previous, ...patch }, previous.token || generateToken(this.random));
     if (JSON.stringify(next) === JSON.stringify(previous)) return this.get();
     this.value = next;
-    this.storage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(next));
+    this.raw = JSON.stringify(next);
+    this.storage.setItem(CONFIG_STORAGE_KEY, this.raw);
     for (const l of this.listeners) l({ ...next }, { ...previous });
     return this.get();
   }
@@ -108,6 +118,25 @@ export class ConfigStore {
     this.storage.removeItem(CONFIG_STORAGE_KEY);
   }
 
+  /** Takes in values another window saved. Keeps the current ones when the entry is gone or unreadable. */
+  private sync(): void {
+    let raw: string | null;
+    try {
+      raw = this.storage.getItem(CONFIG_STORAGE_KEY);
+    } catch {
+      return;
+    }
+    if (raw === null || raw === this.raw) return;
+    try {
+      const stored = JSON.parse(raw) as Partial<PluginConfig>;
+      if (stored === null || typeof stored !== 'object') return;
+      this.value = sanitize({ ...this.value, ...stored }, this.value.token);
+      this.raw = raw;
+    } catch {
+      /* corrupt entry: keep the current values (the next update rewrites it) */
+    }
+  }
+
   private load(): PluginConfig {
     let stored: Partial<PluginConfig> = {};
     try {
@@ -117,8 +146,9 @@ export class ConfigStore {
       stored = {};
     }
     const config = sanitize({ ...defaults(), ...stored }, generateToken(this.random));
-    if (JSON.stringify(config) !== JSON.stringify(stored)) {
-      this.storage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(config));
+    this.raw = JSON.stringify(config);
+    if (this.raw !== JSON.stringify(stored)) {
+      this.storage.setItem(CONFIG_STORAGE_KEY, this.raw);
     }
     return config;
   }

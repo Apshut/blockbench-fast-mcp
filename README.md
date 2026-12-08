@@ -382,8 +382,13 @@ by the scripts of [`examples/WALKTHROUGH.md`](examples/WALKTHROUGH.md)).
   or wrap npx in `cmd /c` (see above). Paths in JSON need doubled backslashes. Use absolute paths.
 - **`--root` error at startup.** The folder must exist; the CLI exits with code 1 and prints the reason
   on stderr. Exit code 2 means a usage error (unknown flag, missing value).
-- **Port in use (desktop).** The dialog shows "Port 37425 is already in use; pick another port in the
-  settings." Change **Port** (1024-65535) and re-copy the config.
+- **Port in use (desktop).** One Blockbench window serves at a time: every window runs its own copy
+  of the plugin, and starting Blockbench again while it runs opens another window. A window that
+  finds the port taken says "Port 37425 is in use, probably by another Blockbench window".
+  **Start server** in its dialog moves the server to that window, and so does reloading the plugin
+  there. "Port 37425 is still in use" means another program holds the port, or a window runs an
+  older Blockbench MCP (reload the plugin in that window or close it). Otherwise change **Port**
+  (1024-65535) and re-copy the config.
 - **401 Unauthorized.** The client's token is missing or stale. Copy the config again from the dialog
   (regenerating the token invalidates every configured client).
 - **403 Forbidden.** Wrong `Host`, or the client sent an `Origin` header (a browser page, or the MCP

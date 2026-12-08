@@ -15,6 +15,7 @@ import { DesktopHost, type FileAccess } from './desktop/host.js';
 import { assertNoLinks, type PathModule } from './desktop/paths.js';
 import { BlockbenchRenderer, type WebGlGlobals } from './desktop/render/blockbench-renderer.js';
 import { DesktopRenderService } from './desktop/render/service.js';
+import { realmRecord, windowClaimChannel, type LoadedCopy } from './handover.js';
 import type { NetModule } from './http/server.js';
 import { McpServerController, withActivity } from './mcp.js';
 import { installUi, type PluginUi } from './ui/panel.js';
@@ -31,6 +32,8 @@ interface Session {
   /** Undefined when the menu and settings could not be created (the server still runs). */
   ui: PluginUi | undefined;
   unsubscribe: () => void;
+  /** This copy in the window's record (./handover.ts), so a later copy can dispose it. */
+  copy: LoadedCopy;
 }
 
 let session: Session | undefined;
@@ -54,28 +57,63 @@ BBPlugin.register(PLUGIN_ID, {
     'Blockbench asks once for network permission (the server needs Node\'s "net" module) and, on the first export, for access to the export folder you configured.',
   ].join('\n'),
   onload() {
+    // Copies of this plugin met in this window, whatever their build (./handover.ts).
+    const realm = realmRecord();
+    const openingWindow = realm.loads === 0;
+    realm.loads++;
+    // A copy that is still loaded (its onunload never ran: "Load Plugin from File" twice) serves
+    // the port and owns menu entries: remove it first.
+    const previous = realm.current;
+    realm.current = undefined;
     try {
-      session = start();
+      previous?.dispose();
+    } catch (e) {
+      console.warn('[Blockbench MCP] could not unload the previous copy:', e);
+    }
+    try {
+      // A reload (or a re-enable) takes the port over from other windows; a new window does not.
+      session = start({ claim: !openingWindow, released: realm.released });
+      realm.current = session.copy;
     } catch (e) {
       reportFailure('start', e);
     }
   },
   onunload() {
-    const s = session;
-    session = undefined;
-    if (!s) return;
-    // Stop the server first: it must never outlive the plugin, whatever the UI cleanup does.
-    void s.controller.stop();
-    s.render.dispose();
-    s.unsubscribe();
-    s.ui?.dispose();
+    unload();
   },
   onuninstall() {
     new ConfigStore(localStorage).clear();
   },
 });
 
-function start(): Session {
+/** Tears down this copy (onunload, or a later copy of the plugin in the same window). */
+function unload(): void {
+  const s = session;
+  session = undefined;
+  if (!s) return;
+  const realm = realmRecord();
+  if (realm.current === s.copy) realm.current = undefined;
+  // Stop the server first: it must never outlive the plugin, whatever the UI cleanup does. The
+  // next copy loaded in this window waits for this close before it listens.
+  realm.released = s.controller.stop().catch(() => undefined);
+  // Never throws: Blockbench's reload does not catch, and a later copy calls this through dispose.
+  for (const step of [s.unsubscribe, () => s.render.dispose(), () => s.ui?.dispose()]) {
+    try {
+      step();
+    } catch (e) {
+      console.warn('[Blockbench MCP] unload step failed:', e);
+    }
+  }
+}
+
+interface StartOptions {
+  /** Take the port over from other Blockbench windows when it is in use. */
+  claim: boolean;
+  /** Settles when the previous copy in this window has closed its server. */
+  released: Promise<unknown>;
+}
+
+function start(options: StartOptions): Session {
   const store = new ConfigStore(localStorage);
   const log = new ActivityLog();
   const path = requireNativeModule('path') as PathModule;
@@ -96,6 +134,8 @@ function start(): Session {
       recordDiagnostic({ step: 'render', ok: false, ...event });
     },
   });
+  // Every Blockbench window runs its own copy; the claim channel moves the port between them.
+  const claims = windowClaimChannel();
   const controller = new McpServerController({
     net: () =>
       requireNativeModule('net', {
@@ -107,11 +147,19 @@ function start(): Session {
       console.warn('[Blockbench MCP]', e);
       recordDiagnostic({ step: 'request', ok: false, ...describeError(e) });
     },
+    ...(claims ? { claimPort: (port: number, at: number) => claims.claim(port, at) } : {}),
   });
   // The server comes first: a UI failure (Blockbench API drift) must not keep agents out.
   const unsubscribeStatus = controller.onStatus((s) => recordDiagnostic({ step: 'server', ok: s.state !== 'error', ...s }));
-  const unsubscribeConfig = store.onChange((config) => void controller.apply(config));
-  void controller.apply(store.get());
+  const unsubscribeConfig = store.onChange((config, previous) => {
+    // Turning the server on or moving it to another port asks for it here: claim the port.
+    if (config.enabled !== previous.enabled || config.port !== previous.port) void controller.apply(config);
+    // Token changes reach a server running here; like other settings, they start nothing.
+    else if (config.token !== previous.token || config.requireToken !== previous.requireToken) void controller.updatePolicy(config);
+  });
+  const unsubscribeClaims = claims?.onClaim((port, at) => void controller.release(port, at)) ?? (() => undefined);
+  void controller.waitFor(options.released);
+  void controller.apply(store.get(), { claim: options.claim });
   let ui: PluginUi | undefined;
   try {
     ui = installUi({ store, controller, log });
@@ -122,8 +170,14 @@ function start(): Session {
   const unsubscribe = () => {
     unsubscribeStatus();
     unsubscribeConfig();
+    unsubscribeClaims();
   };
-  return { store, controller, render, ui, unsubscribe };
+  const copy: LoadedCopy = {
+    dispose: () => {
+      if (session?.copy === copy) unload();
+    },
+  };
+  return { store, controller, render, ui, unsubscribe, copy };
 }
 
 /**

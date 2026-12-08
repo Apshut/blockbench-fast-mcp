@@ -16,6 +16,7 @@ and `npx tsc -p packages/plugin/test`. Manual checklist in Blockbench: [MANUAL_T
 |---|---|
 | `src/plugin.ts` | `BBPlugin.register` (variant `desktop`, `min_version` `5.0.0`, `about`), onload/onunload/onuninstall, native module wiring |
 | `src/mcp.ts` | SDK v2 `createMcpHandler` + per-request `McpServer` with `registerTools`; `McpServerController` (start/stop/restart from config); activity wrapper |
+| `src/handover.ts` | Moves the server between copies of the plugin: the per-window record (reload, a second "Load Plugin from File") and the localStorage claim that other Blockbench windows answer (D-PLUGIN-HANDOVER) |
 | `src/http/server.ts` | Minimal HTTP/1.1 server on Node `net` (keep-alive, chunked bodies, streamed SSE responses, size limits, client-disconnect abort) |
 | `src/http/security.ts` | Host / Origin / path / bearer-token admission, constant-time compare |
 | `src/config/config.ts` | Config store (localStorage), defaults, token generation |
@@ -32,7 +33,7 @@ and `npx tsc -p packages/plugin/test`. Manual checklist in Blockbench: [MANUAL_T
 | `src/desktop/render/compose.ts` | Readback conversion, blank check, highlight mask/tint/outline; background, floor grid and axis gizmo through core's overlays |
 | `src/ui/panel.ts` | Settings category, Tools menu entry, status/config/activity dialog |
 | `src/shims/*.cjs`, `process.mjs` | Bundle shims for the Node built-ins pngjs imports, and the injected `process` stub (D-PLUGIN-PROCESS-SHIM) |
-| `test/` | Real-HTTP security tests, SDK client over HTTP, patcher vs fake Group/Cube/Texture, handler orchestration with mocked engines, the release bundle evaluated like Blockbench loads it, the WebGL renderer and render service against a fake Preview/GPU (`fake-webgl.ts`) |
+| `test/` | Real-HTTP security tests, SDK client over HTTP, patcher vs fake Group/Cube/Texture, handler orchestration with mocked engines, the release bundle evaluated like Blockbench loads it (also reloaded, loaded twice and in two windows: `reload.test.ts`), the WebGL renderer and render service against a fake Preview/GPU (`fake-webgl.ts`) |
 
 ## Decisions and deviations (for docs/DECISIONS.md)
 
@@ -253,6 +254,13 @@ views on it, because Blockbench drops a deleted Setting's value at its next save
 plugin would otherwise lose the token). Uninstall clears it. "Allow scripts" is not offered
 (`model_script` is phase 2). "Renderer" (`renderer`: `blockbench` default, or `software`; unknown stored
 values fall back to the default) selects the image renderer (D-PLUGIN-WEBGL).
+
+**D-PLUGIN-HANDOVER — one server, several copies of the plugin** (0.2.0, docs/DECISIONS.md
+"Plugin reload and several windows"). Each Blockbench window runs its own copy of the plugin, and
+a reload runs a new copy in the window. A copy that should own the port (reload, re-enable,
+**Start server**, turning the server on, a new port) claims it from the other windows through
+localStorage, and the copy serving there stops. The later of two claims wins. A window that has just opened does not claim. Within one window, a
+record on `globalThis` lets a new copy remove a copy still loaded and wait for its server to close.
 
 **D-PLUGIN-TARGET.** Project ids are the first 8 hex chars of the project uuid (prefix of ≥ 4
 chars accepted). `model_create` and imports open a new project tab; with `file` they also save it

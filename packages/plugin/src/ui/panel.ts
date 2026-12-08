@@ -233,7 +233,7 @@ export function installUi(deps: { store: ConfigStore; controller: McpServerContr
 function describeStatus(s: ServerStatus): string {
   switch (s.state) {
     case 'stopped':
-      return 'Stopped';
+      return s.reason ? `Stopped: ${s.reason}` : 'Stopped';
     case 'starting':
       return `Starting on port ${s.port}…`;
     case 'running':

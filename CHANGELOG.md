@@ -63,6 +63,21 @@ Not published yet (no npm package, no plugin release URL).
   reference is left (Blockbench hides it from plugins).
 
 ### Fixed
+- Desktop: a plugin reload serves the new build without restarting Blockbench, in whichever
+  window it is reloaded (covered by unit tests; not yet run in Blockbench, see Known limits).
+  Every Blockbench window runs its own copy of the plugin, and only one copy can listen on the
+  port. On 2026-12-08, with several windows open, a reload left the old build answering, with
+  "Port 37425 is already in use" in the dialog. Now:
+  - A reload, a re-enable, **Start server**, turning the server on or a new port asks the other
+    windows to release the port (localStorage `storage` event), then retries the bind for up to
+    5 s. When two windows ask at once, the later one wins. Other settings start nothing.
+  - A window that has just opened leaves the server where it is and says so in its dialog. It
+    still retries for 1 s, in case a server in the same window is closing.
+  - Each window's settings take in what the other windows saved, so the window that takes the
+    server over serves the current token and port.
+  - A copy loaded again with "Load Plugin from File" (Blockbench never unloads the first one)
+    removes the first copy and waits for its server to close.
+  - The dialog says when another window took the server over.
 - Several roots: a link inside one root could reach another root when the path before the link
   was spelled differently (8.3 short name such as `ALPHA_~1`, an alias junction living outside the
   roots), for reads and writes. The guard now judges every component of the path where it really is.
@@ -117,6 +132,10 @@ Not published yet (no npm package, no plugin release URL).
   through `model_history` (7.1), bezier keyframes against Blockbench's export (7.2), and all of
   animation authoring and posed renders (8: `animation_edit` as one undo step, playback of the
   written keyframes, posed WebGL renders in Edit and Animate mode).
+- Not yet run in real Blockbench: moving the server between windows (MANUAL_TEST.md 5). It relies
+  on localStorage `storage` events between Blockbench windows. A window running a build older than
+  this one never releases the port: reload the plugin there or close that window. When the serving
+  window closes, the other windows do not start serving by themselves (**Start server**).
 - Animation controllers are not supported.
 - `compare: "previous"` still uses the software renderer on desktop.
 

@@ -46,6 +46,31 @@ each step in the final report.
 - [ ] Turn "Require token" off → requests without a token succeed.
 - [ ] Disable the plugin → server stopped (connection refused), menu entry, settings and dialog gone.
       Re-enable → same token as before.
+- [ ] Reload. Change something a client can see (for example `PLUGIN_VERSION`), run
+      `node packages/plugin/build.mjs`, then **File > Plugins**, Blockbench MCP > **Reload**
+      (Actualiser) in the window that serves → the dialog says "Running on …" and a client gets the
+      new build without a restart (`initialize` → `serverInfo.version`, or the tool list). One menu
+      entry, one settings category.
+- [ ] **Load Plugin from File** with the same `blockbench_mcp.js` while it is loaded (Blockbench
+      never unloads the first copy then) → still one menu entry and one settings category, and
+      the new copy serves.
+- [ ] Several windows. Each Blockbench window runs its own copy of the plugin, and only one can
+      serve. Start Blockbench again while it runs, with no file: a second window opens. Its dialog
+      says "Port 37425 is in use, probably by another Blockbench window"; the first window keeps
+      serving.
+- [ ] In the second window, Reload the plugin → it serves (clients get its build), and within a
+      second the first window's dialog says "Stopped: another Blockbench window took over port
+      37425…". Changing another setting there (Edit image, Export folder) leaves the server where
+      it is. **Start server** in the first window moves the server back. When the serving window
+      closes, the other window does not start serving by itself: click **Start server** there.
+      The handover between windows relies on localStorage `storage` events. It has not been run in
+      Blockbench yet; only the unit tests cover it (`reload.test.ts`).
+      Background (2026-12-08, Blockbench 5.2.4, Windows, before the fix): after a Reload, the dialog
+      said "Port 37425 is already in use" and clients kept the old build until Blockbench was
+      restarted. Several windows were open (Blockbench had been started again with no file) and
+      the old build served from another window; a Reload in one window never reaches another. A
+      Reload inside the serving window already worked (docs/DECISIONS.md, "Plugin reload and
+      several windows").
 - [ ] MCP Inspector (`npx @modelcontextprotocol/inspector`), transport Streamable HTTP, URL above,
       header Authorization, **via proxy** (direct browser mode is refused by design: Origin).
 

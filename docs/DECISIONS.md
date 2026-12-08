@@ -1296,3 +1296,66 @@ bones, and `examples/renders/quadruped_walk_frames.png` and `quadruped_walk_side
 `molang.ts` and `shared.ts` (the documented exception of D-INT2-DEPS, extended to animate) and
 uses validate through its index (`lintAnimations`). render and inspect use animate through its
 index. No cycles.
+
+## Plugin reload and several windows (2026-12-08)
+
+Plugin README name: D-PLUGIN-HANDOVER. During the live check of animation authoring, a plugin
+Reload left the old build serving on 127.0.0.1:37425. The reloaded copy's dialog said "Port 37425
+is already in use", and only a Blockbench restart helped. Blockbench 5.2.4's sources (commit
+a9603c8f) and the check's screenshots explain it:
+
+- `js/plugin_loader.ts` `Plugin.reload()` calls the old copy's onunload. Then `loadFromFile` reads
+  the file synchronously and evaluates it; `BBPlugin.register` runs the new onload in the same
+  task.
+- The old copy's stop is queued (a microtask) before the new copy's start, and Node's
+  `Server.close()` closes the listening handle synchronously. So a Reload inside the serving
+  window already worked: the release bundle replayed in that order with Node's `net` serves the
+  new build, before this change too (`reload.test.ts`).
+- `electron/main.js`: every BrowserWindow loads every installed plugin, and `second-instance`
+  with no file argument calls `createWindow`. During the check, Blockbench had been started
+  again while it ran, and the screenshots show several windows (different start screens, one
+  with the Plugins dialog). The old build served from one of them, and a Reload in another
+  window can never stop it.
+- "Load Plugin from File" (`new Plugin().loadFromFile(file, true)`) replaces
+  `Plugins.registered[id]` without unloading the copy already loaded, which keeps its server.
+
+**D-HANDOVER-CLAIM — the copy that should serve claims the port from the other windows.** Windows
+share localStorage (same origin), and a write in one window is a `storage` event in the others.
+A start that finds the port in use writes `blockbench_mcp.claim` = `{port, at, from, nonce}` once
+(`at`: Date.now()). It then retries the bind every 150 ms for up to 5 s, and a newer apply or stop
+ends the retries. A copy serving that port in another window stops, unless its own last claim is
+as recent or more recent. So when two windows claim at once, the later claim wins, and a tie never
+leaves the port free. The shared config is not touched. The dialog of the copy that stopped says
+"Stopped: another Blockbench window took over port …", and **Start server** takes the port back.
+Claims come from reload, re-enable, **Start server**, turning the server on and a new port. A
+token change only updates the policy of a server running here; other settings start nothing.
+Before this change, any settings change restarted a stopped server. Rejected: an HTTP shutdown endpoint (new attack surface, and old builds lack it as well);
+polling the port forever (it never tells another window from another program).
+
+**D-HANDOVER-NEW-WINDOW — a window that has just opened does not claim.** Starting Blockbench
+again, or an agent's computer use, opens windows. If they took the server, agents would land on a
+window with no project. A per-window counter of onload calls tells "first load in this window"
+from a reload or a re-enable. A new window's dialog says the port is probably used by another
+Blockbench window, and **Start server** moves the server there. Rejected: newest window wins.
+
+**D-HANDOVER-REALM — same window: a record outside module state.** `globalThis[Symbol.for(
+'blockbench_mcp.realm')]` (not enumerable) holds `loads`, `current` (the copy whose onunload has
+not run; other builds call its `dispose()`, so its shape stays fixed) and `released` (the
+promise of the last server close). onload disposes a copy still loaded (the second "Load Plugin
+from File"). The new controller then waits for `released`, at most 3 s, before its first start.
+Fields another build left out are filled in.
+
+**D-HANDOVER-CONFIG — a store per window, read through.** Each window's `ConfigStore` takes in
+the stored entry on `get` and `update` when it changed, so a window that takes the server over
+serves the token and port another window saved. An update in one window never writes stale
+values back over another window's. Saves made by other windows notify no listener: a storage
+event that restarted servers would start a takeover in every window.
+
+**D-HANDOVER-LIMITS.** A build older than this one has no claim listener, so it keeps the port
+until it is reloaded or its window closes; the error then names that case. This includes a new
+build loaded with "Load Plugin from File" over an older build in the same window. Nothing starts
+serving by itself when the serving window closes (**Start server**). A token regenerated in a
+window that does not serve reaches the serving window's server only when that server restarts:
+there is no storage listener for the config (D-HANDOVER-CONFIG). A start without a claim (a
+window that has just opened) retries for 1 s, in case a server in the same window is closing. The `storage` event between Electron
+windows has not been run in Blockbench yet (MANUAL_TEST.md 5).
