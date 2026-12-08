@@ -552,7 +552,8 @@ exist in Java models.
   `set_uv` to shift an out-of-range UV rectangle that fits, `set_uv uv_offset` to re-derive box UV
   faces, `auto_uv per_face` for zero-area UVs, `set_pivot center`, `add_group`+`reparent` for Bedrock
   root elements, `mirror` for a missing `_l`/`_r` partner. None for z-fighting, texel density,
-  floating, unused textures (not model ops).
+  floating, unused textures (not model ops). (Outdated: D-FIX-FIXES added ops for z-fighting and
+  texel density and texture ops for unused textures; the z-fighting op is D-FIX-MINOR-ZFIGHT-FIX.)
 - **Texel density** compares per-element medians against the model median (needs 3 measured
   elements) and gives no op: `auto_uv` repacks islands, so applying it to one element could overlap
   others. The message names the density to pass to `auto_uv`.
@@ -1660,3 +1661,233 @@ unreadable: no `revision`, a `note` with the reason, and a text line pointing at
 schema of model_history makes `revision` optional and adds `note` for this case (model_history is
 not always loaded, so the upfront size budget is unchanged). A missing current file still returns
 FILE_NOT_FOUND. The desktop plugin always returns a revision.
+
+## Audit fixes: minor defects (2026-12-08)
+
+**D-FIX-MINOR-PATHS — a printed name path resolves to exactly its node.** `escapeSeg` escaped only
+`\` and `/`, and `resolve` trimmed the whole address and matched an exact sibling name before the
+`[k]` index. With siblings "leg", "leg" and a node literally named "leg[1]", the path shown for the
+first "leg" ("root/leg[1]") resolved to the literal node, so acting on a path the server printed
+(an AMBIGUOUS candidate, an outline line) changed the wrong node. "head " next to "head" printed as
+"head " and resolved to "head". A node named " " or "" printed "root/ " or "root/", which resolved
+to the parent, so a delete removed the parent subtree. Now `[`, `]` and whitespace at either end of
+a name are backslash-escaped, and an empty name is `\0` (never an empty segment). `resolve` honours
+the escapes: an unescaped `[k]` is an index when that name has duplicate siblings, the escaped
+"leg\[1\]" is the literal name, and whitespace escaped with a backslash survives trimming (model_edit
+passes the untrimmed address on; it trimmed "head\ " to "head\" first). A single segment is a
+unique name anywhere unless it is the printed index of a duplicated top-level name ("leg[k]" with k
+within the top-level "leg"s), so a top-level "leg[1]" is the first top-level "leg" even when a node
+named "leg[1]" exists elsewhere, while "leg[5]" next to two "leg"s still finds a node so named.
+When a single name matches several nodes, the AMBIGUOUS candidate of a top-level one is anchored
+("/head", D-PATHS), since its bare path "head" is the ambiguous address itself. Ids, unique names,
+"cube[2]" and `\/` keep working. Limits: a raw unescaped trailing space or trailing "/" typed by
+hand is still trimmed or dropped, as before; a printed top-level name that also exists deeper is
+AMBIGUOUS (its candidates resolve); a name starting with "$" or "#" is still read as a label or id
+(use the node's id).
+
+**D-FIX-MINOR-TEXTURE-UUID — duplicate texture uuids are repaired at parse time.** The parser
+repaired duplicate element and group uuids but not texture uuids, so with two textures sharing a
+uuid, texture_edit on the second one edited, renamed or deleted the first. A texture whose uuid
+repeats another texture's or a node's now gets a fresh uuid and the warning "textures[i] had a
+duplicate uuid; generated one."
+
+**D-FIX-MINOR-DEEP-OBJECT — deep object input reports LIMIT_EXCEEDED.** `parseBbmodel` and
+`ModelDoc.fromModel` copied object input with JSON.stringify before checking depth, and
+`importJava` copied `display`, `overrides` and unknown root keys with structuredClone (which
+overflows sooner, from about 1 340 levels) before it built the model, so a Java model with such a
+key nested thousands deep raised a raw RangeError ("Maximum call stack size exceeded", reported as
+INTERNAL). The iterative depth check (max 256), now exported as `checkJsonDepth`, runs before the
+copy in `parseBbmodel` and at the start of `importJava`, giving LIMIT_EXCEEDED. The Bedrock importer
+copies no unknown data and was not affected.
+
+**D-FIX-MINOR-MOVE-DEDUP — `update.move` moves a node once.** With a target list holding a group and
+one of its descendants, for example `["body", "body/head"]` with `move [0, 4, 0]`, head moved by 8.
+A target that has a group ancestor in the same target set no longer moves on its own, because the
+group's move already carries its subtree. `set`, `grow` and `rotate_by` still apply to every
+target. Non-group ancestors do not dedupe: moving an armature never carries its bones (as in
+Blockbench), so a bone listed next to its armature still moves.
+
+**D-FIX-MINOR-JAVA-PIVOT — set_pivot on a rotated java_block group leaves its content in place.** A
+java_block group with a stored rotation (an imported file) got the rotation compensation of
+D-OPS-PIVOT: a cube at 0..4 in a group rotated [0, 45, 0] moved to -8..-4 when the group was pivoted
+to [0, 0, 0]. Blockbench ignores group rotation in that format, so the compensation and the rotated
+named-pivot transform are skipped when the format has no bone rig. Cubes keep their compensation,
+since java honours cube rotation.
+
+**D-FIX-MINOR-CONTAINER-COPY — duplicate and mirror keep the children of armature-like elements.**
+`copySubtree` walked only group children, so a Blockbench 5 armature (an element with outliner
+children) was copied without its bones ("rig_1 children=0"). It now walks every container node
+(`BatchContext.isContainer`), and each copied container element gets an outliner node through the
+new public `ModelDoc.makeElementContainer` (`addElement` stores a plain outliner entry, which cannot
+hold children). `move` is unchanged, since moving an armature is a no-op in Blockbench too. Limit:
+the copy's outliner node is open (`isOpen: true`) whatever the original's state.
+
+**D-FIX-MINOR-DUP-NAME — duplicate.name is never empty.** `duplicate.name` accepted `""` and made
+nameless nodes ("root/[1]"). The contract now requires at least 1 character, like the other names.
+
+**D-FIX-MINOR-JAVA-ROTATION-INDEX — the java group-rotation refusal names the op.** The refusal ran
+after the op loop and carried no `opIndex`. In formats without a bone rig the loop now remembers
+which op last changed each group's rotation, and the refusal reports that index (in a batch where
+op 1 is a `duplicate` of a rotated group, it reports 1). A rotation that a later op puts back to
+zero is still allowed. Limit: a group touched by a later op that leaves its rotation unchanged keeps
+the earlier op's index.
+
+**D-FIX-MINOR-DELETED-LABEL — a label of a deleted node says so.** A `$label` whose node an earlier
+op of the batch deleted gave "Unknown label", listed the label itself as a candidate and hinted that
+labels must come from an earlier op. It now gives NOT_FOUND `"$a" refers to a node deleted by op N.`
+with a matching hint, and the error carries the failing op's index.
+
+**D-FIX-MINOR-TEXTURE (texture minor defects).** Four defects fixed. (1) The UV overlay walked
+every pixel of each outline segment, so a face with uv [0,0,1e7,1e7] took 6 s and 1e12 hung
+(set_uv takes any finite number). `drawLine` now clips a segment longer than 4*(w+h)+16 px to the
+image (Liang-Barsky) before the Bresenham walk; shorter segments are walked unchanged, so normal
+UVs draw identical pixels. (2) In single-texture formats (bedrock without multi_file_ruleset,
+bedrock_old, skin, modded_entity) the overlay skipped faces with no texture index, while the
+renderer draws every face whose texture is not null with the default texture (use_as_default,
+else the first); the overlay now applies the same rule (the format list is copied from
+render/scene.ts, no import). (3) texture_edit could create more than 256 textures, after which the
+saved file failed to load (parser cap 256); create and import_png now fail with LIMIT_EXCEEDED (op
+index reported) at 256, the parser's own constant. (4) gradient computed its ramp over the region
+already clipped to the image, so x=-8 w=16 on an 8 px texture gave the full ramp; the factor now
+comes from the requested region and only the writes are clipped, as for fill. Limits: the clipped
+long segments are rounded to integer pixels, so a slanted edge far outside the image may differ by
+a pixel from a full walk; the gradient's summary text still shows the clipped region.
+
+**D-FIX-MINOR-JAVA-PARTICLE-ALIAS — a variable aliasing "particle" resolves on Java import.**
+importTextures created the real textures, resolved the aliases, and created the particle texture
+last, so with textures {particle: "block/stone", side: "#particle"} the alias found nothing: faces
+on #side got a new empty texture "side", a false lossy step texture_unresolved, and the re-export
+wrote "side": "side". The particle texture is now created (or matched to an existing link) before
+the aliases are resolved, so #side lands on it and the re-export writes {"particle": "block/stone"}
+with the faces on #particle. Limit: as for every alias, the alias name itself is not kept.
+
+**D-FIX-MINOR-ZFIGHT-FIX — the z_fighting fix keeps box UV layouts and the other sides (amends
+D-FIX-FIXES).** The suggested `update grow -0.01` on the smaller cube changed a box UV cube's size:
+a 4 px side became 3.98, which Blockbench floors to 3, so one texel row was lost and the face
+stretched; and grow acts on both sides of an axis, opening a 0.01 px gap on the side that was not
+z-fighting. Now a per-face UV cube moves only its coplanar sides 0.01 px inward (its UVs are
+stored per face): `move` 0.005 inward plus `grow` -0.005 on an axis with one coplanar side, `grow`
+-0.01 when both are. A box UV cube is moved 0.01 px into the other cube along each axis with one
+coplanar side (size and layout kept; the opposite side shifts 0.01 px outward); when its pairs
+together cover both sides of an axis, each of its issues sets `inflate` 0.01 lower, which the box
+UV layout ignores and the z-fight check, renderer and exports apply (it shrinks every side). The
+ops are relative or repeat one absolute value, so the ops of every issue pasted into one model_edit
+batch (the instructions' workflow) add up: absolute `set from/to` per issue overwrote each other
+there, and a cube touched on both sides by two cubes got two opposite moves that cancelled out. The
+skill no longer says "avoid tiny offsets" next to "paste suggested_ops unchanged", and
+validate/README.md no longer says z-fighting and texel density get no op (outdated since
+D-FIX-FIXES). Limits: no op for an inverted cube (from > to) or when a shrunk axis is 0.05 px or
+thinner; the move, or an inflate's shrink of the other sides, can bring a face against a third
+cube, or against a partner fixed in the same batch: validate again after pasting.
+
+**D-FIX-MINOR-BEDROCK-PIVOT — a Bedrock cube without "pivot" turns around its center, as in game.**
+The importer gave such a cube the bone pivot, Blockbench's importer gives [0, 0, 0] (bedrock.js
+parseCube passes `origin: s.pivot`, Cube defaults origin to [0, 0, 0]), and the validator said
+Bedrock would rotate it around [0, 0, 0]. The game rule wins because the export targets the game:
+the geometry schemas 1.12.0 to 1.21.0 (bedrock.dev, Mojang bedrock-samples) say "otherwise its
+rotation is around the center of the box". Example: bone pivot [0, 24, 0], cube origin [1, 0, -2],
+size 4, rotation z 45 was turned around [0, 24, 0]; it now turns around [-3, 2, 0] (pivot [3, 2, 0]
+on export). Every cube without pivot gets its center, also unrotated ones (like add_cube). The
+bedrock.pivot message for a .bbmodel cube without origin now says what really happens: Blockbench
+and the preview use [0, 0, 0], our Bedrock export writes the center (the game default), so game and
+preview differ; set_pivot center fixes it. Limits: differs from Blockbench's importer for files
+Blockbench did not write (Blockbench always writes pivot for rotated cubes); not checked in game.
+
+**D-FIX-MINOR-DEVICE-NAMES — textures named like a Windows device export under a safe name.** A
+texture named aux, con, nul, prn, com0-9 or lpt0-9 (any case, any extension: "nul.v2") made the
+Java and Bedrock exports generate "aux.png", which the path guards refuse on Windows (the headless
+guard com1-9/lpt1-9, the desktop guard also com0/lpt0), so the export failed with a misleading
+PATH_OUTSIDE_ROOT ("Use a path relative to the server root") for a name the exporter itself chose.
+`exportTextureFile` now prefixes "_" to such a file ("_aux.png") and to the last segment of its
+reference ("block/aux" -> "block/_aux"), before the case-insensitive uniqueness suffix of
+D-FIX-EXPORT-CASE, and reports `texture_renamed`. It does so on every platform, so an export made
+elsewhere still works on Windows. Other names are unchanged. Limit: the texture keeps its name in
+the model; only the exported file and reference change.
+
+**D-FIX-MINOR-COPY-JUMP — copy_keyframes keeps the wrap jump of a closed loop that does not return
+to its start value.** With an offset, a closed loop (keyframes at 0 and L) was copied as if
+value(0) == value(L): a 0 -> 180 -> 360 spin (wheels, propellers) copied with offset 0.25 got 270 at
+0, 0 at 0.25 and 180 at 0.75, so from 0 to 0.25 s the copy ran back from 270 to 0 instead of on to
+360 (180 degrees off at 0.125 s), with no warning; a whole-loop offset ended the copy on 0 instead
+of 360. Now, when the first data point at L differs from the one at 0 (text, number or constant
+Molang), the copy of the start keyframe, where the source wraps, gets two data points (pre = the
+value at L, post = the value at 0), the form Blockbench stores a jump in; a whole-loop offset ends
+on the source's L keyframe. The copy then plays source(t - offset) over the whole loop. Periodic
+tracks are stored as before. Limits: on a catmullrom start keyframe the jump is kept but warned
+(`anim.adjusted`): the curve next to it differs from the source, Blockbench's editor does not offer
+two data points there and its Bedrock export keeps one of them. If frame snapping moves another
+source keyframe onto the wrap time, that keyframe replaces the jump keyframe.
+
+**D-FIX-MINOR-COPY-BOUNDARY-INTERP — the keyframe rebuilt at 0 by a closed-loop copy takes the
+interpolation of its source segment.** It was a copy of the first source keyframe with the value
+replaced, so it took that keyframe's interpolation: with source 0 linear [0], 0.5 step [10], 1 [0]
+and offset 0.25, the copy got a linear keyframe of 10 at 0 and ramped from 10 to 0 over 0..0.25 s
+where the source holds 10 (up to 9 degrees off). It is now copied from the source keyframe that
+opens the segment containing the source time it stands for (the last one at or before it), so its
+interpolation (and bezier handles) follow that segment; the value is unchanged (`boundaryPoint`).
+Limit: on a bezier segment the opener's handles are kept as they are, not split.
+
+**D-FIX-MINOR-CACHE-IDENT — the model cache notices a same-size, same-mtime replacement.** The cache
+was keyed by (mtimeMs, size) only, so D-NODE's promise that if_revision checks the file ON DISK
+failed for a same-size replacement that keeps the mtime (an mtime-preserving copy, FAT/exFAT 2 s
+timestamps): the stale cached revision matched and a save overwrote the external change. The key is
+now (mtimeMs, size, ino, ctimeMs), from the stat that was already done; a replacement changes the
+inode or the ctime even when mtime and size are equal.
+
+**D-FIX-MINOR-JAVA-TEXTURE-BUDGET — Java import stops before embedding more than a file can hold.**
+Java import read every distinct texture link string, and importJava then built one base64 data URL
+per link: 40 links ("ns0:x" ... "ns39:x") to one 28 MiB PNG grew the heap by 1.5 GB and ended in
+INTERNAL "Invalid string length", although the saved .bbmodel could never hold them (the store
+refuses to write more than the max file size). Each resolved file is now read once, keyed by the
+guard's real path (realpath gives the on-disk case: links differing only by case share a key
+exactly when they name one file, also in a case-sensitive folder on Windows or macOS), and the
+import stops with LIMIT_EXCEEDED (hint --max-file-mb) as soon as the links would embed more base64
+than the max file size, before importJava runs. importJava now takes a texture's file by its link
+before its variable name (the variable name stays the fallback for callers that key files by
+variable): with {"a": "b", "x": "a"}, the variable "a" got the pixels of the file a.png linked by
+"x" instead of b.png, and the budget counted a file that was never embedded. Limit: the rest of the
+.bbmodel is not counted, so an import just under the cap can still fail later at save, with the
+store's own LIMIT_EXCEEDED.
+
+**D-FIX-MINOR-EXPORT-ATOMIC — overwrite:false exports cannot both win a race.** overwrite:false on
+exports checked existsSync and then wrote with overwrite:true, so two parallel exports to one "out"
+both succeeded and the second replaced the first, against D-INT-HEADLESS-TOOLS' FILE_EXISTS. The
+early check stays (nothing is written when any target exists); the writes now pass overwrite:false
+to the store, whose per-file lock makes check and write one step. Limit: a race on the second file
+of a multi-file export can leave the first written.
+
+**D-FIX-MINOR-HANDLERS — headless error and hint wording.** import_png on a directory returned
+INTERNAL: EISDIR; it is now INVALID_ARGUMENT naming the path. The "no animation to export" hint now
+names animation_edit, and for java models says they have no animation mode. README: an issue
+carries suggested_ops "when possible"; java.particle_texture carries suggested_texture_ops.
+
+**D-FIX-MINOR-PATCH-CANCEL — a failed live patch removes what it created before cancelling.**
+`Undo.cancelEdit(true)` restores only the initEdit save (updated and removed nodes, listed
+textures). Nodes made by `new Group().init()` / `OutlinerElement.fromSave` and textures made by
+`new Texture().add()` before a Blockbench exception were in no save: they stayed, Blockbench's
+`Outliner.loadJSON` re-added them at the root, and the agent's retry ("Nothing was changed. Retry")
+duplicated them (example: a model_edit adding a group "head" with a cube "eye" that fails on the
+cube left "head" at the root). The catch now removes the diff's added nodes and textures that exist,
+the way js/undo.js `save.load` does (children emptied first, since Group.remove also removes
+children that can be existing nodes moved in; then `remove(false)`; textures `remove(true)`), and
+then cancels. Limit: proven on the fake Blockbench only; the live check is in MANUAL_TEST.md §3.
+
+**D-FIX-MINOR-HTTP-CLOSING — nothing is served after the server decides to close.** The connection
+was marked closed only on 'close', so after a rejection or a `Connection: close` response, a
+complete request arriving before the client saw our FIN was parsed and run (example: a second POST
+written right after the first response ran its tool), its response was lost, and the write after
+`end()` reached onError (ERR_STREAM_WRITE_AFTER_END). The connection is now marked closing when it
+decides to end, and later bytes are ignored. Limit: a client that keeps sending after our FIN holds
+the socket as long as it keeps sending (the ignored bytes still reset the idle timeout); getting
+there takes a request the guard accepted, and keep-alive already lets such a client hold a socket.
+
+**D-FIX-MINOR-HTTP-HALFCLOSE — a client that half-closes after its request gets the response.**
+The `net` server used the default `allowHalfOpen: false`, so a client FIN ended our side at once:
+a request written and then half-closed (raw socket write + end, a 200 ms tool call) ran but its
+response was lost. The server now uses `allowHalfOpen: true`; after the client's FIN, the buffered
+requests are answered and then our side is ended. A FIN that arrives once a streamed body has
+written a chunk still closes the connection and aborts the request (a client that stopped reading;
+a stream that writes nothing would never notice otherwise). Limits: a client that leaves before the
+response starts, or before a stream's first chunk, is noticed at the next write or at the idle
+timeout (120 s) instead of at once, so its request's abort signal fires later. The production
+endpoint has no endless streams (stateless: GET is 405, POST SSE ends with the result).

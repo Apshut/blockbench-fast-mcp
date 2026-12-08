@@ -32,7 +32,8 @@ The goal is few model turns from idea to a valid, good-looking model.
 - **Texturing in a few calls.** `texture_edit` paints exact pixel art from palette rows and builds
   hue-shifted colour ramps, with an enlarged preview and optional UV overlay.
 - **Validation that fixes itself.** `model_validate` checks Minecraft Java and Bedrock rules plus
-  quality lints; each issue carries `suggested_ops` that go straight into `model_edit`.
+  quality lints; when possible, an issue carries `suggested_ops` that go straight into `model_edit` (or
+  `suggested_texture_ops` for `texture_edit`, as for the Java particle texture).
 - **Animation in plain words.** `animation_edit` creates animations and keys bones (rotation,
   position, scale; linear, catmullrom or step; Molang allowed) in one atomic batch;
   `copy_keyframes` with a time offset and `mirror` turns one leg into a whole walk cycle. The

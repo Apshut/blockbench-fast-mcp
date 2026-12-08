@@ -9,7 +9,8 @@
  * `texture.fromDataURL`, `texture.remove(true)`. Those calls are type-agnostic (cubes, meshes,
  * locators... all go through `fromSave`/`extend`), so no codec-rebuild fallback is needed. The only
  * change kind not patched is an unknown top-level project key; it is reported as a warning.
- * If anything throws, the edit is cancelled with `Undo.cancelEdit(true)` (project restored).
+ * If anything throws, the nodes and textures created so far are removed and the edit is cancelled
+ * with `Undo.cancelEdit(true)` (project restored).
  */
 import { BbmcpError, type BbTexture, type DocDiff, type ModelDoc } from '@bbmcp/core';
 import type { BlockbenchGlobals, LiveNode, LiveTexture, UndoAspects, UndoEntryLike } from './bb.js';
@@ -150,6 +151,7 @@ export function applyDiffToLive(bb: BlockbenchGlobals, req: PatchRequest): Patch
 
     bb.Canvas.updateAll();
   } catch (e) {
+    removeCreated(bb, diff);
     bb.Undo.cancelEdit(true);
     throw new BbmcpError('IO_ERROR', `Blockbench rejected the change: ${e instanceof Error ? e.message : String(e)}`, {
       hint: 'Nothing was changed. Retry; if it persists, report the ops that triggered it.',
@@ -162,6 +164,36 @@ export function applyDiffToLive(bb: BlockbenchGlobals, req: PatchRequest): Patch
     .filter((t): t is LiveTexture => t !== undefined);
   const entry = bb.Undo.finishEdit(req.label, aspects(liveAfter.elements, liveAfter.groups, texturesAfter));
   return { entry, warnings };
+}
+
+/**
+ * Removes the nodes and textures a failed patch had already created. `Undo.cancelEdit` only
+ * restores the initEdit save (updated and removed nodes, listed textures): new ones are in no save,
+ * so they would stay (its `Outliner.loadJSON` even re-adds them at the root) and the retry the
+ * agent is told to make would duplicate them. Done like js/undo.js `save.load` removes nodes missing
+ * from the restored save: children emptied first (they can be existing nodes that loadJSON moved in;
+ * the cancel puts those back), then `remove(false)` (no undo step, as for removed nodes below);
+ * textures with `remove(true)` (no undo step).
+ */
+function removeCreated(bb: BlockbenchGlobals, diff: DocDiff): void {
+  const uuids = bb.OutlinerNode.uuids;
+  for (const { uuid } of [...diff.added].reverse()) {
+    try {
+      const node = uuids[uuid];
+      if (!node) continue;
+      if (node.children) node.children.splice(0, node.children.length);
+      node.remove(false);
+    } catch {
+      // keep cancelling
+    }
+  }
+  for (const { data } of diff.textures.added) {
+    try {
+      findTexture(bb, data.uuid)?.remove(true);
+    } catch {
+      // keep cancelling
+    }
+  }
 }
 
 function patchTextures(bb: BlockbenchGlobals, diff: DocDiff, after: ModelDoc): void {

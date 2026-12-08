@@ -188,6 +188,45 @@ describe('bbmodel parse/serialize', () => {
   });
 });
 
+describe('parse repairs and limits (minor)', () => {
+  const base = () => ({
+    meta: { format_version: '5.0', model_format: 'free', box_uv: false },
+    elements: [{ uuid: 'e1', type: 'cube', name: 'c', from: [0, 0, 0], to: [1, 1, 1] }],
+    outliner: ['e1'],
+    textures: [
+      { uuid: 't1', name: 'a' },
+      { uuid: 't1', name: 'b' },
+      { uuid: 'e1', name: 'c' },
+    ],
+  });
+
+  it('gives a fresh uuid to a texture repeating another texture or a node', () => {
+    const { model, warnings } = parseBbmodel(base());
+    const ids = model.textures.map((t) => t.uuid);
+    expect(new Set(ids).size).toBe(3);
+    expect(ids[0]).toBe('t1');
+    expect(ids).not.toContain('e1');
+    expect(warnings.filter((w) => w.includes('duplicate uuid')).length).toBe(2);
+  });
+
+  it('reports an object nested too deeply as LIMIT_EXCEEDED, not a RangeError', () => {
+    const m: Record<string, unknown> = base();
+    let cur: Record<string, unknown> = {};
+    m.unknown_key = cur;
+    for (let i = 0; i < 20000; i++) {
+      const n: Record<string, unknown> = {};
+      cur.a = n;
+      cur = n;
+    }
+    try {
+      parseBbmodel(m);
+      expect.unreachable();
+    } catch (e) {
+      expect((e as BbmcpError).code).toBe('LIMIT_EXCEEDED');
+    }
+  });
+});
+
 describe('serializer fast path (perf)', () => {
   it('writes NaN/Infinity as 0 through the replacer and -0 as 0 natively', async () => {
     const { hasNonFinite, canonicalJson, serializeBbmodel } = await import('../src/bbmodel/serialize.js');

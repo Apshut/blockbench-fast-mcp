@@ -58,11 +58,16 @@ exist in Java models.
   `rename` for duplicates, `delete` for line/point cubes, `assign_texture` for unassigned faces,
   `set_uv` to shift an out-of-range UV rectangle that fits, `set_uv uv_offset` to re-derive box UV
   faces, `auto_uv per_face` for zero-area UVs, `set_pivot center`, `add_group`+`reparent` for Bedrock
-  root elements, `mirror` for a missing `_l`/`_r` partner. None for z-fighting, texel density,
-  floating, unused textures (not model ops).
+  root elements, `mirror` for a missing `_l`/`_r` partner, `auto_uv` at the median density for
+  texel density, and for z-fighting an `update` on the smaller cube that moves only its coplanar
+  sides 0.01 px inward (`move` 0.005 plus `grow` -0.005 per one-sided axis, `grow` -0.01 when both
+  sides are coplanar); a box UV cube is moved 0.01 px instead, or deflated with `set inflate` 0.01
+  lower when its pairs cover both sides of an axis, so its UV layout is kept. These ops add up or
+  repeat one value, so the ops of every issue can be pasted in one batch. None for floating; unused
+  textures get `suggested_texture_ops` (not model ops).
 - **Texel density** compares per-element medians against the model median (needs 3 measured
-  elements) and gives no op: `auto_uv` repacks islands, so applying it to one element could overlap
-  others. The message names the density to pass to `auto_uv`.
+  elements). Its `auto_uv` op repacks that element's islands, which could then overlap others';
+  the message names the density to pass to `auto_uv`.
 - **Bedrock box UV** is judged from `uv_offset` + cube size (that is all Bedrock stores); face-UV
   mismatches within 1 px are tolerated because Blockbench rounds box sizes.
 - `bedrock.bone_name_unique` is case-insensitive (Blockbench keys bones by lower-case name);

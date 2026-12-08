@@ -147,6 +147,13 @@ export function uniqueFileKey(base: string, taken: Set<string>): string {
   return key;
 }
 
+/**
+ * Windows device names, as the path guards refuse them as a path segment stem: node/path-guard.ts
+ * `RESERVED_DOS` (headless) and plugin desktop/paths.ts `RESERVED`, which also refuses com0/lpt0.
+ * Only the ASCII forms: the exporter's file names keep only [A-Za-z0-9_.-].
+ */
+const RESERVED_FILE_STEM = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
+
 /** PNG bytes of a texture (embedded or external), or undefined when the pixels are unavailable. */
 export function texturePngBytes(tex: BbTexture, opts: TextureImageOptions | undefined): { png?: Uint8Array; problem?: string } {
   const r = decodeTextureImage(tex, opts);
@@ -181,13 +188,22 @@ export function exportTextureFile(
     return null;
   }
   const base = stripExtension(tex.name.split(/[\\/]/).pop() || 'texture') || 'texture';
-  const wanted = base.replace(/[^\w.\-]/g, '_');
+  let wanted = base.replace(/[^\w.\-]/g, '_');
+  let renamed = ref;
+  // Windows reserves device names whatever the extension ("aux.png", "nul.v2.png"), and the path
+  // guards refuse them on Windows, so such a file could not be written there: prefix "_" to the
+  // file and to the last segment of its reference ("block/aux" -> "block/_aux"), on every platform
+  // so an export made elsewhere still works on Windows.
+  if (RESERVED_FILE_STEM.test(wanted.split('.')[0] ?? '')) {
+    wanted = '_' + wanted;
+    renamed = ref.replace(/[^/:]*$/, (last) => '_' + last);
+  }
   const key = uniqueFileKey(wanted, taken);
   const fileName = key + '.png';
-  if (key === wanted) return { fileName, ref, png };
+  if (key === wanted && renamed === ref) return { fileName, ref, png };
   // The file got a suffix ("stone_2"): the reference must point at the renamed file.
-  const renamed = ref + key.slice(wanted.length);
-  lossy.note('texture_renamed', 'texture file names must be unique ignoring case, so the file and its reference were renamed', `"${tex.name}" written as ${fileName} (${renamed})`);
+  renamed += key.slice(wanted.length);
+  lossy.note('texture_renamed', 'texture file names must be unique ignoring case and must not be a Windows device name (aux, con, nul, com1...), so the file and its reference were renamed', `"${tex.name}" written as ${fileName} (${renamed})`);
   return { fileName, ref: renamed, png };
 }
 

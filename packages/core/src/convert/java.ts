@@ -3,6 +3,7 @@
  * (js/formats/java/java_block.ts, see docs/SOURCES.md) and the Minecraft Wiki "Model" page.
  */
 import { formatProjectKeys, newTextureRecord } from '../bbmodel/defaults.js';
+import { checkJsonDepth } from '../bbmodel/parse.js';
 import {
   BBMODEL_FORMAT_VERSION,
   FACE_NAMES,
@@ -319,6 +320,9 @@ function defaultFaceUv(face: FaceName, from: Vec3, to: Vec3): [number, number, n
  */
 export function importJava(json: unknown, opts: { name: string; textures?: Record<string, Uint8Array> }): ImportResult {
   if (!isRecord(json)) parseError('A Java model must be a JSON object.', 'Pass the parsed content of a model .json file.');
+  // Before the structuredClone copies of display, overrides and unknown keys below, which recurse:
+  // a key nested a few thousand deep would overflow the stack (an INTERNAL RangeError).
+  checkJsonDepth(json);
   if (json['elements'] === undefined && json['parent'] === undefined && json['textures'] === undefined && json['display'] === undefined) {
     parseError('This JSON is not a Java block/item model (no elements, parent, textures or display).');
   }
@@ -457,7 +461,10 @@ function importTextures(
     const rest = link.includes(':') ? link.slice(link.indexOf(':') + 1) : link;
     const parts = rest.replace(/\\/g, '/').split('/');
     const name = parts.pop() || key;
-    const bytes = files?.[key] ?? files?.[link];
+    // The link first: it names the file (headless passes files keyed by link). With {a: "b", x: "a"}
+    // the variable "a" looked up files["a"] first and got the pixels of the file linked by "x".
+    // The variable name is the fallback, for callers that key the files by variable.
+    const bytes = files?.[link] ?? files?.[key];
     const rec = newTextureRecord(name, { width: resW, height: resH, uvWidth: resW, uvHeight: resH, id: key });
     rec.folder = parts.join('/');
     rec.namespace = ns;
@@ -472,7 +479,9 @@ function importTextures(
     }
     return doc.textureIndex(doc.addTexture(rec));
   };
-  // Real textures first (so aliases and "particle" can point at them), "particle" last.
+  // Real textures first (so aliases and "particle" can point at them), then "particle", then the
+  // aliases: an alias may point at "particle" ({particle: "block/stone", side: "#particle"}), so
+  // the particle texture must exist before the aliases are resolved.
   const keys = [...links.keys()].filter((k) => k !== 'particle');
   for (const key of keys) {
     const link = links.get(key)!;
@@ -484,13 +493,6 @@ function importTextures(
     }
     index.set(key, idx);
   }
-  for (const key of keys) {
-    const link = links.get(key)!;
-    if (!link.startsWith('#')) continue;
-    const target = resolve(key);
-    const idx = byLink.get(target) ?? index.get(target.replace(/^#/, ''));
-    if (idx !== undefined) index.set(key, idx);
-  }
   if (links.has('particle')) {
     const link = resolve('particle');
     let idx = byLink.get(link) ?? index.get(link.replace(/^#/, ''));
@@ -500,6 +502,13 @@ function importTextures(
     }
     index.set('particle', idx);
     doc.updateTexture(doc.model.textures[idx]!.uuid, { particle: true });
+  }
+  for (const key of keys) {
+    const link = links.get(key)!;
+    if (!link.startsWith('#')) continue;
+    const target = resolve(key);
+    const idx = byLink.get(target) ?? index.get(target.replace(/^#/, ''));
+    if (idx !== undefined) index.set(key, idx);
   }
   return index;
 }

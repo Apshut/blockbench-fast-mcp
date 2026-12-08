@@ -29,15 +29,16 @@ const copyWarnings = (r: { warnings: Array<{ message: string }> }) => r.warnings
  * Largest |copy(T) - sign * source(T - offset)| over a cycle, on one rotation axis. Loop: the
  * source time wraps into [0, L); otherwise T runs over [offset, offset + L].
  */
-function phaseError(doc: ModelDoc, offset: number, opts: { axis?: number; sign?: number; loop?: boolean } = {}): number {
+function phaseError(doc: ModelDoc, offset: number, opts: { axis?: number; sign?: number; loop?: boolean; mid?: boolean } = {}): number {
   const anim = resolveAnimation(doc, 'a');
   const L = anim.length;
   const axis = opts.axis ?? 0, sign = opts.sign ?? 1, loop = opts.loop ?? true;
   const src = doc.resolve('leg_l'), dst = doc.resolve('leg_r');
   let worst = 0;
-  for (let i = 0; i <= 48; i++) {
-    // Loop: 0 .. L, so both rebuilt boundary keyframes (0 and L) are reached.
-    const T = loop ? (i / 48) * L : offset + (i / 48) * (L - offset);
+  for (let i = 0; i <= (opts.mid ? 47 : 48); i++) {
+    // Loop: 0 .. L, so both rebuilt boundary keyframes (0 and L) are reached; `mid`: halfway between those samples.
+    const f = (opts.mid ? i + 0.5 : i) / 48;
+    const T = loop ? f * L : offset + f * (L - offset);
     const s = loop ? (((T - offset) % L) + L) % L : T - offset;
     const copy = evaluatePose(doc, anim, T).pose.get(dst)!.rotation[axis]!;
     const expected = sign * evaluatePose(doc, anim, s).pose.get(src)!.rotation[axis]!;
@@ -138,6 +139,53 @@ describe('copy_keyframes offset: Molang follows the shifted time', () => {
       { op: 'copy_keyframes', from: 'leg_l', to: 'leg_r', offset: 0.5 },
     ]);
     expect(copyWarnings(r)).toEqual([expect.stringContaining('query.life_time is copied unchanged')]);
+  });
+});
+
+describe('copy_keyframes offset on a closed loop: wrap point and boundary interpolation', () => {
+  const SPIN = [{ time: 0, value: [0, 0, 0] }, { time: 0.5, value: [180, 0, 0] }, { time: 1, value: [360, 0, 0] }];
+
+  it('a track that does not return to its start (0 -> 360 spin) jumps where the source wraps', () => {
+    for (const offset of [0.25, 0.5, -0.25, 0.75, 1]) {
+      const r = run(mob(), [
+        { op: 'create_animation', name: 'a', length: 1 },
+        { op: 'set_keyframes', bone: 'leg_l', rotation: SPIN },
+        { op: 'copy_keyframes', from: 'leg_l', to: 'leg_r', offset },
+      ]);
+      // Samples between frames: at the wrap time itself both sides (0 and 360) are the source.
+      expect(phaseError(r.doc, offset, { mid: true })).toBeLessThan(1e-6);
+      expect(copyWarnings(r)).toEqual([]);
+    }
+  });
+
+  it('stores the jump as a two-point keyframe (pre = value at the length, post = value at 0), mirrored too', () => {
+    const r = run(mob(), [
+      { op: 'create_animation', name: 'a', length: 1 },
+      { op: 'set_keyframes', bone: 'leg_l', rotation: SPIN.map((k) => ({ time: k.time, value: [0, k.value[0]!, 0] })) },
+      { op: 'copy_keyframes', from: 'leg_l', to: 'leg_r', offset: 0.25, mirror: true },
+    ]);
+    const jump = keys(r.doc, 'leg_r').find((k) => k['time'] === 0.25)!;
+    expect(jump['data_points'].map((p: Json) => p['y'])).toEqual(['-360', '0']);
+    expect(phaseError(r.doc, 0.25, { axis: 1, sign: -1, mid: true })).toBeLessThan(1e-6);
+  });
+
+  it('warns when the jump falls on a catmullrom keyframe (curve and Bedrock export cannot follow it)', () => {
+    const r = run(mob(), [
+      { op: 'create_animation', name: 'a', length: 1 },
+      { op: 'set_keyframes', bone: 'leg_l', interpolation: 'catmullrom', rotation: SPIN },
+      { op: 'copy_keyframes', from: 'leg_l', to: 'leg_r', offset: 0.25 },
+    ]);
+    expect(copyWarnings(r)).toEqual([expect.stringContaining('rotation jumps at 0.25 s (where the source wraps) on a catmullrom keyframe')]);
+  });
+
+  it('the keyframe rebuilt at 0 takes the interpolation of the source segment it falls in', () => {
+    const r = run(mob(), [
+      { op: 'create_animation', name: 'a', length: 1 },
+      { op: 'set_keyframes', bone: 'leg_l', rotation: [{ time: 0, value: [0, 0, 0] }, { time: 0.5, value: [10, 0, 0], interpolation: 'step' }, { time: 1, value: [0, 0, 0] }] },
+      { op: 'copy_keyframes', from: 'leg_l', to: 'leg_r', offset: 0.25 },
+    ]);
+    expect(keys(r.doc, 'leg_r').map((k) => [k['time'], k['interpolation']])).toEqual([[0, 'step'], [0.25, 'linear'], [0.75, 'step'], [1, 'step']]);
+    expect(phaseError(r.doc, 0.25, { mid: true })).toBeLessThan(1e-6);
   });
 });
 

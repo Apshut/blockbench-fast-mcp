@@ -35,8 +35,9 @@ writes and by reading through one handle), and hard links to outside files (the 
 write access to the root already). Cross-process locking is not provided (`ifRevision` is the guard).
 
 ## Model store: notes
-- Cache keyed by canonical path, validated against `(mtimeMs, size)` on every load (one `stat`);
-  bounded to 32 entries / 128 MiB of file bytes, oldest evicted. Doc objects are shared: clone first.
+- Cache keyed by canonical path, validated against `(mtimeMs, size, ino, ctimeMs)` on every load
+  (one `stat`); bounded to 32 entries / 128 MiB of file bytes, oldest evicted. Doc objects are
+  shared: clone first.
 - Limits: the file size is checked from the open handle's `fstat` before reading (so `JSON.parse`
   never sees more than `maxFileBytes`); `parseLimits` (depth, nodes, textures) are checked in
   `ModelDoc.parse` AFTER `JSON.parse` (V8's JSON.parse is not recursive, so depth cannot overflow the

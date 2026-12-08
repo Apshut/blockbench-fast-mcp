@@ -406,7 +406,7 @@ export class ModelDoc {
    *   INVALID_ARGUMENT for an empty address.
    */
   resolve(address: string, labels?: Readonly<Record<string, string>>): string {
-    const a = address.trim();
+    const a = trimAddress(address);
     if (!a) throw new BbmcpError('INVALID_ARGUMENT', 'Empty node address.', { hint: 'Use a short id, a unique name, a name path from the top level like "root/body/head", or "$label".' });
 
     if (a.startsWith('$')) {
@@ -433,24 +433,35 @@ export class ModelDoc {
     if (prefixed) return prefixed;
 
     const anchored = a.startsWith('/');
-    const segs = splitPath(anchored ? a.slice(1) : a);
+    const segs = parsePath(anchored ? a.slice(1) : a);
     if (segs.length === 1 && !anchored) {
-      const hits = d.byName.get(segs[0]!) ?? [];
+      const s0 = segs[0]!;
+      // "leg[1]" printed for a duplicated top-level "leg" is that index, not a node literally named
+      // "leg[1]" somewhere else: the walk below resolves it.
+      const topSame = s0.index === undefined ? 0 : this._model.outliner.filter((e) => this.recs.get(entryUuid(e))?.data.name === s0.name).length;
+      const topIndexed = topSame > 1 && s0.index! >= 1 && s0.index! <= topSame;
+      const hits = topIndexed ? [] : d.byName.get(s0.text) ?? [];
       if (hits.length === 1) return hits[0]!;
       if (hits.length > 1) {
-        throw new BbmcpError('AMBIGUOUS', `${hits.length} nodes are named "${segs[0]}".`, {
+        throw new BbmcpError('AMBIGUOUS', `${hits.length} nodes are named "${s0.text}".`, {
           hint: 'Use one of the full paths or ids below.',
-          candidates: hits.map((u) => d.path.get(u)!),
+          // A top-level node's path is its bare name, ambiguous again here: anchor it with "/".
+          candidates: hits.map((u) => (this.recs.get(u)!.parent === null ? '/' : '') + d.path.get(u)!),
         });
       }
     }
     let level = this._model.outliner;
     let current: string | null = null;
     for (let i = 0; i < segs.length; i++) {
-      const seg = segs[i]!;
+      const ps = segs[i]!;
+      const seg = ps.text;
       const kids = level.map(entryUuid);
-      const exact = kids.filter((u) => this.recs.get(u)!.data.name === seg);
-      let hit: string | undefined;
+      // An unescaped "[k]" is the index of a duplicated name (the path pathOf prints): it wins when
+      // that name has duplicates, so a sibling literally named "leg[1]" cannot capture "leg[1]".
+      const same = ps.index === undefined ? [] : kids.filter((u) => this.recs.get(u)!.data.name === ps.name);
+      const byIndex = ps.index !== undefined && same.length > 1 && ps.index >= 1 && ps.index <= same.length ? same[ps.index - 1] : undefined;
+      const exact = byIndex ? [] : kids.filter((u) => this.recs.get(u)!.data.name === seg);
+      let hit: string | undefined = byIndex;
       if (exact.length === 1) hit = exact[0];
       else if (exact.length > 1) {
         throw new BbmcpError('AMBIGUOUS', `${exact.length} siblings are named "${seg}"${current ? ` under "${d.path.get(current)}"` : ' at root'}.`, {
@@ -458,12 +469,7 @@ export class ModelDoc {
           candidates: exact.map((u) => d.path.get(u)!),
         });
       } else {
-        const m = /^(.*)\[(\d+)\]$/.exec(seg);
-        if (m) {
-          const same = kids.filter((u) => this.recs.get(u)!.data.name === m[1]);
-          const k = Number(m[2]);
-          if (k >= 1 && k <= same.length) hit = same[k - 1];
-        }
+        if (ps.index !== undefined && ps.index >= 1 && ps.index <= same.length) hit = same[ps.index - 1];
       }
       if (!hit) {
         const where = current ? `under "${d.path.get(current)}"` : 'at root';
@@ -496,7 +502,7 @@ export class ModelDoc {
    * (D-PATHS), and the bedrock_entity template puts everything under one "root" bone, so the short
    * form is a common miss; listing the full paths lets the agent retry with the right one.
    */
-  private endingWith(segs: readonly string[], max = 5): string[] {
+  private endingWith(segs: readonly PathSeg[], max = 5): string[] {
     const d = this.d();
     const out: string[] = [];
     for (const u of d.order) {
@@ -511,7 +517,7 @@ export class ModelDoc {
         const name = r.data.name;
         // The segment as typed: plain name, or name + "[k]" when it has same-named siblings.
         const indexed = name + d.seg.get(cur)!.slice(escapeSeg(name).length);
-        ok = segs[k] === name || segs[k] === indexed;
+        ok = segs[k]!.text === name || segs[k]!.text === indexed;
         cur = r.parent;
       }
       if (ok && cur) out.push(u);
@@ -524,13 +530,13 @@ export class ModelDoc {
    * Full paths of the children close to the last segment (`nearestNames`) of the nodes whose path
    * ends with all the other segments, below the top level: "root/body/tail" for "body/tial".
    */
-  private nearChildPaths(segs: readonly string[]): string[] {
+  private nearChildPaths(segs: readonly PathSeg[]): string[] {
     const d = this.d();
     const out: string[] = [];
     for (const p of this.endingWith(segs.slice(0, -1))) {
       const kids = this.recs.get(p)!.onode?.children.map(entryUuid) ?? [];
       const bySeg = new Map(kids.map((u) => [d.seg.get(u)!, u] as const));
-      for (const n of nearestNames(segs[segs.length - 1]!, bySeg.keys())) out.push(d.path.get(bySeg.get(n)!)!);
+      for (const n of nearestNames(segs[segs.length - 1]!.text, bySeg.keys())) out.push(d.path.get(bySeg.get(n)!)!);
     }
     return out;
   }
@@ -967,6 +973,32 @@ export class ModelDoc {
     return out;
   }
 
+  /**
+   * Lets an element hold outliner children (Blockbench 5 armatures and other `parent` types):
+   * `addElement` stores an element as a plain outliner entry, which cannot; this swaps that entry
+   * for an outliner node `{uuid, isOpen, children: []}` and re-indexes (D-FIX-MINOR-CONTAINER-COPY).
+   * No-op when the element already has a node. @throws BbmcpError NOT_FOUND
+   */
+  makeElementContainer(uuid: string, isOpen = true): void {
+    const node = this.getNode(uuid);
+    if (node.kind === 'group') return;
+    const swap = (list: BbOutlinerEntry[]): boolean => {
+      for (let k = 0; k < list.length; k++) {
+        const e = list[k]!;
+        if (e === uuid) {
+          list[k] = { uuid, isOpen, children: [] };
+          return true;
+        }
+        if (typeof e !== 'string' && swap(e.children)) return true;
+      }
+      return false;
+    };
+    if (swap(this._model.outliner)) {
+      this.rebuildRecs();
+      this.touch();
+    }
+  }
+
   // ---------------------------------------------------------------- internals
 
   private rebuildRecs(): void {
@@ -1221,24 +1253,81 @@ function stripExt(name: string): string {
 
 /** Escapes a node name for use as a path segment (`\` → `\\`, `/` → `\/`). */
 export function escapeSeg(name: string): string {
-  return name.replace(/\\/g, '\\\\').replace(/\//g, '\\/');
+  // "[" "]" are escaped so a literal "leg[1]" never reads as the index of "leg"; whitespace at
+  // either end is escaped so trimming cannot change a name; an empty name is `\0` so its segment
+  // is never empty (an empty segment collapsed to the parent).
+  if (name === '') return '\\0';
+  return name
+    .replace(/[\\/[\]]/g, '\\$&')
+    .replace(/^\s|\s$/g, (c) => '\\' + c);
+}
+
+interface PathSeg {
+  /** The segment unescaped, as typed (including a `[k]` suffix). */
+  text: string;
+  /** The unescaped name without an unescaped `[k]` suffix. */
+  name: string;
+  /** The 1-based index of an unescaped `[k]` suffix. */
+  index?: number;
+}
+
+/** Parses a path into segments, keeping which `[k]` suffix was unescaped. Empty segments are dropped. */
+function parsePath(path: string): PathSeg[] {
+  const out: PathSeg[] = [];
+  let toks: Array<{ c: string; esc: boolean }> = [];
+  const join = (a: number, b: number) => toks.slice(a, b).map((t) => t.c).join('');
+  const flush = () => {
+    if (toks.length) {
+      let n = toks.length;
+      let index: number | undefined;
+      if (n >= 3 && !toks[n - 1]!.esc && toks[n - 1]!.c === ']') {
+        let j = n - 2;
+        while (j >= 0 && !toks[j]!.esc && /[0-9]/.test(toks[j]!.c)) j--;
+        if (j < n - 2 && j >= 0 && !toks[j]!.esc && toks[j]!.c === '[') {
+          index = Number(join(j + 1, n - 1));
+          n = j;
+        }
+      }
+      out.push({ text: join(0, toks.length), name: join(0, n), ...(index === undefined ? {} : { index }) });
+    }
+    toks = [];
+  };
+  for (let i = 0; i < path.length; i++) {
+    const c = path[i]!;
+    if (c === '\\' && i + 1 < path.length) {
+      const nx = path[i + 1]!;
+      const after = path[i + 2];
+      // `\0` alone in a segment (then "/", "[" or the end) is the empty name.
+      if (nx === '0' && toks.length === 0 && (after === undefined || after === '/' || after === '[')) {
+        i++;
+        if (after === '[') toks.push({ c: '', esc: true });
+        else out.push({ text: '', name: '' });
+        continue;
+      }
+      toks.push({ c: nx, esc: true });
+      i++;
+    } else if (c === '/') flush();
+    else toks.push({ c, esc: false });
+  }
+  flush();
+  return out;
 }
 
 /** Splits a path on unescaped `/` and unescapes segments. Empty segments are dropped. */
 export function splitPath(path: string): string[] {
-  const out: string[] = [];
-  let cur = '';
-  for (let i = 0; i < path.length; i++) {
-    const c = path[i]!;
-    if (c === '\\' && i + 1 < path.length) {
-      cur += path[++i];
-    } else if (c === '/') {
-      if (cur) out.push(cur);
-      cur = '';
-    } else cur += c;
+  return parsePath(path).map((s) => s.text);
+}
+
+/** `trim()` that keeps whitespace escaped by a backslash at the end ("head\ "). */
+function trimAddress(a: string): string {
+  let end = a.length;
+  while (end > 0 && /\s/.test(a[end - 1]!)) {
+    let bs = 0;
+    while (end - 2 - bs >= 0 && a[end - 2 - bs] === '\\') bs++;
+    if (bs % 2 === 1) break;
+    end--;
   }
-  if (cur) out.push(cur);
-  return out;
+  return a.slice(0, end).trimStart();
 }
 
 /**

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ModelDoc } from '../../src/index.js';
@@ -185,6 +185,22 @@ describe('save', () => {
     const later = new Date(Date.now() + 5000);
     utimesSync(join(sb.root, 'm.bbmodel'), later, later);
     await expectCode(store.save('m.bbmodel', variant(2), { ifRevision: first.revision }), 'REVISION_MISMATCH');
+  });
+
+  it('ifRevision sees a same-size replacement that keeps the mtime (ino/ctime in the cache check)', async () => {
+    const { sb, store } = await setup();
+    const file = join(sb.root, 'm.bbmodel');
+    writeFileSync(file, lanternText);
+    const whole = new Date(Math.floor(Date.now() / 1000) * 1000 - 5000); // a coarse timestamp survives a round trip exactly
+    utimesSync(file, whole, whole);
+    const first = await store.load('m.bbmodel');
+    const old = statSync(file);
+    const other = lanternText.replace('lantern', 'lanterX');
+    expect(other.length).toBe(lanternText.length);
+    writeFileSync(file, other);
+    utimesSync(file, old.atime, old.mtime); // mtime and size identical to the cached ones
+    await expectCode(store.save('m.bbmodel', variant(2), { ifRevision: first.revision }), 'REVISION_MISMATCH');
+    expect(readFileSync(file, 'utf8')).toBe(other);
   });
 
   it('serializes concurrent saves of one file (no torn writes, no temp debris)', async () => {

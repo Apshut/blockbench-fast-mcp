@@ -145,6 +145,63 @@ describe('applyDiffToLive', () => {
     expect(world.undo.finish).toHaveLength(0);
   });
 
+  it('removes the nodes and textures created before Blockbench threw, before cancelling', () => {
+    // The cancel only restores what initEdit saved; nodes and textures new in the batch are in no
+    // save, so they would stay and a retry would duplicate them.
+    const world = createFakeBlockbench();
+    const { before, after, diff } = scenario();
+    loadDoc(world, before);
+    const atCancel: Array<{ tree: string[]; textures: string[]; groups: number }> = [];
+    const cancel = world.bb.Undo.cancelEdit.bind(world.bb.Undo);
+    world.bb.Undo.cancelEdit = (revert?: boolean) => {
+      atCancel.push({ tree: world.tree(), textures: world.bb.Texture.all.map((t) => t.uuid), groups: world.bb.Group.all.length });
+      cancel(revert);
+    };
+    // Throws once the texture, the new group "head" and its child "eye" exist (the second added node).
+    const fromSave = world.bb.OutlinerElement.fromSave.bind(world.bb.OutlinerElement);
+    world.bb.OutlinerElement.fromSave = (data: Record<string, unknown>, keep: boolean) => {
+      fromSave(data, keep);
+      throw new Error('boom');
+    };
+    expect(() => applyDiffToLive(world.bb, { before, after, diff, label: 'x' })).toThrow(BbmcpError);
+    expect(atCancel).toEqual([{ tree: ['body', 'body/a', 'body/b', 'c'], textures: [T1], groups: 1 }]);
+    expect(world.bb.OutlinerNode.uuids[G2]).toBeUndefined();
+    expect(world.bb.OutlinerNode.uuids[C4]).toBeUndefined();
+  });
+
+  it('keeps existing nodes that a failed patch had moved into a new group', () => {
+    const world = createFakeBlockbench();
+    const before = beforeDoc();
+    const after = before.clone();
+    after.addGroup({ name: 'head', origin: [0, 4, 0] }, { uuid: G2 });
+    after.reparent(C3, G2);
+    after.addCube({ name: 'eye', from: [1, 5, -1], to: [2, 6, 0] }, { parent: G2, uuid: C4 });
+    loadDoc(world, before);
+    const diff: DocDiff = {
+      added: [
+        { uuid: G2, kind: 'group', parent: null, index: 1, data: after.node(G2)!.data },
+        { uuid: C4, kind: 'element', parent: G2, index: 1, data: after.node(C4)!.data },
+      ] as DocDiff['added'],
+      removed: [],
+      updated: [],
+      moved: [{ uuid: C3, parent: G2, index: 0 }],
+      textures: { added: [], removed: [], updated: [] },
+      project: {},
+    };
+    // Fails after the outliner pass: "c" is now a child of the new group.
+    world.bb.Canvas.updateAll = () => {
+      throw new Error('boom');
+    };
+    expect(() => applyDiffToLive(world.bb, { before, after, diff, label: 'x' })).toThrow(BbmcpError);
+    expect(world.bb.OutlinerNode.uuids[G2]).toBeUndefined();
+    expect(world.bb.OutlinerNode.uuids[C4]).toBeUndefined();
+    // Not removed with the new group (Blockbench's cancel puts it back in place; this fake's cancel
+    // only records the call).
+    expect(world.bb.OutlinerNode.uuids[C3]).toBeDefined();
+    expect(world.bb.Outliner.elements.map((e) => e.name).sort()).toEqual(['a', 'b', 'c']);
+    expect(world.undo.cancelled).toEqual([true]);
+  });
+
   it('reports project keys it cannot apply', () => {
     const world = createFakeBlockbench();
     const before = beforeDoc();

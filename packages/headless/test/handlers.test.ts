@@ -3,10 +3,10 @@
  * CLI parsing, open_in_desktop (injected launcher: never starts a real app), import with texture
  * lookup, texture import_png, compare:"previous", inline export, FILE_EXISTS, render defaults.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createImage, encodePng } from '@bbmcp/core';
+import { createImage, dataUrlToImage, encodePng } from '@bbmcp/core';
 import { HELP, candidatePaths, findBlockbench, parseArgs, registryCandidates, type LaunchEnv } from '../src/index.js';
 import { connectInMemory, imagesOf, pngSize, structured, tempRoot, textOf } from './helpers.js';
 
@@ -201,6 +201,85 @@ describe('headless tools', () => {
     expect(JSON.stringify(structured(res))).not.toContain('texture_missing');
     const insp = await call('model_inspect', { file: 'assets/demo/models/block/crate.bbmodel', detail: 'summary' });
     expect(structured<{ textures: Array<{ width: number }> }>(insp).textures[0]!.width).toBe(16);
+  });
+
+  describe('minor handler defects (D-FIX-MINOR-HANDLERS)', () => {
+    /** An incompressible PNG of a few KiB (a seeded generator keeps the size stable). */
+    const noisePng = (seed: number) => {
+      const img = createImage(40, 40, [0, 0, 0, 255]);
+      let x = seed * 2654435761;
+      for (let i = 0; i < img.data.length; i++) {
+        x = (Math.imul(x, 1103515245) + 12345) >>> 0;
+        img.data[i] = x >>> 24;
+      }
+      return encodePng(img);
+    };
+    const javaJson = (links: string[]) => ({
+      textures: Object.fromEntries(links.map((l, i) => [`t${i}`, l])),
+      elements: [{ from: [0, 0, 0], to: [4, 4, 4], faces: { north: { texture: '#t0', uv: [0, 0, 4, 4] } } }],
+    });
+
+    it('refuses links that would embed more PNG data than the file cap, before building the model', async () => {
+      const { call, root } = await setup({ maxFileMb: 0.1 }); // file cap 104 857 B
+      const one = noisePng(1);
+      expect(one.length).toBeGreaterThan(5000);
+      expect(one.length).toBeLessThan(10_000);
+      writeFileSync(join(root, 'x.png'), one);
+      // Every link is its own texture with the PNG embedded as base64: 4 links fit, 40 cannot.
+      writeFileSync(join(root, 'few.json'), JSON.stringify(javaJson(Array.from({ length: 4 }, (_, i) => `ns${i}:x`))));
+      const ok = await call('model_convert', { action: 'import', format: 'java_block', source: 'few.json' });
+      expect(ok.isError).toBeFalsy();
+      writeFileSync(join(root, 'same.json'), JSON.stringify(javaJson(Array.from({ length: 40 }, (_, i) => `ns${i}:x`))));
+      const big = await call('model_convert', { action: 'import', format: 'java_block', source: 'same.json' });
+      expect(code(big)).toBe('LIMIT_EXCEEDED');
+      expect(textOf(big)).toContain('texture links'); // refused before the import, not by the later save cap
+    });
+
+    it('keeps two texture files that differ only by case apart on a case-sensitive root', async (ctx) => {
+      const { call, root } = await setup();
+      writeFileSync(join(root, 'Stone.png'), encodePng(createImage(16, 16, [200, 40, 40, 255])));
+      writeFileSync(join(root, 'stone.png'), encodePng(createImage(16, 16, [40, 40, 200, 255])));
+      if (readdirSync(root).filter((f) => f.toLowerCase() === 'stone.png').length < 2) return ctx.skip(); // case-insensitive file system
+      writeFileSync(join(root, 'c.json'), JSON.stringify(javaJson(['Stone', 'stone'])));
+      const res = await call('model_convert', { action: 'import', format: 'java_block', source: 'c.json' });
+      expect(res.isError, textOf(res)).toBeFalsy();
+      // The pixels, not the count: a shared (case-folded) read would give both textures the red of Stone.png.
+      const saved = JSON.parse(readFileSync(join(root, 'c.bbmodel'), 'utf8')) as { textures: Array<{ name: string; source: string }> };
+      const firstPixel = (i: number) => Array.from(dataUrlToImage(saved.textures[i]!.source).data.slice(0, 4));
+      expect(saved.textures).toHaveLength(2);
+      // Whatever the texture order: one red (Stone.png) and one blue (stone.png), never red twice.
+      expect([firstPixel(0), firstPixel(1)].map((p) => p.join(',')).sort()).toEqual(['200,40,40,255', '40,40,200,255']);
+    });
+
+    it('refuses an export to a target a parallel call just created (overwrite:false is atomic)', async () => {
+      const { call } = await setup();
+      await call('model_create', { file: 'm.bbmodel', template: 'generic' });
+      const png = () => call('model_convert', { file: 'm.bbmodel', format: 'png', out: 'r.png', render: { size: 64 } });
+      const codes = (await Promise.all([png(), png(), png()])).map((r) => (r.isError ? code(r) : 'ok'));
+      expect(codes.filter((c) => c === 'ok')).toHaveLength(1);
+      expect(codes.filter((c) => c === 'FILE_EXISTS')).toHaveLength(2);
+    });
+
+    it('answers import_png on a directory with INVALID_ARGUMENT naming the path', async () => {
+      const { call, root } = await setup();
+      await call('model_create', { file: 'm.bbmodel', template: 'java_block' });
+      mkdirSync(join(root, 'pics'));
+      const res = await call('texture_edit', { file: 'm.bbmodel', ops: [{ op: 'import_png', path: 'pics', replace: 'm' }] });
+      expect(code(res)).toBe('INVALID_ARGUMENT');
+      expect(textOf(res)).toContain('pics');
+    });
+
+    it('points an animation-less export at animation_edit (and says Java has no animation mode)', async () => {
+      const { call } = await setup();
+      await call('model_create', { file: 'g.bbmodel', template: 'generic' });
+      const gen = await call('model_convert', { file: 'g.bbmodel', format: 'bedrock_animation', inline: true });
+      expect(code(gen)).toBe('NOT_FOUND');
+      expect(textOf(gen)).toContain('animation_edit');
+      await call('model_create', { file: 'j.bbmodel', template: 'java_block' });
+      const java = await call('model_convert', { file: 'j.bbmodel', format: 'bedrock_animation', inline: true });
+      expect(textOf(java)).toContain('no animation mode');
+      expect(textOf(java)).not.toContain('animation_edit');
+    });
   });
 
   it('validate suggestions apply unchanged through model_edit', async () => {

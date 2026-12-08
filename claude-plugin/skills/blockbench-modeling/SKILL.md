@@ -211,7 +211,7 @@ Run in ONE turn: `model_render` (sheet), `model_render {silhouette: true}`, `mod
 |---|---|
 | Faces render as untextured placeholders | `assign_texture {target: "all", texture: "<name>"}` or the validator's `suggested_ops`. |
 | Texture lands in the wrong place | `model_render {uv: true}`; correct `faces.*.uv` (Java) or `uv_offset` (Bedrock). |
-| `lint.z_fighting` (coplanar faces overlap) | Make one part really stick out (1 px, or 0.5 px for trims), or hide the covered face (`texture: null` on that face). Avoid tiny offsets. |
+| `lint.z_fighting` (coplanar faces overlap) | The validator's `suggested_ops` move or shrink the smaller cube by 0.01 px so its coplanar faces sit inside the other cube (UV layout kept); paste them when those faces should be hidden. If it should show, make the part really stick out instead (1 px, or 0.5 px for trims), or hide the covered face (`texture: null`). |
 | A mirrored group lands in the wrong place | It was classified as one-sided: create the part after the tree with `add_cube {parent: "<straddling group>"}` or keep it under a straddling parent. |
 | Error `NOT_FOUND (op N)` | Use one of the listed candidates (paths are `group/child`). |
 | A limb swings around the wrong point | Its group's pivot is not at the joint: `model_edit set_pivot {target: "leg_l", origin: [x, y, z]}` (or `"top_center"`), then re-render the pose. |

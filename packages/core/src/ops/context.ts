@@ -51,6 +51,15 @@ export class BatchContext {
   readonly touched = new Set<string>();
   readonly removed: Array<{ uuid: string; path: string }> = [];
   readonly changes: PendingChange[] = [];
+  /** Index of the op being applied (set by applyOps); used to say which op deleted a node. */
+  opIndex = 0;
+  /** Nodes removed by this batch → index of the op that removed them. */
+  private readonly deletedBy = new Map<string, number>();
+  /** Per node of a format without bone rig: the op that last changed its group rotation. */
+  readonly rotationOp = new Map<string, number>();
+  /** Last group rotation seen per node (JSON), to detect which op changed it. */
+  readonly lastRotation = new Map<string, string | undefined>();
+  private opTouched = new Set<string>();
   /**
    * Side effects the agent did not ask for explicitly (implicit texture/resolution growth when a
    * created element's faces are packed). Reported as `edit.*` warnings (agent-UX F2).
@@ -159,12 +168,25 @@ export class BatchContext {
   /** Resolves a NodeRef (see ModelDoc.resolve) with fast paths for labels, ids and uuids. */
   resolve(ref: string): string {
     const a = ref.trim();
-    if (a.startsWith('$')) return this.work.resolve(a, this.labels);
+    if (a.startsWith('$')) return this.resolveLabel(a);
     if (HEXISH.test(a)) {
       const key = (a.startsWith('#') ? a.slice(1) : a).toLowerCase();
       const byId = this.idIndex.get(key);
       if (byId && this.work.has(byId)) return byId;
       if (this.work.has(a)) return a;
+    }
+    // The untrimmed ref: ModelDoc.resolve keeps a trailing space escaped with "\" ("head\ ").
+    return this.work.resolve(ref, this.labels);
+  }
+
+  /** `$label`: a label whose node an earlier op deleted gets its own message (not "unknown"). */
+  private resolveLabel(a: string): string {
+    const u = this.labels[a.slice(1)];
+    const by = u === undefined ? undefined : this.deletedBy.get(u);
+    if (by !== undefined && !this.work.has(u!)) {
+      throw new BbmcpError('NOT_FOUND', `"${a}" refers to a node deleted by op ${by}.`, {
+        hint: 'A label cannot be used after its node is deleted; use it before the delete, or re-create the node and give it a new "as".',
+      });
     }
     return this.work.resolve(a, this.labels);
   }
@@ -214,6 +236,14 @@ export class BatchContext {
     this.created.push(uuid);
     this.createdSet.add(uuid);
     this.touched.add(uuid);
+    this.opTouched.add(uuid);
+  }
+
+  /** Nodes touched since the last call (one op's worth). */
+  takeOpTouched(): string[] {
+    const out = [...this.opTouched];
+    this.opTouched = new Set();
+    return out;
   }
 
   wasCreated(uuid: string): boolean {
@@ -222,6 +252,7 @@ export class BatchContext {
 
   touch(uuid: string): void {
     this.touched.add(uuid);
+    this.opTouched.add(uuid);
   }
 
   /** Defines `$label` (no "$"). A label may be defined once per batch. */
@@ -242,6 +273,7 @@ export class BatchContext {
       this.data.delete(u);
       this.groups.delete(u);
       this.touched.delete(u);
+      this.deletedBy.set(u, this.opIndex);
     }
     if (path !== undefined) this.removed.push({ uuid, path });
     this.uvGeneration++;
@@ -250,6 +282,18 @@ export class BatchContext {
 
   change(index: number, op: string, render: (f: IdFormatter) => string): void {
     this.changes.push({ index, op, render });
+  }
+
+  /** True for groups and for other nodes stored with an outliner children list (e.g. armatures). */
+  isContainer(uuid: string): boolean {
+    if (this.groups.has(uuid)) return true;
+    if (this.kindOf(uuid) !== 'other') return false;
+    try {
+      this.work.children(uuid);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** Non-group nodes stored with children (e.g. armatures) answer through ModelDoc.children(). */

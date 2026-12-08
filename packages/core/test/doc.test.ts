@@ -151,6 +151,46 @@ describe('ModelDoc: addressing', () => {
     expect(escapeSeg('a/b')).toBe('a\\/b');
   });
 
+  it('every printed path resolves back to its node (brackets, edge whitespace, empty names)', () => {
+    const d = empty();
+    const root = d.addGroup({ name: 'root' });
+    const cube = (name: string) => d.addCube({ name, from: [0, 0, 0], to: [1, 1, 1] }, { parent: root });
+    const names = ['leg', 'leg', 'leg[1]', 'head', 'head ', ' ', '', '', ' x', 'a]', '[2]', 'leg\\'];
+    const uuids = names.map(cube);
+    for (const u of uuids) expect(d.resolve(d.pathOf(u))).toBe(u);
+    // the first "leg" keeps its documented indexed path and is not captured by the literal "leg[1]"
+    expect(d.pathOf(uuids[0]!)).toBe('root/leg[1]');
+    expect(d.getNode(d.resolve('root/leg[1]')).name).toBe('leg');
+    expect(d.resolve('root/leg\\[1\\]')).toBe(uuids[2]);
+    // an empty or blank name never resolves to the parent
+    expect(d.resolve(d.pathOf(uuids[6]!))).not.toBe(root);
+    expect(splitPath('a/\\0/b')).toEqual(['a', '', 'b']);
+    // existing forms keep working
+    expect(d.resolve('root/head')).toBe(uuids[3]);
+    expect(d.resolve('head\\ ')).toBe(uuids[4]);
+  });
+
+  it('printed paths of top-level nodes resolve back too (single segment, AMBIGUOUS candidates)', () => {
+    const d = empty();
+    const top = (name: string) => d.addCube({ name, from: [0, 0, 0], to: [1, 1, 1] });
+    const [leg1, leg2, literal] = ['leg', 'leg', 'leg[1]'].map(top);
+    const head = top('head');
+    const g = d.addGroup({ name: 'g' });
+    const nested = d.addCube({ name: 'head', from: [0, 0, 0], to: [1, 1, 1] }, { parent: g });
+    const deepLiteral = d.addCube({ name: 'leg[2]', from: [0, 0, 0], to: [1, 1, 1] }, { parent: g });
+    for (const u of [leg1!, leg2!, literal!, nested, deepLiteral]) expect(d.resolve(d.pathOf(u))).toBe(u);
+    expect(d.pathOf(leg1!)).toBe('leg[1]');
+    expect(d.resolve('leg[2]')).toBe(leg2);
+    // an index past the duplicates is not a printed path: "leg[3]" is still a unique name anywhere
+    const elsewhere = d.addCube({ name: 'leg[3]', from: [0, 0, 0], to: [1, 1, 1] }, { parent: g });
+    expect(d.resolve('leg[3]')).toBe(elsewhere);
+    // "head" is a name anywhere: ambiguous, and every candidate it lists resolves to its own node
+    const err = catchError(() => d.resolve(d.pathOf(head!)));
+    expect(err.code).toBe('AMBIGUOUS');
+    expect(err.candidates).toEqual(['/head', 'g/head']);
+    expect(err.candidates!.map((c) => d.resolve(c))).toEqual([head, nested]);
+  });
+
   it('matchPath supports *, ** and plain names for indexed segments', () => {
     const d = lantern();
     const names = (glob: string) => d.matchPath(glob).map((u) => d.getNode(u).name);

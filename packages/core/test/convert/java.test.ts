@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { exportJava, importJava } from '../../src/convert/index.js';
 import { matrixToEuler, pivotOfRotation } from '../../src/convert/shared.js';
 import { eulerToMatrix } from '../../src/doc/math.js';
+import { dataUrlToImage } from '../../src/image/dataurl.js';
+import { createImage } from '../../src/image/image.js';
+import { encodePng } from '../../src/image/png.js';
 import { ModelDoc } from '../../src/doc/model-doc.js';
 import { catchError, fixture } from '../helpers.js';
 import { addBox, allFaces, mini } from '../validate/util.js';
@@ -48,6 +51,19 @@ describe('exportJava details', () => {
     expect(json.textures).toEqual({ '0': 'Stone', '1': 'stone_2' });
     expect(textures.map((t) => t.ref)).toEqual(['Stone', 'stone_2']);
     expect(lossy.map((l) => l.step)).toContain('texture_renamed');
+  });
+  it('prefixes "_" to texture files named like a Windows device, the reference follows (D-FIX-MINOR-DEVICE-NAMES)', () => {
+    const doc = mini({ format: 'java_block', textures: 3 });
+    doc.updateTexture(doc.model.textures[0]!.uuid, { name: 'aux.png', folder: 'block', namespace: 'mymod' });
+    doc.updateTexture(doc.model.textures[1]!.uuid, { name: 'COM0.png', particle: true });
+    doc.updateTexture(doc.model.textures[2]!.uuid, { name: 'nul.v2.png' });
+    addBox(doc, 'c', [0, 0, 0], [16, 16, 16]);
+    addBox(doc, 'd', [0, 0, 0], [8, 8, 8], { faces: allFaces(undefined, 2) });
+    const { json, textures, lossy } = exportJava(doc, { kind: 'block' }) as unknown as { json: any; textures: any[]; lossy: any[] };
+    expect(textures.map((t) => [t.fileName, t.ref])).toEqual([['_aux.png', 'mymod:block/_aux'], ['_COM0.png', '_COM0'], ['_nul.v2.png', '_nul.v2']]);
+    expect(json.textures).toEqual({ '0': 'mymod:block/_aux', particle: '_COM0', '2': '_nul.v2' });
+    const renamed = lossy.find((l) => l.step === 'texture_renamed')!.detail;
+    for (const f of ['_aux.png', '_COM0.png', '_nul.v2.png']) expect(renamed).toContain(`written as ${f}`);
   });
   it('falls back to the bare name without folder and uses the index without id', () => {
     const doc = mini({ format: 'java_block' });
@@ -219,6 +235,29 @@ describe('Euler / pivot helpers', () => {
 });
 
 describe('importJava', () => {
+  it('reports an unknown key or display nested thousands deep as LIMIT_EXCEEDED (D-FIX-MINOR-DEEP-OBJECT)', () => {
+    const deep = (n: number) => {
+      let v: unknown = 1;
+      for (let i = 0; i < n; i++) v = { a: v };
+      return v;
+    };
+    for (const extra of [{ zzz: deep(20_000) }, { display: deep(20_000) }]) {
+      const e = catchError(() => importJava({ elements: [], ...extra }, { name: 'deep' }));
+      expect(e.code).toBe('LIMIT_EXCEEDED');
+    }
+  });
+
+  it('takes a texture file by its link before its variable name (D-FIX-MINOR-JAVA-TEXTURE-BUDGET)', () => {
+    const red = encodePng(createImage(2, 2, [200, 0, 0, 255]));
+    const blue = encodePng(createImage(2, 2, [0, 0, 200, 255]));
+    // variable "a" links file "b"; variable "x" links file "a": files keyed by link, as headless passes them
+    const json = { textures: { a: 'b', x: 'a' }, elements: [{ from: [0, 0, 0], to: [4, 4, 4], faces: { north: { texture: '#a', uv: [0, 0, 4, 4] }, south: { texture: '#x', uv: [0, 0, 4, 4] } } }] };
+    const { doc } = importJava(json, { name: 'm', textures: { a: red, b: blue } });
+    const pixel = (id: string) => Array.from(dataUrlToImage(doc.model.textures.find((t) => t.id === id)!.source!).data.slice(0, 4));
+    expect(pixel('a')).toEqual([0, 0, 200, 255]);
+    expect(pixel('x')).toEqual([200, 0, 0, 255]);
+  });
+
   const basic = {
     textures: { '0': 'block/stone', particle: 'block/stone', alias: '#0' },
     elements: [
@@ -265,6 +304,21 @@ describe('importJava', () => {
     expect(doc.model.textures[0]!.source).toMatch(/^data:image\/png;base64,/);
     expect(doc.model.textures[0]).toMatchObject({ width: 16, height: 16, uv_width: 32, uv_height: 32 });
     expect((doc.elements()[0]!.data as any).faces.north.uv).toEqual([0, 0, 32, 32]);
+  });
+  it('resolves a variable aliasing "particle" to the particle texture (D-FIX-MINOR-JAVA-PARTICLE-ALIAS)', () => {
+    const json = {
+      textures: { particle: 'block/stone', side: '#particle' },
+      elements: [{ from: [0, 0, 0], to: [16, 16, 16], faces: { north: { uv: [0, 0, 16, 16], texture: '#side' }, up: { texture: '#particle' } } }],
+    };
+    const { doc, lossy } = importJava(json, { name: 'm' });
+    expect(doc.model.textures).toHaveLength(1);
+    expect(doc.model.textures[0]).toMatchObject({ name: 'stone.png', folder: 'block', particle: true });
+    const c = doc.elements()[0]!.data as any;
+    expect(c.faces.north.texture).toBe(0);
+    expect(c.faces.up.texture).toBe(0);
+    expect(lossy.map((l) => l.step)).toEqual(['texture_missing']);
+    const out = exp(doc);
+    expect(Object.values(out.json['textures'])).toEqual(['block/stone']);
   });
   it('creates an empty texture for undefined variables (reported)', () => {
     const { doc, lossy } = importJava({ elements: [{ from: [0, 0, 0], to: [1, 1, 1], faces: { north: { uv: [0, 0, 1, 1], texture: '#nope' } } }] }, { name: 'm' });

@@ -133,7 +133,7 @@ const rotated = (r: unknown): boolean => Array.isArray(r) && r.some((v) => Math.
  * Existing rotations (from imported files) are left alone; validate reports them.
  * @throws BbmcpError INVALID_OP naming the group.
  */
-function refuseGroupRotation(work: ModelDoc, before: ModelDoc, touched: readonly string[]): void {
+function refuseGroupRotation(work: ModelDoc, before: ModelDoc, touched: readonly string[], opOf: ReadonlyMap<string, number>): void {
   for (const u of touched) {
     const n = work.node(u);
     if (!n || n.kind !== 'group') continue;
@@ -143,7 +143,19 @@ function refuseGroupRotation(work: ModelDoc, before: ModelDoc, touched: readonly
     if (old && JSON.stringify((old.data as { rotation?: unknown }).rotation) === JSON.stringify(rot)) continue;
     throw new BbmcpError('INVALID_OP', `Group "${n.path}" would get rotation [${(rot as number[]).join(', ')}], but ${work.format} ignores group rotation (Blockbench and Minecraft show the content unrotated).`, {
       hint: 'Rotate the cubes instead (each cube has one rotation around its own origin), or use a format with bones (bedrock, free).',
+      ...(opOf.has(u) ? { opIndex: opOf.get(u)! } : {}),
     });
+  }
+}
+
+/** Records `index` for every group whose rotation this op changed (relative to the previous value). */
+function trackGroupRotations(ctx: BatchContext, before: ModelDoc, index: number): void {
+  for (const u of ctx.takeOpTouched()) {
+    if (!ctx.has(u) || ctx.kindOf(u) !== 'group') continue;
+    const now = JSON.stringify((ctx.dataOf(u) as { rotation?: unknown }).rotation);
+    const prev = ctx.lastRotation.get(u) ?? (before.has(u) ? JSON.stringify((before.getNode(u).data as { rotation?: unknown }).rotation) : undefined);
+    ctx.lastRotation.set(u, now);
+    if (now !== prev) ctx.rotationOp.set(u, index);
   }
 }
 
@@ -191,9 +203,12 @@ export function applyOps(doc: ModelDoc, ops: ModelOpT[], options: ApplyOpsOption
   ops.forEach((raw, index) => {
     const tag = typeof raw === 'object' && raw !== null ? (raw as { op?: unknown }).op : undefined;
     const name = typeof tag === 'string' ? tag : 'op';
+    ctx.opIndex = index;
     try {
       const op = checkOp(raw);
       (HANDLERS[op.op] as (c: BatchContext, o: ModelOpT, i: number) => void)(ctx, op, index);
+      // Remember which op last changed each group's rotation, so the refusal below can name it.
+      if (!work.boneRig) trackGroupRotations(ctx, doc, index);
       if (work.model.elements.length + work.model.groups.length > maxNodes) {
         throw new BbmcpError('LIMIT_EXCEEDED', `The model would exceed ${maxNodes} nodes.`, {
           hint: 'Use fewer copies (count) or split the model.',
@@ -206,7 +221,7 @@ export function applyOps(doc: ModelDoc, ops: ModelOpT[], options: ApplyOpsOption
 
   const exists = (u: string) => work.has(u);
   const touched = [...ctx.touched].filter(exists);
-  if (!work.boneRig) refuseGroupRotation(work, doc, touched);
+  if (!work.boneRig) refuseGroupRotation(work, doc, touched, ctx.rotationOp);
   const labels: Record<string, string> = {};
   for (const [k, u] of Object.entries(ctx.labels)) if (exists(u)) labels[k] = u;
 

@@ -40,6 +40,13 @@ each step in the final report.
 - [ ] Repeat with a texture_edit (pixels revert in one step) and with a delete op (the deleted
       nodes come back with their hierarchy).
 - [ ] `model_history` list shows the MCP revisions; `revert` to the first one undoes back to it.
+- [ ] A Blockbench error in the middle of a batch leaves nothing behind (D-FIX-MINOR-PATCH-CANCEL).
+      Console: `_u = Canvas.updateAll; Canvas.updateAll = () => { throw new Error('forced') }`.
+      A model_edit that adds a group with a cube, and moves an existing cube into it, fails with
+      IO_ERROR `Blockbench rejected the change: forced`; a texture_edit that creates a texture
+      fails the same way. The outliner (no new node at the root, the moved cube back in place),
+      the texture list and the undo history are as before each call. Restore with
+      `Canvas.updateAll = _u`, then repeat both calls: each creates its content once.
 
 ## 4. A request with a foreign Origin is rejected
 - [ ] `curl -i -X POST http://127.0.0.1:37425/mcp -H "Origin: https://evil.example" -H "Authorization: Bearer <token>" -H "Content-Type: application/json" -d "{}"` → `403`, no `Access-Control-Allow-Origin`.

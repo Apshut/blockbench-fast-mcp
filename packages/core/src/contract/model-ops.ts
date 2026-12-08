@@ -239,7 +239,7 @@ export const DuplicateOp = strict
     rotate_step: zDeg3.optional().describe('Rotation per copy in degrees (copy i rotates i*rotate_step around "pivot").'),
     pivot: zVec3.optional().describe('Center for rotate_step. Default: the target pivot.'),
     parent: ParentRef.optional().describe('Default: same parent as the target.'),
-    name: z.string().max(LIMITS.maxNameLength).optional().describe('Name template; "{i}" = copy number from 1. Default: original name + "_" + i.'),
+    name: z.string().min(1).max(LIMITS.maxNameLength).optional().describe('Name template; "{i}" = copy number from 1. Default: original name + "_" + i.'),
   })
   .describe('Copy a node or subtree N times with cumulative offset/rotation (fence posts, teeth, stairs, wheel spokes).');
 

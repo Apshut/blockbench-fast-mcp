@@ -34,6 +34,18 @@ describe('exportBedrock details', () => {
     expect(out.textures.map((t) => [t.fileName, t.ref])).toEqual([['Stone.png', 'textures/entity/Stone'], ['stone_2.png', 'textures/entity/stone_2']]);
     expect(out.lossy.map((l) => l.step)).toContain('texture_renamed');
   });
+  it('prefixes "_" to texture files named like a Windows device, the reference follows (D-FIX-MINOR-DEVICE-NAMES)', () => {
+    const doc = mini({ format: 'bedrock', textures: 2 });
+    doc.updateTexture(doc.model.textures[0]!.uuid, { name: 'aux.png' });
+    doc.updateTexture(doc.model.textures[1]!.uuid, { name: '_aux.png' });
+    addBox(doc, 'c', [0, 0, 0], [4, 4, 4]);
+    addBox(doc, 'd', [0, 0, 0], [2, 2, 2], { faces: allFaces(undefined, 1) });
+    const out = exportBedrock(doc, {});
+    expect(out.textures.map((t) => [t.fileName, t.ref])).toEqual([['_aux.png', 'textures/entity/_aux'], ['_aux_2.png', 'textures/entity/_aux_2']]);
+    const renamed = out.lossy.find((l) => l.step === 'texture_renamed')!.detail;
+    expect(renamed).toContain('written as _aux.png');
+    expect(renamed).toContain('written as _aux_2.png');
+  });
   function oneCube() {
     const doc = mini({ format: 'bedrock', size: 64 });
     const g = doc.addGroup({ name: 'bone', origin: [5, 2, 2], rotation: [10, 20, 30] });
@@ -158,6 +170,18 @@ describe('importBedrock', () => {
     expect(second.faces.south).toEqual({ uv: [0, 0, 0, 0], texture: null });
     expect((doc.getNode(doc.resolve('body/head/tip')).data as any).position).toEqual([-1, 2, 3]);
     expect(lossy.map((l) => l.step)).toEqual(['bone_parent_missing']);
+  });
+  it('a rotated cube without "pivot" turns around the center of its box, as in game (D-FIX-MINOR-BEDROCK-PIVOT)', () => {
+    const one = {
+      format_version: '1.12.0',
+      'minecraft:geometry': [{ description: { identifier: 'geometry.t', texture_width: 64, texture_height: 64 }, bones: [{ name: 'body', pivot: [0, 24, 0], cubes: [{ origin: [1, 0, -2], size: [4, 4, 4], uv: [0, 0], rotation: [0, 0, 45] }] }] }],
+    };
+    const { doc } = importBedrock(one, { name: 't' });
+    const c = doc.getNode(doc.resolve('body/body')).data as any;
+    expect(c.from).toEqual([-5, 0, -2]);
+    expect(c.origin).toEqual([-3, 2, 0]);
+    // The export writes that center as the pivot (game x mirrored back).
+    expect(geo(exportBedrock(doc, {})).bones[0].cubes[0]).toMatchObject({ origin: [1, 0, -2], pivot: [3, 2, 0], rotation: [0, 0, 45] });
   });
   it('selects a geometry by identifier (with or without prefix) or reports candidates', () => {
     expect(importBedrock(file, { name: 'x', identifier: 'geometry.other' }).doc.nodes().map((n) => n.name)).toEqual(['only']);

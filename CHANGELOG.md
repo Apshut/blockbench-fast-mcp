@@ -101,6 +101,44 @@ Not published yet (no npm package, no plugin release URL).
   most 128 MiB of decoded textures and their sources between calls (it could keep about 1 GiB, plus up to 512 MiB of
   source strings). An export decodes each picture once (24 copies: 1.6 s instead of 34 s). See
   D-FIX-TEXTURE-BUDGET.
+- **Minor audit defects.**
+  - A name path printed by the server resolves back to its own node: `[`, `]`, whitespace at
+    either end and empty names are escaped, so "leg[1]", "head " or "" no longer resolve to a
+    sibling or to the parent (a delete could remove the parent subtree), also in model_edit and at
+    the top level; the AMBIGUOUS candidate of a top-level node is anchored ("/head").
+  - Textures with a duplicate uuid get a fresh one at parse time, with a warning; a model, or a
+    Java model JSON, nested thousands deep gives LIMIT_EXCEEDED instead of an INTERNAL stack
+    overflow.
+  - `update` with `move` moves a node listed with its group once, not twice; `set_pivot` on a
+    rotated java_block group no longer shifts its content; `duplicate` and `mirror` keep the
+    children of armatures; `duplicate.name` must not be empty; the java group-rotation refusal
+    names the op that rotated the group; a label of a node deleted earlier in the batch says which
+    op deleted it.
+  - The UV overlay no longer hangs on huge UVs and outlines unassigned faces in single-texture
+    formats; texture_edit refuses a 257th texture (the parser could not load the file);
+    `gradient` keeps the ramp of a region that hangs over the texture edge.
+  - Java import resolves a texture variable that aliases `#particle` instead of creating an empty
+    texture.
+  - The `lint.z_fighting` fix no longer resizes box UV cubes (it moves them, or lowers `inflate`)
+    and moves only the coplanar side of per-face cubes; the ops of several issues pasted in one
+    batch add up instead of overwriting or cancelling each other.
+  - Bedrock import rotates a cube without "pivot" around its center, as the game does; the
+    `bedrock.pivot` message says what the preview and the export do.
+  - Textures named like Windows devices (aux, con, nul, com0...) export as "_aux.png" with the
+    reference renamed, instead of failing with PATH_OUTSIDE_ROOT.
+  - `copy_keyframes` with an offset keeps the jump of a closed loop that does not return to its
+    start value (a 0 -> 360 spin no longer runs back the long way round), and the keyframe
+    rebuilt at 0 takes the interpolation of the source segment it falls in.
+  - Headless: the model cache also compares inode and ctime, so a same-size, same-mtime
+    replacement no longer hides an external edit from `if_revision`; Java import reads each
+    texture file once and stops with LIMIT_EXCEEDED before embedding more PNG data than a file can
+    hold (40 links to one big PNG used 1.5 GB of memory); parallel `overwrite: false` exports to one
+    file give one success and FILE_EXISTS; `import_png` on a directory gives INVALID_ARGUMENT;
+    the "no animation to export" hint names `animation_edit`.
+  - Desktop: a Blockbench error in the middle of model_edit or texture_edit no longer leaves the
+    new groups, cubes or textures behind (a retry duplicated them).
+  - Desktop HTTP: requests sent after the server decided to close a connection are no longer run
+    with their response lost, and a client that half-closes after its request gets the response.
 - `model_history` list works when the current model file is corrupt: it lists the snapshots and
   reports the current file as unreadable (no `revision`, a `note` with the reason) instead of
   failing with PARSE_ERROR. The output schema makes `revision` optional for that case.

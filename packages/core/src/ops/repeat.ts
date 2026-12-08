@@ -28,7 +28,8 @@ export function copySubtree(
   const plan: Array<{ uuid: string; parent: string | null }> = [];
   const walk = (u: string, p: string | null) => {
     plan.push({ uuid: u, parent: p });
-    if (ctx.kindOf(u) === 'group') for (const c of ctx.work.children(u)) walk(c, u);
+    // Groups and armature-like elements (outliner node with children) both carry descendants.
+    if (ctx.isContainer(u)) for (const c of ctx.work.children(u)) walk(c, u);
   };
   walk(root, null);
 
@@ -45,10 +46,16 @@ export function copySubtree(
       kind === 'group'
         ? ctx.work.addGroup(data as BbGroup, opts)
         : ctx.work.addElement(data as BbElement, opts);
+    if (kind !== 'group' && ctx.isContainer(uuid)) makeContainer(ctx, copy);
     ctx.registerCreated(copy, kind);
     map.set(uuid, copy);
   }
   return map;
+}
+
+/** A copied armature-like element gets an outliner node, so it can hold the copied children. */
+function makeContainer(ctx: BatchContext, uuid: string): void {
+  ctx.work.makeElementContainer(uuid);
 }
 
 function isBoxCube(ctx: BatchContext, kind: NodeKind, data: NodeData): boolean {

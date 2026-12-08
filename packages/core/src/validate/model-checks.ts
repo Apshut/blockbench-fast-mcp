@@ -122,6 +122,22 @@ export function checkZFighting(r: Reporter, targets: ReadonlySet<string> | null)
     }
   }
 
+  // The smaller cube of each pair gets the fix. Its coplanar sides are gathered over all its pairs
+  // first: a box UV cube touched on both sides of an axis by two different cubes must be deflated by
+  // each of those issues (two opposite moves, pasted in one batch, cancelled out).
+  const byUuid = new Map(cubes.map((c) => [c.uuid, c]));
+  const smallOf = (a: string, b: string): ZCube | undefined => {
+    const ca = byUuid.get(a), cb = byUuid.get(b);
+    if (!ca || !cb) return undefined;
+    const vol = (c: ZCube) => (c.hi[0] - c.lo[0]) * (c.hi[1] - c.lo[1]) * (c.hi[2] - c.lo[2]);
+    return vol(ca) <= vol(cb) ? ca : cb;
+  };
+  const cubeSides = new Map<string, Sides>();
+  for (const { a, b, faces } of pairs.values()) {
+    const small = smallOf(a, b);
+    if (small) cubeSides.set(small.uuid, sidesOf(faces, cubeSides.get(small.uuid)));
+  }
+
   const order = doc.order();
   for (const { a, b, faces } of pairs.values()) {
     let first = order.indexOf(a) <= order.indexOf(b) ? a : b;
@@ -132,27 +148,63 @@ export function checkZFighting(r: Reporter, targets: ReadonlySet<string> | null)
       'lint.z_fighting',
       first,
       `"${doc.getNode(first).path}" and "${doc.getNode(second).path}" have coplanar overlapping ${[...new Set(faces)].join(', ')} faces facing the same way: they z-fight. Move or shrink one of them (0.01 px is enough), or remove the hidden one.`,
-      { other: second, ops: zFightFix(doc, cubes, a, b, faces) },
+      { other: second, ops: zFightFix(doc, smallOf(a, b), faces, cubeSides) },
     );
   }
 }
 
 const FACE_AXIS: Record<FaceName, number> = { north: 2, south: 2, east: 0, west: 0, up: 1, down: 1 };
 
+const MAX_SIDE: Record<FaceName, boolean> = { north: false, south: true, east: true, west: false, up: true, down: false };
+
+/** Coplanar sides of a cube per axis (x, y, z): `low` = the from side, `high` = the to side. */
+interface Sides {
+  low: boolean[];
+  high: boolean[];
+}
+
+function sidesOf(faces: readonly FaceName[], into: Sides = { low: [false, false, false], high: [false, false, false] }): Sides {
+  for (const f of faces) (MAX_SIDE[f] ? into.high : into.low)[FACE_AXIS[f]] = true;
+  return into;
+}
+
 /**
- * Suggested fix for a z-fighting pair: shrink the SMALLER cube by 0.01 px on each side along the
- * axes of the coplanar faces (`grow` with negative values), so its faces sit just inside the
- * other cube's. Not offered when that cube is too thin to shrink.
+ * Suggested fix for a z-fighting pair: pull the coplanar faces of the SMALLER cube 0.01 px inward,
+ * so they sit just inside the other cube. The ops add up (relative) or repeat the same value
+ * (absolute), so pasting the ops of every issue into one model_edit batch, as the instructions say,
+ * fixes every pair: absolute from/to per issue overwrote each other there, opposite moves cancelled.
+ * - Per-face UV cube: on an axis with one coplanar side, `move` 0.005 inward plus `grow` -0.005, so
+ *   that side moves 0.01 and the other stays (`grow` alone opened a gap on the other side); `grow`
+ *   -0.01 when both sides are coplanar. Its UVs are stored per face.
+ * - Box UV cube: its UV layout follows the floored size, so resizing it would lose a texel row
+ *   (4 px -> 3.98 floors to 3). It is moved 0.01 px along each axis with one coplanar side (the
+ *   opposite side shifts 0.01 px outward). When the cube's pairs together cover both sides of an
+ *   axis (`cubeSides`), each of its issues sets `inflate` 0.01 lower instead (the same value, applied
+ *   once however many are pasted): inflate shrinks every side, and the box UV layout is computed
+ *   from from/to without it (the z-fight check, the renderer and the exports apply it).
+ * Not offered for an inverted cube or one too thin to shrink.
  */
-function zFightFix(doc: ModelDoc, cubes: readonly ZCube[], a: string, b: string, faces: readonly FaceName[]): Op[] {
-  const ca = cubes.find((c) => c.uuid === a), cb = cubes.find((c) => c.uuid === b);
-  if (!ca || !cb) return [];
-  const vol = (c: ZCube) => (c.hi[0] - c.lo[0]) * (c.hi[1] - c.lo[1]) * (c.hi[2] - c.lo[2]);
-  const small = vol(ca) <= vol(cb) ? ca : cb;
-  const grow: Vec3 = [0, 0, 0];
-  for (const f of faces) grow[FACE_AXIS[f]] = -0.01;
-  if (grow.some((g, i) => g < 0 && small.hi[i]! - small.lo[i]! <= 0.05)) return [];
-  return [{ op: 'update', target: doc.shortId(small.uuid), grow }];
+function zFightFix(doc: ModelDoc, small: ZCube | undefined, faces: readonly FaceName[], cubeSides: ReadonlyMap<string, Sides>): Op[] {
+  if (!small) return [];
+  const target = doc.shortId(small.uuid);
+  const data = doc.getNode(small.uuid).data as BbCube;
+  const thin = (i: number) => small.hi[i]! - small.lo[i]! <= 0.05;
+  const { low, high } = sidesOf(faces);
+  // An inverted cube (from > to) has its sides the other way round; leave it to the artist.
+  if ([0, 1, 2].some((i) => data.from[i]! > data.to[i]!)) return [];
+  if ((data.box_uv ?? doc.boxUv) === true) {
+    const all = cubeSides.get(small.uuid) ?? { low, high };
+    if ([0, 1, 2].some((i) => all.low[i] && all.high[i])) {
+      if ([0, 1, 2].some(thin)) return [];
+      return [{ op: 'update', target, set: { inflate: round4((typeof data.inflate === 'number' ? data.inflate : 0) - 0.01) } }];
+    }
+    const move = [0, 1, 2].map((i) => (low[i] ? 0.01 : high[i] ? -0.01 : 0)) as Vec3;
+    return [{ op: 'update', target, move }];
+  }
+  if ([0, 1, 2].some((i) => (low[i] || high[i]) && thin(i))) return [];
+  const move = [0, 1, 2].map((i) => (low[i] === high[i] ? 0 : low[i] ? 0.005 : -0.005)) as Vec3;
+  const grow = [0, 1, 2].map((i) => (low[i] && high[i] ? -0.01 : low[i] || high[i] ? -0.005 : 0)) as Vec3;
+  return [{ op: 'update', target, ...(move.some((v) => v !== 0) ? { move } : {}), grow }];
 }
 
 // ------------------------------------------------------------------ textures

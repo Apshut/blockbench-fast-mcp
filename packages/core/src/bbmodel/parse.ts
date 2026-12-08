@@ -82,10 +82,12 @@ export function parseBbmodel(
     }
   } else {
     // Deep copy (plain JSON semantics, faster than structuredClone for large models).
+    // Depth first: JSON.stringify recurses and throws a raw RangeError on very deep objects.
+    checkJsonDepth(input, lim.maxDepth);
     raw = input === undefined ? undefined : JSON.parse(JSON.stringify(input));
   }
 
-  checkDepth(raw, lim.maxDepth);
+  checkJsonDepth(raw, lim.maxDepth);
 
   if (!isObject(raw) || !isObject(raw.meta)) {
     throw new BbmcpError('PARSE_ERROR', 'Not a Blockbench project: missing "meta" object.');
@@ -197,6 +199,19 @@ export function parseBbmodel(
   }
   if ('outliner' in model) model.outliner = outliner;
   else insertKeyBefore(model, 'outliner', outliner, 'textures');
+
+  // Texture uuids share the id namespace with nodes (D-IDS): a repeated one made texture_edit act
+  // on the first texture. Same repair as for elements and groups.
+  const nodeUuids = new Set<string>([...elementUuids, ...groupByUuid.keys()]);
+  const textureUuids = new Set<string>();
+  for (let i = 0; i < textures.length; i++) {
+    const t = textures[i]!;
+    if (textureUuids.has(t.uuid) || nodeUuids.has(t.uuid)) {
+      t.uuid = newUuid();
+      warnings.push(`textures[${i}] had a duplicate uuid; generated one.`);
+    }
+    textureUuids.add(t.uuid);
+  }
 
   if (elements.length + groups.length > lim.maxNodes) {
     throw new BbmcpError(
@@ -480,7 +495,11 @@ function insertKeyBefore(obj: Record<string, unknown>, key: string, value: unkno
   }
 }
 
-function checkDepth(root: unknown, maxDepth: number): void {
+/**
+ * Throws LIMIT_EXCEEDED when a JSON value is nested deeper than maxDepth. Iterative, so it runs
+ * before anything that recurses (JSON.stringify, structuredClone) on input from outside.
+ */
+export function checkJsonDepth(root: unknown, maxDepth: number = DEFAULT_PARSE_LIMITS.maxDepth): void {
   // Iterative to avoid stack overflows on hostile input.
   const stack: Array<[unknown, number]> = [[root, 1]];
   while (stack.length) {

@@ -191,7 +191,9 @@ function boxUvEnabled(doc: ModelDoc, c: BbCube): boolean {
 function checkBedrockCube(r: Reporter, n: NodeInfo, c: BbCube): void {
   const doc = r.doc;
   if (c.rotation && c.rotation.some((v) => Math.abs(v) > 1e-9) && !Array.isArray(c.origin)) {
-    r.node('bedrock.pivot', n.uuid, `Rotated cube "${n.name}" has no pivot; Bedrock would rotate it around [0, 0, 0].`, {
+    // Blockbench (and this library's preview) default a missing cube origin to [0, 0, 0], while the
+    // Bedrock export writes the box center, around which the game turns a cube without "pivot".
+    r.node('bedrock.pivot', n.uuid, `Rotated cube "${n.name}" has no pivot: Blockbench and the preview rotate it around [0, 0, 0], but the Bedrock export (like the game for a cube without pivot) rotates it around its center, so the game would not match the preview. Set the pivot.`, {
       ops: [{ op: 'set_pivot', target: n.id, origin: 'center' }],
     });
   }

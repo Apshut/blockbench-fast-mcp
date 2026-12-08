@@ -1,5 +1,5 @@
 /** Texture previews: nearest-neighbor upscale on a checker background, optional UV overlay. */
-import type { BbCube, BbMesh, FaceName } from '../bbmodel/types.js';
+import type { BbCube, BbFaceTexture, BbMesh, FaceName } from '../bbmodel/types.js';
 import { BbmcpError } from '../contract/errors.js';
 import type { ModelDoc } from '../doc/model-doc.js';
 import {
@@ -23,6 +23,8 @@ const CHECKER_CELL = 8;
 const CHECKER_A: RGBA = [204, 204, 204, 255];
 const CHECKER_B: RGBA = [153, 153, 153, 255];
 /** Overlay outline colors, cycled per element so neighbouring rectangles stay distinguishable. */
+/** Formats with Blockbench `Format.single_texture` (copy of the renderer's list, render/scene.ts). */
+const SINGLE_TEXTURE_FORMATS = new Set(['bedrock', 'bedrock_old', 'skin', 'modded_entity']);
 const OVERLAY_COLORS = ['#ff3b30', '#34c759', '#0a84ff', '#ffcc00', '#ff2d92', '#00d4ff', '#ff9500', '#bf5af2'];
 
 /** A face rectangle / polygon in UV pixels, plus what its label is made of. */
@@ -137,11 +139,20 @@ function boxUvRects(cube: BbCube): Partial<Record<FaceName, [number, number, num
 /** Collects the UV shapes of every face that uses `textureUuid`, in document order. */
 function uvShapes(doc: ModelDoc, textureUuid: string): UvShape[] {
   const shapes: UvShape[] = [];
+  // Single-texture formats (Blockbench Format.single_texture, the renderer's rule): every face that
+  // is not explicitly textureless samples the default texture, whatever its own index says.
+  const fmt = doc.format;
+  const multiFile = Boolean((doc.model as Record<string, unknown>).multi_file_ruleset);
+  const single = SINGLE_TEXTURE_FORMATS.has(fmt) && !(fmt === 'bedrock' && multiFile);
+  const textures = doc.textures();
+  const defaultUuid = (textures.find((t) => t.data.use_as_default) ?? textures[0])?.uuid ?? null;
+  const uses = (face: { texture?: BbFaceTexture }): boolean =>
+    (single ? (face.texture === null ? null : defaultUuid) : doc.faceTextureUuid(face)) === textureUuid;
   doc.elements().forEach((node, element) => {
     const el = node.data;
     if (el.type === 'mesh') {
       for (const [key, face] of Object.entries((el as BbMesh).faces)) {
-        if (doc.faceTextureUuid(face) !== textureUuid) continue;
+        if (!uses(face)) continue;
         const points = face.vertices.flatMap((vk) => (face.uv[vk] ? [face.uv[vk]] : []));
         if (points.length >= 2) shapes.push({ name: node.name, face: key, cube: false, points, element });
       }
@@ -150,7 +161,7 @@ function uvShapes(doc: ModelDoc, textureUuid: string): UvShape[] {
       const boxed = cube.box_uv ?? doc.boxUv;
       const layout = boxed ? boxUvRects(cube) : undefined;
       for (const [name, face] of Object.entries(cube.faces) as Array<[FaceName, BbCube['faces'][FaceName]]>) {
-        if (!face || doc.faceTextureUuid(face) !== textureUuid) continue;
+        if (!face || !uses(face)) continue;
         const uv = layout?.[name] ?? face.uv;
         const [x1, y1, x2, y2] = uv;
         shapes.push({ name: node.name, face: name, cube: true, points: [[x1, y1], [x2, y1], [x2, y2], [x1, y2]], element });
@@ -161,6 +172,15 @@ function uvShapes(doc: ModelDoc, textureUuid: string): UvShape[] {
 }
 
 function drawLine(img: Image, x0: number, y0: number, x1: number, y1: number, c: RGBA): void {
+  // set_uv / uv_offset take any finite number: a segment much longer than the image is clipped to
+  // it first, so the walk costs at most the image size, not the UV size (like the line op, SEC-4).
+  // Segments within the bound keep the exact Bresenham walk (identical output for normal UVs).
+  const bound = 4 * (img.width + img.height) + 16;
+  if (Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) > bound) {
+    const clipped = clipSegment(x0, y0, x1, y1, img.width - 1, img.height - 1);
+    if (!clipped) return;
+    [x0, y0, x1, y1] = clipped;
+  }
   const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0);
   const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
   let err = dx + dy;
@@ -171,6 +191,24 @@ function drawLine(img: Image, x0: number, y0: number, x1: number, y1: number, c:
     if (e2 >= dy) { err += dy; x0 += sx; }
     if (e2 <= dx) { err += dx; y0 += sy; }
   }
+}
+
+/** Liang-Barsky clip of a segment to [0, maxX] x [0, maxY], endpoints rounded; null when outside. */
+function clipSegment(x0: number, y0: number, x1: number, y1: number, maxX: number, maxY: number): [number, number, number, number] | null {
+  const dx = x1 - x0, dy = y1 - y0;
+  let t0 = 0, t1 = 1;
+  const edges: Array<[number, number]> = [[-dx, x0], [dx, maxX - x0], [-dy, y0], [dy, maxY - y0]];
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q < 0) return null;
+    } else {
+      const t = q / p;
+      if (p < 0) t0 = Math.max(t0, t);
+      else t1 = Math.min(t1, t);
+    }
+  }
+  if (t0 > t1) return null;
+  return [Math.round(x0 + t0 * dx), Math.round(y0 + t0 * dy), Math.round(x0 + t1 * dx), Math.round(y0 + t1 * dy)];
 }
 
 /** Box in output pixels, both corners inclusive. */

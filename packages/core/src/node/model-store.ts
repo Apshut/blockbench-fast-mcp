@@ -39,6 +39,9 @@ export interface LoadedModel {
   revision: string;
   mtimeMs: number;
   size: number;
+  /** With ctimeMs: a same-size replacement that keeps the mtime still changes the inode or the ctime. */
+  ino: number;
+  ctimeMs: number;
 }
 
 export interface HistoryEntry {
@@ -51,7 +54,7 @@ export interface HistoryEntry {
 
 /**
  * Loads and saves models under a PathGuard. Stateless from the protocol's point of view: the cache
- * is an optimization keyed by (realpath, mtimeMs, size) and may be dropped at any time.
+ * is an optimization keyed by (realpath, mtimeMs, size, ino, ctimeMs) and may be dropped at any time.
  */
 export interface ModelStore {
   readonly guard: PathGuard;
@@ -221,7 +224,7 @@ export function createModelStore(guard: PathGuard, opts: ModelStoreOptions = {})
       throw fsError(e, rel);
     }
     const hit = cache.get(abs)?.loaded;
-    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) {
+    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size && hit.ino === st.ino && hit.ctimeMs === st.ctimeMs) {
       cache.delete(abs);
       cache.set(abs, { loaded: hit }); // refresh recency
       return hit;
@@ -229,7 +232,7 @@ export function createModelStore(guard: PathGuard, opts: ModelStoreOptions = {})
     const { bytes, stat: read } = await readFileCapped(abs, maxFileBytes, rel);
     const doc = ModelDoc.parse(bytes, parseLimits);
     checkTextures(doc, rel);
-    const loaded: LoadedModel = { doc, abs, rel, revision: doc.revision(), mtimeMs: read.mtimeMs, size: read.size };
+    const loaded: LoadedModel = { doc, abs, rel, revision: doc.revision(), mtimeMs: read.mtimeMs, size: read.size, ino: read.ino, ctimeMs: read.ctimeMs };
     cachePut(loaded);
     return loaded;
   };
@@ -297,7 +300,7 @@ export function createModelStore(guard: PathGuard, opts: ModelStoreOptions = {})
         if (existing) await snapshotCurrent(abs, rel, saveOpts.summary ? `Before ${saveOpts.summary}` : undefined);
         await writeFileAtomic(abs, bytes, rel);
         const st = await stat(abs);
-        cachePut({ doc, abs, rel, revision, mtimeMs: st.mtimeMs, size: st.size });
+        cachePut({ doc, abs, rel, revision, mtimeMs: st.mtimeMs, size: st.size, ino: st.ino, ctimeMs: st.ctimeMs });
         return { revision, rel, bytes: bytes.length };
       });
     },
@@ -466,7 +469,7 @@ export function createModelStore(guard: PathGuard, opts: ModelStoreOptions = {})
         await writeFileAtomic(abs, found.bytes, rel);
         const st = await stat(abs);
         const restored = doc.revision();
-        cachePut({ doc, abs, rel, revision: restored, mtimeMs: st.mtimeMs, size: st.size });
+        cachePut({ doc, abs, rel, revision: restored, mtimeMs: st.mtimeMs, size: st.size, ino: st.ino, ctimeMs: st.ctimeMs });
         return { revision: restored, revertedFrom };
       });
     },

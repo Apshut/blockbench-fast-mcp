@@ -517,7 +517,10 @@ async function exportAnimations(
   const exported = exportBedrockAnimation(loaded.doc, input.animations ? { animations: input.animations } : {});
   if (!exported.animations.length) {
     throw new BbmcpError('NOT_FOUND', `${loaded.rel} has no animation to export.`, {
-      hint: 'Import some with model_convert {action:"import", format:"bedrock_animation", source:"<file>.animation.json"}, or animate the model in Blockbench.',
+      hint:
+        loaded.doc.format === 'java_block'
+          ? 'Java block/item models have no animation mode, so there is nothing to export; use a Bedrock or generic model.'
+          : 'Create some with animation_edit {ops:[{op:"create_animation", ...}]}, import some with model_convert {action:"import", format:"bedrock_animation", source:"<file>.animation.json"}, or animate the model in Blockbench.',
     });
   }
   const lossyText = exported.lossy.map((l) => `lossy ${l.step}: ${l.detail}`);
@@ -704,6 +707,13 @@ async function javaTextureFiles(ctx: HeadlessContext, json: unknown, dir: string
   const relDirs = rel.split('/').slice(0, -1);
   const modelsAt = relDirs.lastIndexOf('models');
   const assetsBase = modelsAt >= 0 ? relDirs.slice(0, modelsAt).join('/') : undefined;
+  // Links such as "ns0:x" and "ns1:x" resolve to one PNG: each resolved file is read once, keyed by
+  // its real path (realpath gives the on-disk case, so two links differing only by case share a key
+  // exactly when they name one file). Each link still becomes its own texture, embedded as base64 in
+  // the saved .bbmodel, which the file cap bounds: stop as soon as the links would embed more than
+  // that, before importJava builds one data URL per link (40 links to a 28 MiB PNG took 1.5 GB).
+  const byPath = new Map<string, Uint8Array | undefined>();
+  let embedded = 0;
   for (const value of Object.values(raw as Record<string, unknown>)) {
     const link = typeof value === 'string' ? value : value && typeof value === 'object' && typeof (value as { sprite?: unknown }).sprite === 'string' ? (value as { sprite: string }).sprite : undefined;
     if (!link || link.startsWith('#') || out[link]) continue;
@@ -713,8 +723,25 @@ async function javaTextureFiles(ctx: HeadlessContext, json: unknown, dir: string
     const candidates = [joinRel(dir, `${leaf}.png`), joinRel(dir, `${path}.png`)];
     if (assetsBase !== undefined) candidates.push(ctx.guard.toDisplay(root, joinRel(assetsBase, `textures/${path}.png`)));
     for (const c of candidates) {
-      const bytes = await tryRead(ctx, c);
+      let key = c;
+      try {
+        key = await ctx.guard.resolveRead(c);
+      } catch {
+        /* unresolvable: tryRead below reports "no texture" */
+      }
+      let bytes: Uint8Array | undefined;
+      if (byPath.has(key)) bytes = byPath.get(key);
+      else {
+        bytes = await tryRead(ctx, c);
+        byPath.set(key, bytes);
+      }
       if (bytes) {
+        embedded += bytes.length;
+        if (Math.ceil(embedded / 3) * 4 > ctx.maxFileBytes) {
+          throw new BbmcpError('LIMIT_EXCEEDED', `The texture links of this model would embed more than ${ctx.maxFileBytes} bytes of PNG data (base64) in the .bbmodel, over the file cap.`, {
+            hint: 'Import a model with fewer or smaller textures, or raise --max-file-mb.',
+          });
+        }
         out[link] = bytes;
         break;
       }
@@ -756,7 +783,9 @@ async function writePlanned(ctx: HeadlessContext, plan: Planned[], overwrite: bo
   }
   const written: Array<{ path: string; kind: Planned['kind']; bytes: number }> = [];
   for (const p of plan) {
-    const w = await ctx.store.writeFile(ctx.guard.toRelative(p.abs), p.bytes, { overwrite: true });
+    // overwrite:false goes down to the store, which checks and writes under one per-file lock: two parallel exports
+    // to one target cannot both pass (the check above only gives the early, nothing-written FILE_EXISTS).
+    const w = await ctx.store.writeFile(ctx.guard.toRelative(p.abs), p.bytes, { overwrite });
     written.push({ path: w.rel, kind: p.kind, bytes: w.bytes });
   }
   return written;
@@ -909,7 +938,9 @@ function textureSummaries(doc: ModelDoc) {
 /** Synchronous root-confined PNG reader for texture_edit import_png. */
 function readConfinedSync(ctx: HeadlessContext, userPath: string): Uint8Array {
   const abs = ctx.guard.resolveReadSync(userPath);
-  const size = statSync(abs).size;
+  const st = statSync(abs);
+  if (!st.isFile()) throw new BbmcpError('INVALID_ARGUMENT', `${ctx.guard.toRelative(abs)} is not a regular file.`, { hint: 'import_png needs the path of a .png file.' });
+  const size = st.size;
   if (size > ctx.maxFileBytes) {
     throw new BbmcpError('LIMIT_EXCEEDED', `${ctx.guard.toRelative(abs)} is ${size} bytes; the limit is ${ctx.maxFileBytes}.`, { hint: 'Use a smaller file or raise --max-file-mb.' });
   }

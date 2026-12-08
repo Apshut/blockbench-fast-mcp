@@ -1,5 +1,5 @@
 /** texture_edit engine: applies texture ops atomically on a clone of the document. */
-import { newTextureRecord } from '../bbmodel/index.js';
+import { DEFAULT_PARSE_LIMITS, newTextureRecord } from '../bbmodel/index.js';
 import { BbmcpError, revisionMismatch } from '../contract/errors.js';
 import { LIMITS } from '../contract/common.js';
 import { TextureOp, type TextureOpT } from '../contract/texture-ops.js';
@@ -249,6 +249,13 @@ function nextTextureId(doc: ModelDoc): string {
 
 function addTexture(ctx: Ctx, name: string, img: Image, label: string | undefined): string {
   if (label !== undefined && label in ctx.labels) throw invalid(`Label "${label}" is already used in this batch.`);
+  // Same cap as the parser: a saved file with more textures could not be loaded again.
+  const maxTextures = DEFAULT_PARSE_LIMITS.maxTextures;
+  if (ctx.doc.textures().length >= maxTextures) {
+    throw new BbmcpError('LIMIT_EXCEEDED', `The model already has ${maxTextures} textures, the maximum.`, {
+      hint: 'Delete a texture you no longer need with {op:"delete"} first.',
+    });
+  }
   const res = ctx.doc.resolution;
   const rec = newTextureRecord(uniqueName(ctx.doc, name), {
     width: img.width,
@@ -507,13 +514,18 @@ function opGradient(ctx: Ctx, op: Extract<TextureOpT, { op: 'gradient' }>): stri
   const t = target(ctx, op.texture);
   const r = region(t.img, op);
   const from = color(ctx, op.from), to = color(ctx, op.to);
+  // The ramp spans the REQUESTED region (as for fill/rect); only the writes are clipped to the
+  // image, so a region hanging over an edge shows the matching part of the ramp.
+  const reqX = op.x ?? 0, reqY = op.y ?? 0;
+  const reqW = op.w ?? t.img.width - reqX, reqH = op.h ?? t.img.height - reqY;
   const span = (n: number) => Math.max(1, n - 1);
   for (let y = 0; y < r.h; y++) {
     for (let x = 0; x < r.w; x++) {
+      const gx = r.x - reqX + x, gy = r.y - reqY + y;
       let f: number;
-      if (op.direction === 'vertical') f = y / span(r.h);
-      else if (op.direction === 'horizontal') f = x / span(r.w);
-      else f = (x + y) / (span(r.w) + span(r.h));
+      if (op.direction === 'vertical') f = gy / span(reqH);
+      else if (op.direction === 'horizontal') f = gx / span(reqW);
+      else f = (gx + gy) / (span(reqW) + span(reqH));
       if (op.steps !== undefined) f = Math.min(op.steps - 1, Math.floor(f * op.steps)) / (op.steps - 1);
       setPixel(t.img, r.x + x, r.y + y, lerpColor(from, to, f));
     }

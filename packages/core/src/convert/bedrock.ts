@@ -422,7 +422,7 @@ function importBone(doc: ModelDoc, b: Json, name: string, parent: string | undef
   const cubes = Array.isArray(b['cubes']) ? b['cubes'] : [];
   cubes.forEach((raw, i) => {
     if (!isRecord(raw)) parseError(`Bone "${name}": cubes[${i}] must be an object.`);
-    doc.addCube(importCube(raw, `${name}.cubes[${i}]`, name, origin, mirror, typeof b['inflate'] === 'number' ? b['inflate'] : undefined, texIndex), { parent: g });
+    doc.addCube(importCube(raw, `${name}.cubes[${i}]`, name, mirror, typeof b['inflate'] === 'number' ? b['inflate'] : undefined, texIndex), { parent: g });
   });
   if (isRecord(b['locators'])) {
     for (const [key, value] of Object.entries(b['locators'])) {
@@ -445,7 +445,7 @@ function importBone(doc: ModelDoc, b: Json, name: string, parent: string | undef
   return g;
 }
 
-function importCube(raw: Json, where: string, boneName: string, boneOrigin: Vec3, boneMirror: boolean, boneInflate: number | undefined, texIndex: number | undefined): Parameters<ModelDoc['addCube']>[0] {
+function importCube(raw: Json, where: string, boneName: string, boneMirror: boolean, boneInflate: number | undefined, texIndex: number | undefined): Parameters<ModelDoc['addCube']>[0] {
   const o = raw['origin'] !== undefined ? (readVec(raw['origin'], 3, `${where}.origin`) as Vec3) : ([0, 0, 0] as Vec3);
   const size = raw['size'] !== undefined ? (readVec(raw['size'], 3, `${where}.size`) as Vec3) : ([0, 0, 0] as Vec3);
   const from: Vec3 = [neg(o[0] + size[0]), o[1], o[2]];
@@ -454,7 +454,11 @@ function importCube(raw: Json, where: string, boneName: string, boneOrigin: Vec3
   if (raw['pivot'] !== undefined) {
     const p = readVec(raw['pivot'], 3, `${where}.pivot`);
     spec.origin = [neg(p[0]!), p[1]!, p[2]!];
-  } else spec.origin = [...boneOrigin];
+  } else {
+    // The game rotates a cube without "pivot" around the center of the box (geometry schemas
+    // 1.12.0 to 1.21.0). Blockbench's importer leaves [0, 0, 0], which the game does not do.
+    spec.origin = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, (from[2] + to[2]) / 2].map(round4) as Vec3;
+  }
   if (raw['rotation'] !== undefined) {
     const r = readVec(raw['rotation'], 3, `${where}.rotation`);
     spec.rotation = [neg(r[0]!), neg(r[1]!), r[2]!];

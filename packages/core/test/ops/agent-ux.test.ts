@@ -104,7 +104,7 @@ describe('suggested fixes for common lints (agent-UX F3/F4)', () => {
     ]).doc;
     const issue = validateModel(doc, {}).issues.find((i) => i.rule === 'lint.z_fighting')!;
     expect(issue.other_id).toBeDefined();
-    expect(issue.suggested_ops).toEqual([{ op: 'update', target: doc.shortId(doc.resolve('patch')), grow: [0, 0, -0.01] }]);
+    expect(issue.suggested_ops).toEqual([{ op: 'update', target: doc.shortId(doc.resolve('patch')), move: [0, 0, 0.005], grow: [0, 0, -0.005] }]);
     const fixed = edit(doc, issue.suggested_ops!).doc;
     expect(validateModel(fixed, {}).issues.filter((i) => i.rule === 'lint.z_fighting')).toEqual([]);
   });

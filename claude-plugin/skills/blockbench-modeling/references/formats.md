@@ -109,7 +109,7 @@ keyframes on the same exported time), `lint.anim_non_finite` (error: NaN or Infi
 
 | Rule | Default severity | Meaning / fix |
 |---|---|---|
-| `lint.z_fighting` | warning | coplanar same-facing faces overlap; `other_id` is the partner, the suggested `grow` shrinks the smaller cube by 0.01 px |
+| `lint.z_fighting` | warning | coplanar same-facing faces overlap; `other_id` is the partner, the suggested op moves or shrinks the smaller cube's coplanar side by 0.01 px (box UV: move or inflate, layout kept) |
 | `lint.zero_size` | warning (info when flat on one axis) | a cube without volume; flat planes are OK for cards (bails, grass) |
 | `lint.uv_inverted` | info | mirrored face UV (expected on mirrored per-face cubes) |
 | `lint.uv_degenerate` | warning | textured face with a zero-area UV; suggested `auto_uv per_face` |

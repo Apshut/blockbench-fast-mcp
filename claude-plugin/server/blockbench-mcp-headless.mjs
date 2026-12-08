@@ -2279,9 +2279,10 @@ function parseBbmodel(input, limits = {}) {
       throw new BbmcpError("PARSE_ERROR", `Not valid JSON: ${e.message}`);
     }
   } else {
+    checkJsonDepth(input, lim.maxDepth);
     raw = input === void 0 ? void 0 : JSON.parse(JSON.stringify(input));
   }
-  checkDepth(raw, lim.maxDepth);
+  checkJsonDepth(raw, lim.maxDepth);
   if (!isObject(raw) || !isObject(raw.meta)) {
     throw new BbmcpError("PARSE_ERROR", 'Not a Blockbench project: missing "meta" object.');
   }
@@ -2389,6 +2390,16 @@ function parseBbmodel(input, limits = {}) {
     model.outliner = outliner;
   else
     insertKeyBefore(model, "outliner", outliner, "textures");
+  const nodeUuids = /* @__PURE__ */ new Set([...elementUuids, ...groupByUuid.keys()]);
+  const textureUuids = /* @__PURE__ */ new Set();
+  for (let i = 0; i < textures.length; i++) {
+    const t = textures[i];
+    if (textureUuids.has(t.uuid) || nodeUuids.has(t.uuid)) {
+      t.uuid = newUuid();
+      warnings.push(`textures[${i}] had a duplicate uuid; generated one.`);
+    }
+    textureUuids.add(t.uuid);
+  }
   if (elements.length + groups.length > lim.maxNodes) {
     throw new BbmcpError("LIMIT_EXCEEDED", `Too many nodes (${elements.length + groups.length}, max ${lim.maxNodes}).`);
   }
@@ -2624,7 +2635,7 @@ function insertKeyBefore(obj, key, value, before) {
     obj[k] = v;
   }
 }
-function checkDepth(root, maxDepth) {
+function checkJsonDepth(root, maxDepth = DEFAULT_PARSE_LIMITS.maxDepth) {
   const stack = [[root, 1]];
   while (stack.length) {
     const [v, d] = stack.pop();
@@ -3124,7 +3135,7 @@ var ModelDoc = class _ModelDoc {
    *   INVALID_ARGUMENT for an empty address.
    */
   resolve(address, labels) {
-    const a = address.trim();
+    const a = trimAddress(address);
     if (!a)
       throw new BbmcpError("INVALID_ARGUMENT", "Empty node address.", { hint: 'Use a short id, a unique name, a name path from the top level like "root/body/head", or "$label".' });
     if (a.startsWith("$")) {
@@ -3155,25 +3166,32 @@ var ModelDoc = class _ModelDoc {
     if (prefixed)
       return prefixed;
     const anchored = a.startsWith("/");
-    const segs = splitPath(anchored ? a.slice(1) : a);
+    const segs = parsePath(anchored ? a.slice(1) : a);
     if (segs.length === 1 && !anchored) {
-      const hits = d.byName.get(segs[0]) ?? [];
+      const s0 = segs[0];
+      const topSame = s0.index === void 0 ? 0 : this._model.outliner.filter((e) => this.recs.get(entryUuid(e))?.data.name === s0.name).length;
+      const topIndexed = topSame > 1 && s0.index >= 1 && s0.index <= topSame;
+      const hits = topIndexed ? [] : d.byName.get(s0.text) ?? [];
       if (hits.length === 1)
         return hits[0];
       if (hits.length > 1) {
-        throw new BbmcpError("AMBIGUOUS", `${hits.length} nodes are named "${segs[0]}".`, {
+        throw new BbmcpError("AMBIGUOUS", `${hits.length} nodes are named "${s0.text}".`, {
           hint: "Use one of the full paths or ids below.",
-          candidates: hits.map((u) => d.path.get(u))
+          // A top-level node's path is its bare name, ambiguous again here: anchor it with "/".
+          candidates: hits.map((u) => (this.recs.get(u).parent === null ? "/" : "") + d.path.get(u))
         });
       }
     }
     let level = this._model.outliner;
     let current = null;
     for (let i = 0; i < segs.length; i++) {
-      const seg = segs[i];
+      const ps = segs[i];
+      const seg = ps.text;
       const kids = level.map(entryUuid);
-      const exact = kids.filter((u) => this.recs.get(u).data.name === seg);
-      let hit;
+      const same = ps.index === void 0 ? [] : kids.filter((u) => this.recs.get(u).data.name === ps.name);
+      const byIndex = ps.index !== void 0 && same.length > 1 && ps.index >= 1 && ps.index <= same.length ? same[ps.index - 1] : void 0;
+      const exact = byIndex ? [] : kids.filter((u) => this.recs.get(u).data.name === seg);
+      let hit = byIndex;
       if (exact.length === 1)
         hit = exact[0];
       else if (exact.length > 1) {
@@ -3182,13 +3200,8 @@ var ModelDoc = class _ModelDoc {
           candidates: exact.map((u) => d.path.get(u))
         });
       } else {
-        const m = /^(.*)\[(\d+)\]$/.exec(seg);
-        if (m) {
-          const same = kids.filter((u) => this.recs.get(u).data.name === m[1]);
-          const k = Number(m[2]);
-          if (k >= 1 && k <= same.length)
-            hit = same[k - 1];
-        }
+        if (ps.index !== void 0 && ps.index >= 1 && ps.index <= same.length)
+          hit = same[ps.index - 1];
       }
       if (!hit) {
         const where2 = current ? `under "${d.path.get(current)}"` : "at root";
@@ -3235,7 +3248,7 @@ var ModelDoc = class _ModelDoc {
         const r = this.recs.get(cur);
         const name = r.data.name;
         const indexed = name + d.seg.get(cur).slice(escapeSeg(name).length);
-        ok = segs[k] === name || segs[k] === indexed;
+        ok = segs[k].text === name || segs[k].text === indexed;
         cur = r.parent;
       }
       if (ok && cur)
@@ -3255,7 +3268,7 @@ var ModelDoc = class _ModelDoc {
     for (const p of this.endingWith(segs.slice(0, -1))) {
       const kids = this.recs.get(p).onode?.children.map(entryUuid) ?? [];
       const bySeg = new Map(kids.map((u) => [d.seg.get(u), u]));
-      for (const n of nearestNames(segs[segs.length - 1], bySeg.keys()))
+      for (const n of nearestNames(segs[segs.length - 1].text, bySeg.keys()))
         out.push(d.path.get(bySeg.get(n)));
     }
     return out;
@@ -3696,6 +3709,33 @@ var ModelDoc = class _ModelDoc {
     this.boundsCache = out;
     return out;
   }
+  /**
+   * Lets an element hold outliner children (Blockbench 5 armatures and other `parent` types):
+   * `addElement` stores an element as a plain outliner entry, which cannot; this swaps that entry
+   * for an outliner node `{uuid, isOpen, children: []}` and re-indexes (D-FIX-MINOR-CONTAINER-COPY).
+   * No-op when the element already has a node. @throws BbmcpError NOT_FOUND
+   */
+  makeElementContainer(uuid2, isOpen = true) {
+    const node2 = this.getNode(uuid2);
+    if (node2.kind === "group")
+      return;
+    const swap = (list) => {
+      for (let k = 0; k < list.length; k++) {
+        const e = list[k];
+        if (e === uuid2) {
+          list[k] = { uuid: uuid2, isOpen, children: [] };
+          return true;
+        }
+        if (typeof e !== "string" && swap(e.children))
+          return true;
+      }
+      return false;
+    };
+    if (swap(this._model.outliner)) {
+      this.rebuildRecs();
+      this.touch();
+    }
+  }
   // ---------------------------------------------------------------- internals
   rebuildRecs() {
     this.recs.clear();
@@ -3937,25 +3977,68 @@ function stripExt(name) {
   return name.replace(/\.png$/i, "");
 }
 function escapeSeg(name) {
-  return name.replace(/\\/g, "\\\\").replace(/\//g, "\\/");
+  if (name === "")
+    return "\\0";
+  return name.replace(/[\\/[\]]/g, "\\$&").replace(/^\s|\s$/g, (c) => "\\" + c);
 }
-function splitPath(path) {
+function parsePath(path) {
   const out = [];
-  let cur = "";
+  let toks = [];
+  const join5 = (a, b) => toks.slice(a, b).map((t) => t.c).join("");
+  const flush = () => {
+    if (toks.length) {
+      let n = toks.length;
+      let index;
+      if (n >= 3 && !toks[n - 1].esc && toks[n - 1].c === "]") {
+        let j = n - 2;
+        while (j >= 0 && !toks[j].esc && /[0-9]/.test(toks[j].c))
+          j--;
+        if (j < n - 2 && j >= 0 && !toks[j].esc && toks[j].c === "[") {
+          index = Number(join5(j + 1, n - 1));
+          n = j;
+        }
+      }
+      out.push({ text: join5(0, toks.length), name: join5(0, n), ...index === void 0 ? {} : { index } });
+    }
+    toks = [];
+  };
   for (let i = 0; i < path.length; i++) {
     const c = path[i];
     if (c === "\\" && i + 1 < path.length) {
-      cur += path[++i];
-    } else if (c === "/") {
-      if (cur)
-        out.push(cur);
-      cur = "";
-    } else
-      cur += c;
+      const nx = path[i + 1];
+      const after = path[i + 2];
+      if (nx === "0" && toks.length === 0 && (after === void 0 || after === "/" || after === "[")) {
+        i++;
+        if (after === "[")
+          toks.push({ c: "", esc: true });
+        else
+          out.push({ text: "", name: "" });
+        continue;
+      }
+      toks.push({ c: nx, esc: true });
+      i++;
+    } else if (c === "/")
+      flush();
+    else
+      toks.push({ c, esc: false });
   }
-  if (cur)
-    out.push(cur);
+  flush();
   return out;
+}
+function splitPath(path) {
+  return parsePath(path).map((s) => s.text);
+}
+function trimAddress(a) {
+  let end = a.length;
+  while (end > 0 && /\s/.test(a[end - 1])) {
+    let bs = 0;
+    while (end - 2 - bs >= 0 && a[end - 2 - bs] === "\\")
+      bs++;
+    if (bs % 2 === 1)
+      break;
+    end--;
+  }
+  return a.slice(0, end).trimStart();
 }
 function computeShortIds(uuids) {
   const keyed = uuids.map((u) => ({ u, k: u.toLowerCase().replace(/-/g, "") }));
@@ -11645,7 +11728,7 @@ var DuplicateOp = strict.object({
   rotate_step: zDeg3.optional().describe('Rotation per copy in degrees (copy i rotates i*rotate_step around "pivot").'),
   pivot: zVec3.optional().describe("Center for rotate_step. Default: the target pivot."),
   parent: ParentRef.optional().describe("Default: same parent as the target."),
-  name: string2().max(LIMITS.maxNameLength).optional().describe('Name template; "{i}" = copy number from 1. Default: original name + "_" + i.')
+  name: string2().min(1).max(LIMITS.maxNameLength).optional().describe('Name template; "{i}" = copy number from 1. Default: original name + "_" + i.')
 }).describe("Copy a node or subtree N times with cumulative offset/rotation (fence posts, teeth, stairs, wheel spokes).");
 var MirrorOp = strict.object({
   op: literal("mirror"),
@@ -12577,6 +12660,7 @@ function uniqueFileKey(base, taken) {
   taken.add(key.toLowerCase());
   return key;
 }
+var RESERVED_FILE_STEM = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
 function texturePngBytes(tex, opts) {
   const r = decodeTextureImage(tex, opts);
   if (!r.image)
@@ -12597,13 +12681,18 @@ function exportTextureFile(tex, ref, taken, opts, lossy, memo3) {
     return null;
   }
   const base = stripExtension(tex.name.split(/[\\/]/).pop() || "texture") || "texture";
-  const wanted = base.replace(/[^\w.\-]/g, "_");
+  let wanted = base.replace(/[^\w.\-]/g, "_");
+  let renamed = ref;
+  if (RESERVED_FILE_STEM.test(wanted.split(".")[0] ?? "")) {
+    wanted = "_" + wanted;
+    renamed = ref.replace(/[^/:]*$/, (last) => "_" + last);
+  }
   const key = uniqueFileKey(wanted, taken);
   const fileName = key + ".png";
-  if (key === wanted)
+  if (key === wanted && renamed === ref)
     return { fileName, ref, png };
-  const renamed = ref + key.slice(wanted.length);
-  lossy.note("texture_renamed", "texture file names must be unique ignoring case, so the file and its reference were renamed", `"${tex.name}" written as ${fileName} (${renamed})`);
+  renamed += key.slice(wanted.length);
+  lossy.note("texture_renamed", "texture file names must be unique ignoring case and must not be a Windows device name (aux, con, nul, com1...), so the file and its reference were renamed", `"${tex.name}" written as ${fileName} (${renamed})`);
   return { fileName, ref: renamed, png };
 }
 function parseError(message, hint) {
@@ -13189,7 +13278,7 @@ function boxUvEnabled(doc, c) {
 function checkBedrockCube(r, n, c) {
   const doc = r.doc;
   if (c.rotation && c.rotation.some((v2) => Math.abs(v2) > 1e-9) && !Array.isArray(c.origin)) {
-    r.node("bedrock.pivot", n.uuid, `Rotated cube "${n.name}" has no pivot; Bedrock would rotate it around [0, 0, 0].`, {
+    r.node("bedrock.pivot", n.uuid, `Rotated cube "${n.name}" has no pivot: Blockbench and the preview rotate it around [0, 0, 0], but the Bedrock export (like the game for a cube without pivot) rotates it around its center, so the game would not match the preview. Set the pivot.`, {
       ops: [{ op: "set_pivot", target: n.id, origin: "center" }]
     });
   }
@@ -13523,6 +13612,20 @@ function checkZFighting(r, targets) {
       }
     }
   }
+  const byUuid = new Map(cubes.map((c) => [c.uuid, c]));
+  const smallOf = (a, b) => {
+    const ca = byUuid.get(a), cb = byUuid.get(b);
+    if (!ca || !cb)
+      return void 0;
+    const vol = (c) => (c.hi[0] - c.lo[0]) * (c.hi[1] - c.lo[1]) * (c.hi[2] - c.lo[2]);
+    return vol(ca) <= vol(cb) ? ca : cb;
+  };
+  const cubeSides = /* @__PURE__ */ new Map();
+  for (const { a, b, faces } of pairs.values()) {
+    const small = smallOf(a, b);
+    if (small)
+      cubeSides.set(small.uuid, sidesOf(faces, cubeSides.get(small.uuid)));
+  }
   const order = doc.order();
   for (const { a, b, faces } of pairs.values()) {
     let first = order.indexOf(a) <= order.indexOf(b) ? a : b;
@@ -13531,22 +13634,40 @@ function checkZFighting(r, targets) {
       [first, second] = [second, first];
     if (!r.inScope(first) && r.inScope(second))
       [first, second] = [second, first];
-    r.node("lint.z_fighting", first, `"${doc.getNode(first).path}" and "${doc.getNode(second).path}" have coplanar overlapping ${[...new Set(faces)].join(", ")} faces facing the same way: they z-fight. Move or shrink one of them (0.01 px is enough), or remove the hidden one.`, { other: second, ops: zFightFix(doc, cubes, a, b, faces) });
+    r.node("lint.z_fighting", first, `"${doc.getNode(first).path}" and "${doc.getNode(second).path}" have coplanar overlapping ${[...new Set(faces)].join(", ")} faces facing the same way: they z-fight. Move or shrink one of them (0.01 px is enough), or remove the hidden one.`, { other: second, ops: zFightFix(doc, smallOf(a, b), faces, cubeSides) });
   }
 }
 var FACE_AXIS = { north: 2, south: 2, east: 0, west: 0, up: 1, down: 1 };
-function zFightFix(doc, cubes, a, b, faces) {
-  const ca = cubes.find((c) => c.uuid === a), cb = cubes.find((c) => c.uuid === b);
-  if (!ca || !cb)
-    return [];
-  const vol = (c) => (c.hi[0] - c.lo[0]) * (c.hi[1] - c.lo[1]) * (c.hi[2] - c.lo[2]);
-  const small = vol(ca) <= vol(cb) ? ca : cb;
-  const grow = [0, 0, 0];
+var MAX_SIDE = { north: false, south: true, east: true, west: false, up: true, down: false };
+function sidesOf(faces, into = { low: [false, false, false], high: [false, false, false] }) {
   for (const f of faces)
-    grow[FACE_AXIS[f]] = -0.01;
-  if (grow.some((g, i) => g < 0 && small.hi[i] - small.lo[i] <= 0.05))
+    (MAX_SIDE[f] ? into.high : into.low)[FACE_AXIS[f]] = true;
+  return into;
+}
+function zFightFix(doc, small, faces, cubeSides) {
+  if (!small)
     return [];
-  return [{ op: "update", target: doc.shortId(small.uuid), grow }];
+  const target3 = doc.shortId(small.uuid);
+  const data = doc.getNode(small.uuid).data;
+  const thin = (i) => small.hi[i] - small.lo[i] <= 0.05;
+  const { low, high } = sidesOf(faces);
+  if ([0, 1, 2].some((i) => data.from[i] > data.to[i]))
+    return [];
+  if ((data.box_uv ?? doc.boxUv) === true) {
+    const all = cubeSides.get(small.uuid) ?? { low, high };
+    if ([0, 1, 2].some((i) => all.low[i] && all.high[i])) {
+      if ([0, 1, 2].some(thin))
+        return [];
+      return [{ op: "update", target: target3, set: { inflate: round4((typeof data.inflate === "number" ? data.inflate : 0) - 0.01) } }];
+    }
+    const move2 = [0, 1, 2].map((i) => low[i] ? 0.01 : high[i] ? -0.01 : 0);
+    return [{ op: "update", target: target3, move: move2 }];
+  }
+  if ([0, 1, 2].some((i) => (low[i] || high[i]) && thin(i)))
+    return [];
+  const move = [0, 1, 2].map((i) => low[i] === high[i] ? 0 : low[i] ? 5e-3 : -5e-3);
+  const grow = [0, 1, 2].map((i) => low[i] && high[i] ? -0.01 : low[i] || high[i] ? -5e-3 : 0);
+  return [{ op: "update", target: target3, ...move.some((v) => v !== 0) ? { move } : {}, grow }];
 }
 function textureUsage(r) {
   const used = /* @__PURE__ */ new Map();
@@ -14159,6 +14280,15 @@ var BatchContext = class {
   touched = /* @__PURE__ */ new Set();
   removed = [];
   changes = [];
+  /** Index of the op being applied (set by applyOps); used to say which op deleted a node. */
+  opIndex = 0;
+  /** Nodes removed by this batch → index of the op that removed them. */
+  deletedBy = /* @__PURE__ */ new Map();
+  /** Per node of a format without bone rig: the op that last changed its group rotation. */
+  rotationOp = /* @__PURE__ */ new Map();
+  /** Last group rotation seen per node (JSON), to detect which op changed it. */
+  lastRotation = /* @__PURE__ */ new Map();
+  opTouched = /* @__PURE__ */ new Set();
   /**
    * Side effects the agent did not ask for explicitly (implicit texture/resolution growth when a
    * created element's faces are packed). Reported as `edit.*` warnings (agent-UX F2).
@@ -14259,7 +14389,7 @@ var BatchContext = class {
   resolve(ref) {
     const a = ref.trim();
     if (a.startsWith("$"))
-      return this.work.resolve(a, this.labels);
+      return this.resolveLabel(a);
     if (HEXISH.test(a)) {
       const key = (a.startsWith("#") ? a.slice(1) : a).toLowerCase();
       const byId = this.idIndex.get(key);
@@ -14267,6 +14397,17 @@ var BatchContext = class {
         return byId;
       if (this.work.has(a))
         return a;
+    }
+    return this.work.resolve(ref, this.labels);
+  }
+  /** `$label`: a label whose node an earlier op deleted gets its own message (not "unknown"). */
+  resolveLabel(a) {
+    const u = this.labels[a.slice(1)];
+    const by = u === void 0 ? void 0 : this.deletedBy.get(u);
+    if (by !== void 0 && !this.work.has(u)) {
+      throw new BbmcpError("NOT_FOUND", `"${a}" refers to a node deleted by op ${by}.`, {
+        hint: 'A label cannot be used after its node is deleted; use it before the delete, or re-create the node and give it a new "as".'
+      });
     }
     return this.work.resolve(a, this.labels);
   }
@@ -14314,12 +14455,20 @@ var BatchContext = class {
     this.created.push(uuid2);
     this.createdSet.add(uuid2);
     this.touched.add(uuid2);
+    this.opTouched.add(uuid2);
+  }
+  /** Nodes touched since the last call (one op's worth). */
+  takeOpTouched() {
+    const out = [...this.opTouched];
+    this.opTouched = /* @__PURE__ */ new Set();
+    return out;
   }
   wasCreated(uuid2) {
     return this.createdSet.has(uuid2);
   }
   touch(uuid2) {
     this.touched.add(uuid2);
+    this.opTouched.add(uuid2);
   }
   /** Defines `$label` (no "$"). A label may be defined once per batch. */
   defineLabel(label2, uuid2) {
@@ -14338,6 +14487,7 @@ var BatchContext = class {
       this.data.delete(u);
       this.groups.delete(u);
       this.touched.delete(u);
+      this.deletedBy.set(u, this.opIndex);
     }
     if (path !== void 0)
       this.removed.push({ uuid: uuid2, path });
@@ -14346,6 +14496,19 @@ var BatchContext = class {
   }
   change(index, op, render) {
     this.changes.push({ index, op, render });
+  }
+  /** True for groups and for other nodes stored with an outliner children list (e.g. armatures). */
+  isContainer(uuid2) {
+    if (this.groups.has(uuid2))
+      return true;
+    if (this.kindOf(uuid2) !== "other")
+      return false;
+    try {
+      this.work.children(uuid2);
+      return true;
+    } catch {
+      return false;
+    }
   }
   /** Non-group nodes stored with children (e.g. armatures) answer through ModelDoc.children(). */
   hasChildren(uuid2) {
@@ -15010,13 +15173,14 @@ function opUpdate(ctx, op, i) {
     });
   }
   const targets = ctx.resolveMany(op.target);
+  const targetSet = new Set(targets);
   let affected = 0;
   for (const t of targets) {
     const kind = ctx.kindOf(t);
     const data = ctx.dataOf(t);
     if (op.set)
       applySet(ctx, t, kind, op.set);
-    if (op.move) {
+    if (op.move && !ctx.work.ancestors(t).some((a) => targetSet.has(a) && ctx.kindOf(a) === "group")) {
       const nodes = kind === "group" ? ctx.subtree(t) : [t];
       for (const u of nodes) {
         translateNode(ctx.kindOf(u), ctx.dataOf(u), op.move);
@@ -15135,7 +15299,8 @@ function opSetPivot(ctx, op, i) {
     next = [...op.origin];
   else {
     const local = namedPivot(ctx, u, kind, op.origin);
-    next = kind === "mesh" ? add3(rotate(rot, local), o) : applyAffine(rotationAround(rot, o), local);
+    const ignoresRot = kind === "group" && !ctx.work.boneRig;
+    next = kind === "mesh" ? add3(rotate(rot, local), o) : ignoresRot ? local : applyAffine(rotationAround(rot, o), local);
   }
   next = round3(next);
   const d = sub3(next, o);
@@ -15145,7 +15310,7 @@ function opSetPivot(ctx, op, i) {
     for (const [k, v] of Object.entries(m.vertices))
       m.vertices[k] = round3(add3(v, back));
   } else {
-    const shift = round3(sub3(d, inverseRotate(rot, d)));
+    const shift = kind === "group" && !ctx.work.boneRig ? [0, 0, 0] : round3(sub3(d, inverseRotate(rot, d)));
     if (shift.some((v) => v !== 0)) {
       if (kind === "cube")
         translateNode("cube", data, shift);
@@ -15215,7 +15380,7 @@ function copySubtree(ctx, root, parent, index, transform2, rename2) {
   const plan = [];
   const walk = (u, p) => {
     plan.push({ uuid: u, parent: p });
-    if (ctx.kindOf(u) === "group")
+    if (ctx.isContainer(u))
       for (const c of ctx.work.children(u))
         walk(c, u);
   };
@@ -15230,10 +15395,15 @@ function copySubtree(ctx, root, parent, index, transform2, rename2) {
     transform2(kind, data, isRoot);
     const opts = isRoot ? { parent, ...index !== void 0 ? { index } : {} } : { parent: map.get(origParent) };
     const copy = kind === "group" ? ctx.work.addGroup(data, opts) : ctx.work.addElement(data, opts);
+    if (kind !== "group" && ctx.isContainer(uuid2))
+      makeContainer(ctx, copy);
     ctx.registerCreated(copy, kind);
     map.set(uuid2, copy);
   }
   return map;
+}
+function makeContainer(ctx, uuid2) {
+  ctx.work.makeElementContainer(uuid2);
 }
 function isBoxCube(ctx, kind, data) {
   return kind === "cube" && (data.box_uv ?? ctx.work.boxUv) === true;
@@ -15804,7 +15974,7 @@ function asOpError(e, index, op) {
   return new BbmcpError("INTERNAL", `${op}: ${msg || "unexpected error"}`, { opIndex: index });
 }
 var rotated = (r) => Array.isArray(r) && r.some((v) => Math.abs(Number(v)) > 1e-9);
-function refuseGroupRotation(work, before, touched) {
+function refuseGroupRotation(work, before, touched, opOf) {
   for (const u of touched) {
     const n = work.node(u);
     if (!n || n.kind !== "group")
@@ -15816,8 +15986,20 @@ function refuseGroupRotation(work, before, touched) {
     if (old && JSON.stringify(old.data.rotation) === JSON.stringify(rot))
       continue;
     throw new BbmcpError("INVALID_OP", `Group "${n.path}" would get rotation [${rot.join(", ")}], but ${work.format} ignores group rotation (Blockbench and Minecraft show the content unrotated).`, {
-      hint: "Rotate the cubes instead (each cube has one rotation around its own origin), or use a format with bones (bedrock, free)."
+      hint: "Rotate the cubes instead (each cube has one rotation around its own origin), or use a format with bones (bedrock, free).",
+      ...opOf.has(u) ? { opIndex: opOf.get(u) } : {}
     });
+  }
+}
+function trackGroupRotations(ctx, before, index) {
+  for (const u of ctx.takeOpTouched()) {
+    if (!ctx.has(u) || ctx.kindOf(u) !== "group")
+      continue;
+    const now = JSON.stringify(ctx.dataOf(u).rotation);
+    const prev = ctx.lastRotation.get(u) ?? (before.has(u) ? JSON.stringify(before.getNode(u).data.rotation) : void 0);
+    ctx.lastRotation.set(u, now);
+    if (now !== prev)
+      ctx.rotationOp.set(u, index);
   }
 }
 function applyOps(doc, ops, options = {}) {
@@ -15831,9 +16013,12 @@ function applyOps(doc, ops, options = {}) {
   ops.forEach((raw, index) => {
     const tag = typeof raw === "object" && raw !== null ? raw.op : void 0;
     const name = typeof tag === "string" ? tag : "op";
+    ctx.opIndex = index;
     try {
       const op = checkOp(raw);
       HANDLERS[op.op](ctx, op, index);
+      if (!work.boneRig)
+        trackGroupRotations(ctx, doc, index);
       if (work.model.elements.length + work.model.groups.length > maxNodes) {
         throw new BbmcpError("LIMIT_EXCEEDED", `The model would exceed ${maxNodes} nodes.`, {
           hint: "Use fewer copies (count) or split the model."
@@ -15846,7 +16031,7 @@ function applyOps(doc, ops, options = {}) {
   const exists = (u) => work.has(u);
   const touched = [...ctx.touched].filter(exists);
   if (!work.boneRig)
-    refuseGroupRotation(work, doc, touched);
+    refuseGroupRotation(work, doc, touched, ctx.rotationOp);
   const labels = {};
   for (const [k, u] of Object.entries(ctx.labels))
     if (exists(u))
@@ -16176,6 +16361,7 @@ function defaultFaceUv(face, from, to) {
 function importJava(json, opts) {
   if (!isRecord(json))
     parseError("A Java model must be a JSON object.", "Pass the parsed content of a model .json file.");
+  checkJsonDepth(json);
   if (json["elements"] === void 0 && json["parent"] === void 0 && json["textures"] === void 0 && json["display"] === void 0) {
     parseError("This JSON is not a Java block/item model (no elements, parent, textures or display).");
   }
@@ -16318,7 +16504,7 @@ function importTextures(doc, raw, files, resW, resH, lossy) {
     const rest = link.includes(":") ? link.slice(link.indexOf(":") + 1) : link;
     const parts = rest.replace(/\\/g, "/").split("/");
     const name = parts.pop() || key;
-    const bytes = files?.[key] ?? files?.[link];
+    const bytes = files?.[link] ?? files?.[key];
     const rec = newTextureRecord(name, { width: resW, height: resH, uvWidth: resW, uvHeight: resH, id: key });
     rec.folder = parts.join("/");
     rec.namespace = ns;
@@ -16345,15 +16531,6 @@ function importTextures(doc, raw, files, resW, resH, lossy) {
     }
     index.set(key, idx);
   }
-  for (const key of keys) {
-    const link = links2.get(key);
-    if (!link.startsWith("#"))
-      continue;
-    const target3 = resolve3(key);
-    const idx = byLink.get(target3) ?? index.get(target3.replace(/^#/, ""));
-    if (idx !== void 0)
-      index.set(key, idx);
-  }
   if (links2.has("particle")) {
     const link = resolve3("particle");
     let idx = byLink.get(link) ?? index.get(link.replace(/^#/, ""));
@@ -16363,6 +16540,15 @@ function importTextures(doc, raw, files, resW, resH, lossy) {
     }
     index.set("particle", idx);
     doc.updateTexture(doc.model.textures[idx].uuid, { particle: true });
+  }
+  for (const key of keys) {
+    const link = links2.get(key);
+    if (!link.startsWith("#"))
+      continue;
+    const target3 = resolve3(key);
+    const idx = byLink.get(target3) ?? index.get(target3.replace(/^#/, ""));
+    if (idx !== void 0)
+      index.set(key, idx);
   }
   return index;
 }
@@ -16797,7 +16983,7 @@ function importBone(doc, b, name, parent, color2, texIndex, lossy) {
   cubes.forEach((raw, i) => {
     if (!isRecord(raw))
       parseError(`Bone "${name}": cubes[${i}] must be an object.`);
-    doc.addCube(importCube(raw, `${name}.cubes[${i}]`, name, origin, mirror, typeof b["inflate"] === "number" ? b["inflate"] : void 0, texIndex), { parent: g });
+    doc.addCube(importCube(raw, `${name}.cubes[${i}]`, name, mirror, typeof b["inflate"] === "number" ? b["inflate"] : void 0, texIndex), { parent: g });
   });
   if (isRecord(b["locators"])) {
     for (const [key, value] of Object.entries(b["locators"])) {
@@ -16819,7 +17005,7 @@ function importBone(doc, b, name, parent, color2, texIndex, lossy) {
     lossy.note("poly_mesh_dropped", "poly meshes are not imported", `bone "${name}"`);
   return g;
 }
-function importCube(raw, where2, boneName, boneOrigin, boneMirror, boneInflate, texIndex) {
+function importCube(raw, where2, boneName, boneMirror, boneInflate, texIndex) {
   const o = raw["origin"] !== void 0 ? readVec(raw["origin"], 3, `${where2}.origin`) : [0, 0, 0];
   const size = raw["size"] !== void 0 ? readVec(raw["size"], 3, `${where2}.size`) : [0, 0, 0];
   const from = [neg(o[0] + size[0]), o[1], o[2]];
@@ -16828,8 +17014,9 @@ function importCube(raw, where2, boneName, boneOrigin, boneMirror, boneInflate, 
   if (raw["pivot"] !== void 0) {
     const p = readVec(raw["pivot"], 3, `${where2}.pivot`);
     spec.origin = [neg(p[0]), p[1], p[2]];
-  } else
-    spec.origin = [...boneOrigin];
+  } else {
+    spec.origin = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, (from[2] + to[2]) / 2].map(round4);
+  }
   if (raw["rotation"] !== void 0) {
     const r = readVec(raw["rotation"], 3, `${where2}.rotation`);
     spec.rotation = [neg(r[0]), neg(r[1]), r[2]];
@@ -18484,6 +18671,32 @@ function copiedKeyframe(k, time3, mirror, shift) {
   }
   return c;
 }
+function isDynamicMolang(s) {
+  if (isNumeric(s))
+    return false;
+  if (s.search(ANIM_TIME_RE) >= 0 || LIFE_TIME_RE.test(s))
+    return true;
+  const notes = /* @__PURE__ */ new Set();
+  evalMolang(s, { anim_time: 0, life_time: 0 }, notes);
+  return notes.size > 0;
+}
+function storedPoint(k, i) {
+  const points = k?.["data_points"];
+  const list = Array.isArray(points) ? points : [];
+  const p = list[i < 0 ? list.length + i : i];
+  return isRecord(p) ? p : {};
+}
+function samePoint(a, b) {
+  return ["x", "y", "z"].every((axis2) => {
+    const sa = String(a[axis2] ?? "0").trim() || "0";
+    const sb = String(b[axis2] ?? "0").trim() || "0";
+    if (sa === sb)
+      return true;
+    if (isDynamicMolang(sa) || isDynamicMolang(sb))
+      return false;
+    return evalMolang(sa, { anim_time: 0, life_time: 0 }) === evalMolang(sb, { anim_time: 0, life_time: 0 });
+  });
+}
 var KEY_EPSILON = 1 / 1200;
 function boundaryPoint(ctx, rec, list, at, shift) {
   const loaded = loadAnimation(ctx.work, { ...rec, animators: { k: { type: "bone", keyframes: list } } }, 0, false);
@@ -18506,15 +18719,7 @@ function boundaryPoint(ctx, rec, list, at, shift) {
   const hit = before && Math.abs(before.time - at) < KEY_EPSILON ? before : after && Math.abs(after.time - at) < KEY_EPSILON ? after : void 0;
   const linear = !hit && before?.interpolation === "linear" && (after?.interpolation === "linear" || after?.interpolation === "step");
   const raw = (kf, dp, axis2) => (kf?.data_points[Math.min(dp, kf.data_points.length - 1)]?.[axis2] ?? "0").trim() || "0";
-  const dynamic = (s) => {
-    if (isNumeric(s))
-      return false;
-    if (s.search(ANIM_TIME_RE) >= 0 || LIFE_TIME_RE.test(s))
-      return true;
-    const notes = /* @__PURE__ */ new Set();
-    evalMolang(s, molangCtx, notes);
-    return notes.size > 0;
-  };
+  const dynamic = isDynamicMolang;
   const wrappable = (s) => !STATEMENTS_RE.test(s) && checkMolang(s) === null;
   const term = (s) => isNumeric(s) && Number(s) >= 0 ? String(Number(s)) : `(${s})`;
   let approx = false;
@@ -18578,19 +18783,29 @@ var copyKeyframes = (ctx, op) => {
     if (loopLength > 0 && op.offset !== 0) {
       const L = loopLength;
       const near = (a, b) => Math.abs(a - b) < SAME_TIME;
-      const closed = src.some((k) => near(k["time"], 0)) && src.some((k) => near(k["time"], L));
-      const base = closed ? src.filter((k) => !near(k["time"], L)) : src;
+      const landing = (time3) => {
+        const t = snap(rec, ((time3 + op.offset) % L + L) % L);
+        return near(t, L) ? 0 : t;
+      };
+      const start = src.find((k) => near(k["time"], 0));
+      const end = src.find((k) => near(k["time"], L));
+      const closed = start !== void 0 && end !== void 0;
+      const base = closed ? src.filter((k) => k !== end) : src;
+      const jump = closed && !samePoint(storedPoint(end, 0), storedPoint(start, 0));
+      const wrapsAtZero = landing(0) === 0;
       for (const k of base) {
-        let t = ((k["time"] + op.offset) % L + L) % L;
-        t = snap(rec, t);
-        if (near(t, L))
-          t = 0;
-        put(copiedKeyframe(k, t, op.mirror, shift));
+        const t = landing(k["time"]);
+        const kf = jump && k === start && !wrapsAtZero ? { ...k, data_points: [storedPoint(end, 0), storedPoint(start, -1)] } : k;
+        put(copiedKeyframe(kf, t, op.mirror, shift));
+      }
+      if (jump && !wrapsAtZero && start?.["interpolation"] === "catmullrom") {
+        notice(ctx, `copy_keyframes ${fromName}: ${channel} jumps at ${fmt2(landing(0))} s (where the source wraps) on a catmullrom keyframe with two data points: the curve next to it differs from the source, Blockbench's editor does not offer that form and its Bedrock export keeps one of them. Use linear keyframes for a track that does not return to its start value.`);
       }
       if (closed) {
         if (!out.some((k) => near(k["time"], 0))) {
           const at = ((0 - op.offset) % L + L) % L;
-          const first = copiedKeyframe(src[0], 0, false);
+          const opener = src.filter((k) => k["time"] < at + KEY_EPSILON).pop() ?? src[0];
+          const first = copiedKeyframe(opener, 0, false);
           const boundary = boundaryPoint(ctx, srcRec, src, at, shift);
           first["data_points"] = [boundary.point];
           if (boundary.approx)
@@ -18599,7 +18814,7 @@ var copyKeyframes = (ctx, op) => {
           put(mirrored);
         }
         const zero = out.find((k) => near(k["time"], 0));
-        put(copiedKeyframe(zero, L, false));
+        put(jump && wrapsAtZero && end ? copiedKeyframe(end, L, op.mirror, shift) : copiedKeyframe(zero, L, false));
       }
     } else {
       for (const k of src) {
@@ -19210,6 +19425,12 @@ function nextTextureId(doc) {
 function addTexture(ctx, name, img, label2) {
   if (label2 !== void 0 && label2 in ctx.labels)
     throw invalid(`Label "${label2}" is already used in this batch.`);
+  const maxTextures = DEFAULT_PARSE_LIMITS.maxTextures;
+  if (ctx.doc.textures().length >= maxTextures) {
+    throw new BbmcpError("LIMIT_EXCEEDED", `The model already has ${maxTextures} textures, the maximum.`, {
+      hint: 'Delete a texture you no longer need with {op:"delete"} first.'
+    });
+  }
   const res = ctx.doc.resolution;
   const rec = newTextureRecord(uniqueName2(ctx.doc, name), {
     width: img.width,
@@ -19470,16 +19691,19 @@ function opGradient(ctx, op) {
   const t = target2(ctx, op.texture);
   const r = region2(t.img, op);
   const from = color(ctx, op.from), to = color(ctx, op.to);
+  const reqX = op.x ?? 0, reqY = op.y ?? 0;
+  const reqW = op.w ?? t.img.width - reqX, reqH = op.h ?? t.img.height - reqY;
   const span = (n) => Math.max(1, n - 1);
   for (let y = 0; y < r.h; y++) {
     for (let x = 0; x < r.w; x++) {
+      const gx = r.x - reqX + x, gy = r.y - reqY + y;
       let f;
       if (op.direction === "vertical")
-        f = y / span(r.h);
+        f = gy / span(reqH);
       else if (op.direction === "horizontal")
-        f = x / span(r.w);
+        f = gx / span(reqW);
       else
-        f = (x + y) / (span(r.w) + span(r.h));
+        f = (gx + gy) / (span(reqW) + span(reqH));
       if (op.steps !== void 0)
         f = Math.min(op.steps - 1, Math.floor(f * op.steps)) / (op.steps - 1);
       setPixel(t.img, r.x + x, r.y + y, lerpColor(from, to, f));
@@ -19512,6 +19736,7 @@ var DEFAULT_MAX_EDGE = 512;
 var CHECKER_CELL = 8;
 var CHECKER_A = [204, 204, 204, 255];
 var CHECKER_B = [153, 153, 153, 255];
+var SINGLE_TEXTURE_FORMATS = /* @__PURE__ */ new Set(["bedrock", "bedrock_old", "skin", "modded_entity"]);
 var OVERLAY_COLORS = ["#ff3b30", "#34c759", "#0a84ff", "#ffcc00", "#ff2d92", "#00d4ff", "#ff9500", "#bf5af2"];
 function texturePreview(doc, textureUuid, opts = {}) {
   const info = doc.texture(textureUuid);
@@ -19567,11 +19792,17 @@ function boxUvRects2(cube) {
 }
 function uvShapes(doc, textureUuid) {
   const shapes = [];
+  const fmt3 = doc.format;
+  const multiFile = Boolean(doc.model.multi_file_ruleset);
+  const single = SINGLE_TEXTURE_FORMATS.has(fmt3) && !(fmt3 === "bedrock" && multiFile);
+  const textures = doc.textures();
+  const defaultUuid = (textures.find((t) => t.data.use_as_default) ?? textures[0])?.uuid ?? null;
+  const uses = (face) => (single ? face.texture === null ? null : defaultUuid : doc.faceTextureUuid(face)) === textureUuid;
   doc.elements().forEach((node2, element) => {
     const el = node2.data;
     if (el.type === "mesh") {
       for (const [key, face] of Object.entries(el.faces)) {
-        if (doc.faceTextureUuid(face) !== textureUuid)
+        if (!uses(face))
           continue;
         const points = face.vertices.flatMap((vk) => face.uv[vk] ? [face.uv[vk]] : []);
         if (points.length >= 2)
@@ -19582,7 +19813,7 @@ function uvShapes(doc, textureUuid) {
       const boxed = cube.box_uv ?? doc.boxUv;
       const layout = boxed ? boxUvRects2(cube) : void 0;
       for (const [name, face] of Object.entries(cube.faces)) {
-        if (!face || doc.faceTextureUuid(face) !== textureUuid)
+        if (!face || !uses(face))
           continue;
         const uv = layout?.[name] ?? face.uv;
         const [x1, y1, x2, y2] = uv;
@@ -19593,6 +19824,13 @@ function uvShapes(doc, textureUuid) {
   return shapes;
 }
 function drawLine(img, x0, y0, x1, y1, c) {
+  const bound = 4 * (img.width + img.height) + 16;
+  if (Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) > bound) {
+    const clipped = clipSegment(x0, y0, x1, y1, img.width - 1, img.height - 1);
+    if (!clipped)
+      return;
+    [x0, y0, x1, y1] = clipped;
+  }
   const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0);
   const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
   let err = dx + dy;
@@ -19610,6 +19848,26 @@ function drawLine(img, x0, y0, x1, y1, c) {
       y0 += sy;
     }
   }
+}
+function clipSegment(x0, y0, x1, y1, maxX, maxY) {
+  const dx = x1 - x0, dy = y1 - y0;
+  let t0 = 0, t1 = 1;
+  const edges = [[-dx, x0], [dx, maxX - x0], [-dy, y0], [dy, maxY - y0]];
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q < 0)
+        return null;
+    } else {
+      const t = q / p;
+      if (p < 0)
+        t0 = Math.max(t0, t);
+      else
+        t1 = Math.min(t1, t);
+    }
+  }
+  if (t0 > t1)
+    return null;
+  return [Math.round(x0 + t0 * dx), Math.round(y0 + t0 * dy), Math.round(x0 + t1 * dx), Math.round(y0 + t1 * dy)];
 }
 function drawOverlay(img, shapes, sx, sy, reserved) {
   const boxes = [];
@@ -20516,14 +20774,14 @@ var TextureCache = class {
     return this.decoder.get(info.data);
   }
 };
-var SINGLE_TEXTURE_FORMATS = /* @__PURE__ */ new Set(["bedrock", "bedrock_old", "skin", "modded_entity"]);
+var SINGLE_TEXTURE_FORMATS2 = /* @__PURE__ */ new Set(["bedrock", "bedrock_old", "skin", "modded_entity"]);
 var PER_TEXTURE_UV_FORMATS = /* @__PURE__ */ new Set(["free", "optifine_entity"]);
 var FRONT_SIDE_FORMATS = /* @__PURE__ */ new Set(["java_block"]);
 function formatFlags(doc) {
   const fmt3 = doc.format;
   const multiFile = Boolean(doc.model.multi_file_ruleset);
   return {
-    singleTexture: SINGLE_TEXTURE_FORMATS.has(fmt3) && !(fmt3 === "bedrock" && multiFile),
+    singleTexture: SINGLE_TEXTURE_FORMATS2.has(fmt3) && !(fmt3 === "bedrock" && multiFile),
     perTextureUvSize: PER_TEXTURE_UV_FORMATS.has(fmt3) || fmt3 === "bedrock" && multiFile,
     cullByDefault: FRONT_SIDE_FORMATS.has(fmt3),
     boxUvDefault: doc.boxUv
@@ -37546,7 +37804,7 @@ function createModelStore(guard, opts = {}) {
       throw fsError(e, rel);
     }
     const hit = cache.get(abs)?.loaded;
-    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) {
+    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size && hit.ino === st.ino && hit.ctimeMs === st.ctimeMs) {
       cache.delete(abs);
       cache.set(abs, { loaded: hit });
       return hit;
@@ -37554,7 +37812,7 @@ function createModelStore(guard, opts = {}) {
     const { bytes, stat: read } = await readFileCapped(abs, maxFileBytes, rel);
     const doc = ModelDoc.parse(bytes, parseLimits);
     checkTextures2(doc, rel);
-    const loaded = { doc, abs, rel, revision: doc.revision(), mtimeMs: read.mtimeMs, size: read.size };
+    const loaded = { doc, abs, rel, revision: doc.revision(), mtimeMs: read.mtimeMs, size: read.size, ino: read.ino, ctimeMs: read.ctimeMs };
     cachePut(loaded);
     return loaded;
   };
@@ -37619,7 +37877,7 @@ function createModelStore(guard, opts = {}) {
           await snapshotCurrent(abs, rel, saveOpts.summary ? `Before ${saveOpts.summary}` : void 0);
         await writeFileAtomic(abs, bytes, rel);
         const st = await stat3(abs);
-        cachePut({ doc, abs, rel, revision, mtimeMs: st.mtimeMs, size: st.size });
+        cachePut({ doc, abs, rel, revision, mtimeMs: st.mtimeMs, size: st.size, ino: st.ino, ctimeMs: st.ctimeMs });
         return { revision, rel, bytes: bytes.length };
       });
     },
@@ -37782,7 +38040,7 @@ function createModelStore(guard, opts = {}) {
         await writeFileAtomic(abs, found.bytes, rel);
         const st = await stat3(abs);
         const restored = doc.revision();
-        cachePut({ doc, abs, rel, revision: restored, mtimeMs: st.mtimeMs, size: st.size });
+        cachePut({ doc, abs, rel, revision: restored, mtimeMs: st.mtimeMs, size: st.size, ino: st.ino, ctimeMs: st.ctimeMs });
         return { revision: restored, revertedFrom };
       });
     },
@@ -38346,7 +38604,7 @@ async function exportAnimations(ctx, input, loaded, base, stem) {
   const exported = exportBedrockAnimation(loaded.doc, input.animations ? { animations: input.animations } : {});
   if (!exported.animations.length) {
     throw new BbmcpError("NOT_FOUND", `${loaded.rel} has no animation to export.`, {
-      hint: 'Import some with model_convert {action:"import", format:"bedrock_animation", source:"<file>.animation.json"}, or animate the model in Blockbench.'
+      hint: loaded.doc.format === "java_block" ? "Java block/item models have no animation mode, so there is nothing to export; use a Bedrock or generic model." : 'Create some with animation_edit {ops:[{op:"create_animation", ...}]}, import some with model_convert {action:"import", format:"bedrock_animation", source:"<file>.animation.json"}, or animate the model in Blockbench.'
     });
   }
   const lossyText = exported.lossy.map((l) => `lossy ${l.step}: ${l.detail}`);
@@ -38516,6 +38774,8 @@ async function javaTextureFiles(ctx, json, dir, sourceAbs) {
   const relDirs = rel.split("/").slice(0, -1);
   const modelsAt = relDirs.lastIndexOf("models");
   const assetsBase = modelsAt >= 0 ? relDirs.slice(0, modelsAt).join("/") : void 0;
+  const byPath = /* @__PURE__ */ new Map();
+  let embedded = 0;
   for (const value of Object.values(raw)) {
     const link = typeof value === "string" ? value : value && typeof value === "object" && typeof value.sprite === "string" ? value.sprite : void 0;
     if (!link || link.startsWith("#") || out[link])
@@ -38528,8 +38788,25 @@ async function javaTextureFiles(ctx, json, dir, sourceAbs) {
     if (assetsBase !== void 0)
       candidates.push(ctx.guard.toDisplay(root, joinRel(assetsBase, `textures/${path}.png`)));
     for (const c of candidates) {
-      const bytes = await tryRead(ctx, c);
+      let key = c;
+      try {
+        key = await ctx.guard.resolveRead(c);
+      } catch {
+      }
+      let bytes;
+      if (byPath.has(key))
+        bytes = byPath.get(key);
+      else {
+        bytes = await tryRead(ctx, c);
+        byPath.set(key, bytes);
+      }
       if (bytes) {
+        embedded += bytes.length;
+        if (Math.ceil(embedded / 3) * 4 > ctx.maxFileBytes) {
+          throw new BbmcpError("LIMIT_EXCEEDED", `The texture links of this model would embed more than ${ctx.maxFileBytes} bytes of PNG data (base64) in the .bbmodel, over the file cap.`, {
+            hint: "Import a model with fewer or smaller textures, or raise --max-file-mb."
+          });
+        }
         out[link] = bytes;
         break;
       }
@@ -38567,7 +38844,7 @@ async function writePlanned(ctx, plan, overwrite) {
   }
   const written = [];
   for (const p of plan) {
-    const w = await ctx.store.writeFile(ctx.guard.toRelative(p.abs), p.bytes, { overwrite: true });
+    const w = await ctx.store.writeFile(ctx.guard.toRelative(p.abs), p.bytes, { overwrite });
     written.push({ path: w.rel, kind: p.kind, bytes: w.bytes });
   }
   return written;
@@ -38700,7 +38977,10 @@ function textureSummaries(doc) {
 }
 function readConfinedSync(ctx, userPath) {
   const abs = ctx.guard.resolveReadSync(userPath);
-  const size = statSync2(abs).size;
+  const st = statSync2(abs);
+  if (!st.isFile())
+    throw new BbmcpError("INVALID_ARGUMENT", `${ctx.guard.toRelative(abs)} is not a regular file.`, { hint: "import_png needs the path of a .png file." });
+  const size = st.size;
   if (size > ctx.maxFileBytes) {
     throw new BbmcpError("LIMIT_EXCEEDED", `${ctx.guard.toRelative(abs)} is ${size} bytes; the limit is ${ctx.maxFileBytes}.`, { hint: "Use a smaller file or raise --max-file-mb." });
   }

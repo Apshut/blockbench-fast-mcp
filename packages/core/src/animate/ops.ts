@@ -512,6 +512,34 @@ function copiedKeyframe(k: Json, time: number, mirror: boolean, shift?: Shift): 
   return c;
 }
 
+/** Molang whose value is not a constant: it reads the time, or names (variables, queries) only the game knows. */
+function isDynamicMolang(s: string): boolean {
+  if (isNumeric(s)) return false;
+  if (s.search(ANIM_TIME_RE) >= 0 || LIFE_TIME_RE.test(s)) return true;
+  const notes = new Set<string>();
+  evalMolang(s, { anim_time: 0, life_time: 0 }, notes);
+  return notes.size > 0;
+}
+
+/** Data point `i` of a stored keyframe (negative: from the end), `{}` when it has none. */
+function storedPoint(k: Json | undefined, i: number): Json {
+  const points = k?.['data_points'];
+  const list: unknown[] = Array.isArray(points) ? points : [];
+  const p = list[i < 0 ? list.length + i : i];
+  return isRecord(p) ? p : {};
+}
+
+/** Two stored data points hold the same value: same text, or equal numbers / constant Molang, on every axis. */
+function samePoint(a: Json, b: Json): boolean {
+  return (['x', 'y', 'z'] as const).every((axis) => {
+    const sa = String(a[axis] ?? '0').trim() || '0';
+    const sb = String(b[axis] ?? '0').trim() || '0';
+    if (sa === sb) return true;
+    if (isDynamicMolang(sa) || isDynamicMolang(sb)) return false;
+    return evalMolang(sa, { anim_time: 0, life_time: 0 }) === evalMolang(sb, { anim_time: 0, life_time: 0 });
+  });
+}
+
 /** Blockbench's keyframe time tolerance in `BoneAnimator.interpolate` (1/1200 s). */
 const KEY_EPSILON = 1 / 1200;
 
@@ -546,14 +574,7 @@ function boundaryPoint(ctx: Ctx, rec: Json, list: Json[], at: number, shift: Shi
   const hit = before && Math.abs(before.time - at) < KEY_EPSILON ? before : after && Math.abs(after.time - at) < KEY_EPSILON ? after : undefined;
   const linear = !hit && before?.interpolation === 'linear' && (after?.interpolation === 'linear' || after?.interpolation === 'step');
   const raw = (kf: LoadedKeyframe | undefined, dp: number, axis: (typeof AXES)[number]) => (kf?.data_points[Math.min(dp, kf.data_points.length - 1)]?.[axis] ?? '0').trim() || '0';
-  // Molang whose value is not a constant: it reads the time, or names (variables, queries) only the game knows.
-  const dynamic = (s: string) => {
-    if (isNumeric(s)) return false;
-    if (s.search(ANIM_TIME_RE) >= 0 || LIFE_TIME_RE.test(s)) return true;
-    const notes = new Set<string>();
-    evalMolang(s, molangCtx, notes);
-    return notes.size > 0;
-  };
+  const dynamic = isDynamicMolang;
   const wrappable = (s: string) => !STATEMENTS_RE.test(s) && checkMolang(s) === null;
   const term = (s: string) => (isNumeric(s) && Number(s) >= 0 ? String(Number(s)) : `(${s})`);
   let approx = false;
@@ -614,26 +635,44 @@ const copyKeyframes: Handler<OpOf<'copy_keyframes'>> = (ctx, op) => {
     if (loopLength > 0 && op.offset !== 0) {
       const L = loopLength;
       const near = (a: number, b: number) => Math.abs(a - b) < SAME_TIME;
-      const closed = src.some((k) => near(k['time'] as number, 0)) && src.some((k) => near(k['time'] as number, L));
-      const base = closed ? src.filter((k) => !near(k['time'] as number, L)) : src;
+      const landing = (time: number) => {
+        const t = snap(rec, (((time + op.offset) % L) + L) % L);
+        return near(t, L) ? 0 : t;
+      };
+      const start = src.find((k) => near(k['time'] as number, 0));
+      const end = src.find((k) => near(k['time'] as number, L));
+      const closed = start !== undefined && end !== undefined;
+      const base = closed ? src.filter((k) => k !== end) : src;
+      // A closed track that does not come back to its start value (a 0 -> 360 spin) jumps from its
+      // value at L to its value at 0 when the loop restarts. In the copy that wrap falls inside the
+      // loop, where the start keyframe lands: it gets two data points there (pre = the value at L,
+      // post = the value at 0), as Blockbench stores a jump; a single value would make the copy
+      // run back the long way round. Periodic tracks keep their keyframes as they are.
+      const jump = closed && !samePoint(storedPoint(end, 0), storedPoint(start, 0));
+      const wrapsAtZero = landing(0) === 0;
       for (const k of base) {
-        let t = ((((k['time'] as number) + op.offset) % L) + L) % L;
-        t = snap(rec, t);
-        if (near(t, L)) t = 0;
-        put(copiedKeyframe(k, t, op.mirror, shift));
+        const t = landing(k['time'] as number);
+        const kf = jump && k === start && !wrapsAtZero ? { ...k, data_points: [storedPoint(end, 0), storedPoint(start, -1)] } : k;
+        put(copiedKeyframe(kf, t, op.mirror, shift));
+      }
+      if (jump && !wrapsAtZero && start?.['interpolation'] === 'catmullrom') {
+        notice(ctx, `copy_keyframes ${fromName}: ${channel} jumps at ${fmt(landing(0))} s (where the source wraps) on a catmullrom keyframe with two data points: the curve next to it differs from the source, Blockbench's editor does not offer that form and its Bedrock export keeps one of them. Use linear keyframes for a track that does not return to its start value.`);
       }
       if (closed) {
         if (!out.some((k) => near(k['time'] as number, 0))) {
           const at = (((0 - op.offset) % L) + L) % L;
-          const first = copiedKeyframe(src[0]!, 0, false);
+          // The keyframe opening the source segment that contains `at` gives the interpolation (a step segment holds).
+          const opener = src.filter((k) => (k['time'] as number) < at + KEY_EPSILON).pop() ?? src[0]!;
+          const first = copiedKeyframe(opener, 0, false);
           const boundary = boundaryPoint(ctx, srcRec, src, at, shift);
           first['data_points'] = [boundary.point];
           if (boundary.approx) approximate.push(`${channel} (source value at ${fmt(at)} s)`);
           const mirrored = copiedKeyframe(first, 0, op.mirror);
           put(mirrored);
         }
+        // A whole-loop offset puts the wrap at 0 again: the copy ends on the source's closing value.
         const zero = out.find((k) => near(k['time'] as number, 0))!;
-        put(copiedKeyframe(zero, L, false));
+        put(jump && wrapsAtZero && end ? copiedKeyframe(end, L, op.mirror, shift) : copiedKeyframe(zero, L, false));
       }
     } else {
       for (const k of src) {
@@ -729,7 +768,9 @@ function asOpError(e: unknown, index: number, op: string): BbmcpError {
  * - copy_keyframes in a loop animation wraps shifted times into [0, length) (length, or the last
  *   source keyframe time when no length is set yet); a closed loop (keyframes at 0 and at the
  *   length) gets boundary keyframes at 0 and at the length again, the one at 0 interpolated from
- *   the source when no shifted keyframe lands there (see boundaryPoint). With an offset, Molang
+ *   the source when no shifted keyframe lands there (see boundaryPoint), with the interpolation of
+ *   the source segment it falls in; a track that does not return to its start value jumps (two
+ *   data points) where the source wraps. With an offset, Molang
  *   `query.anim_time` in copied values becomes the shifted time (`math.mod` in loop animations);
  *   what cannot follow the offset exactly is reported.
  * - After the batch, every edited animation's length is raised to its last keyframe time (as

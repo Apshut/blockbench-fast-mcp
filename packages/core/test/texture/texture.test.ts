@@ -609,3 +609,54 @@ describe('integration fixes', () => {
     expect([img.width, img.height]).toEqual([64, 32]);
   });
 });
+
+describe('minor audit fixes (lot3)', () => {
+  const red = [255, 59, 48, 255];
+
+  it('UV overlay: a huge UV rect costs the image size, not the UV size, and still draws in range', () => {
+    const doc = applyTextureOps(blank(), ops(create('a', 16, 16))).doc;
+    doc.addCube({ name: 'big', from: [0, 0, 0], to: [4, 4, 4], box_uv: false, faces: { north: { uv: [0, 0, 1e12, 1e12], texture: 0 } } });
+    const t = Date.now();
+    const img = texturePreview(doc, doc.textures()[0]!.uuid, { maxEdge: 64, uvOverlay: true });
+    expect(Date.now() - t).toBeLessThan(2000);
+    expect(px(img, 0, 30)).toEqual(red); // left edge (x0 = 0) is on the image
+    expect(px(img, 30, 0)).toEqual(red); // top edge
+  });
+
+  it('UV overlay: slanted mesh edges far outside the image are clipped, not walked', () => {
+    const doc = applyTextureOps(blank(), ops(create('a', 16, 16))).doc;
+    doc.addMesh({
+      name: 'm',
+      vertices: { a: [0, 0, 0], b: [1, 0, 0], c: [0, 1, 0] },
+      faces: { f: { vertices: ['a', 'b', 'c'], uv: { a: [-1e12, -1e12], b: [1e12, 1e12], c: [-1e12, 1e12] }, texture: 0 } },
+    } as never);
+    const t = Date.now();
+    const img = texturePreview(doc, doc.textures()[0]!.uuid, { maxEdge: 64, uvOverlay: true });
+    expect(Date.now() - t).toBeLessThan(2000);
+    expect(img.width).toBe(64);
+  });
+
+  it('UV overlay: single-texture formats outline faces without a texture index', () => {
+    const doc = createFromTemplate('bedrock_entity', { name: 'e', texture: false, textureSize: 32 });
+    const uuid = applyTextureOps(doc, ops(create('a', 32, 32))).doc;
+    const d = uuid;
+    d.addCube({ name: 'body', from: [0, 0, 0], to: [4, 4, 4], box_uv: false, faces: { north: { uv: [2, 3, 6, 7] }, south: { uv: [8, 8, 12, 12], texture: null } } });
+    const img = texturePreview(d, d.textures()[0]!.uuid, { maxEdge: 32, uvOverlay: true });
+    expect(px(img, 2, 5)).toEqual(red); // north: no index, drawn with the default texture
+    expect(px(img, 8, 10)).not.toEqual(red); // south: explicitly textureless, not drawn
+  });
+
+  it('refuses a 257th texture with LIMIT_EXCEEDED and the op index', () => {
+    const many = Array.from({ length: 257 }, (_, i) => create(`t${i}`, 1, 1));
+    const err = catchError(() => applyTextureOps(blank(), ops(...many)));
+    expect(err.code).toBe('LIMIT_EXCEEDED');
+    expect((err as { opIndex?: number }).opIndex ?? (err as { details?: { opIndex?: number } }).details?.opIndex).toBe(256);
+    expect(applyTextureOps(blank(), ops(...many.slice(0, 256))).doc.textures()).toHaveLength(256);
+  });
+
+  it('gradient keeps the ramp of the requested region when it hangs over the image', () => {
+    const img = pixelsOf(withA({ op: 'gradient', x: -8, w: 16, from: '#000000', to: '#ffffff', direction: 'horizontal' }).doc);
+    expect(px(img, 0, 0)[0]).toBe(Math.round((8 / 15) * 255)); // right half of the ramp, not black
+    expect(px(img, 7, 0)[0]).toBe(Math.round((15 / 15) * 255));
+  });
+});

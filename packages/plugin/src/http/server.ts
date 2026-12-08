@@ -15,7 +15,7 @@ import type { Server as NetServer, Socket } from 'node:net';
 
 /** The subset of Node's `net` module used here (Blockbench: `requireNativeModule('net')`). */
 export interface NetModule {
-  createServer(listener: (socket: Socket) => void): NetServer;
+  createServer(options: { allowHalfOpen?: boolean }, listener: (socket: Socket) => void): NetServer;
 }
 
 /** Parsed request line and headers, available before the body is read. */
@@ -78,7 +78,9 @@ const MAX_TRAILER_BYTES = 4 * 1024;
 /** Starts listening; resolves once bound, rejects on bind errors (e.g. EADDRINUSE). */
 export function startHttpServer(options: HttpServerOptions): Promise<RunningHttpServer> {
   const sockets = new Set<Socket>();
-  const server = options.net.createServer((socket) => {
+  // allowHalfOpen: a client that half-closes after its request still gets the response (Node's
+  // default ends our side as soon as the client's FIN arrives). Connection ends our side itself.
+  const server = options.net.createServer({ allowHalfOpen: true }, (socket) => {
     sockets.add(socket);
     socket.on('close', () => sockets.delete(socket));
     new Connection(socket, options);
@@ -138,6 +140,12 @@ class Connection {
   private headTimer: ReturnType<typeof setTimeout> | undefined;
   private busy = false;
   private closed = false;
+  /** The server decided to close (rejection, `Connection: close`, client FIN): no more requests. */
+  private closing = false;
+  /** The client sent its FIN (half-close): nothing more can arrive. */
+  private clientEnded = false;
+  /** A response body is being streamed and at least one chunk of it was written. */
+  private streamedBody = false;
   private abort: AbortController | undefined;
 
   constructor(
@@ -148,6 +156,9 @@ class Connection {
     socket.setTimeout(options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS, () => socket.destroy());
     this.armHeadTimer();
     socket.on('data', (chunk: Uint8Array) => {
+      // Bytes after the decision to close are not served: their response could not be sent after
+      // our FIN (it was lost, and writing after end() went to onError).
+      if (this.closing) return;
       this.append(chunk);
       // Hard cap on what one connection may buffer: one head + one body + framing (SEC-6).
       const cap = (options.maxHeaderBytes ?? DEFAULT_MAX_HEADER_BYTES) + options.maxBodyBytes + FRAMING_ALLOWANCE;
@@ -155,6 +166,17 @@ class Connection {
         socket.destroy();
         return;
       }
+      void this.pump();
+    });
+    socket.on('end', () => {
+      // A FIN once a streamed body is flowing is a client that stopped reading and left (an
+      // aborted fetch closes its socket): close as before, or a stream that writes nothing would
+      // never notice. A FIN before that is a half-close: buffered requests are answered first.
+      if (this.streamedBody) {
+        socket.destroy();
+        return;
+      }
+      this.clientEnded = true;
       void this.pump();
     });
     socket.on('close', () => {
@@ -209,9 +231,13 @@ class Connection {
     if (this.busy) return;
     this.busy = true;
     try {
-      while (!this.closed) {
+      while (!this.closed && !this.closing) {
         const parsed = this.parse();
-        if (parsed.kind === 'need-more') break;
+        if (parsed.kind === 'need-more') {
+          // After the client's FIN no request can complete any more: end our side too.
+          if (this.clientEnded) this.end();
+          break;
+        }
         if (parsed.kind === 'reject') {
           await this.respond(parsed.response, 'GET', false);
           break;
@@ -321,6 +347,7 @@ class Connection {
 
   /** Writes status, headers and the (possibly streamed) body. Closes the socket unless keepAlive. */
   private async respond(response: Response, method: string, keepAlive: boolean): Promise<void> {
+    if (!keepAlive) this.closing = true; // bytes arriving from now on are ignored
     const status = response.status;
     const noBody = method === 'HEAD' || status === 204 || status === 304 || response.body === null;
     let head = `HTTP/1.1 ${status} ${response.statusText || reasonPhrase(status)}${CRLF}`;
@@ -348,15 +375,23 @@ class Connection {
           await this.write(`${value.length.toString(16)}${CRLF}`);
           await this.write(value);
           await this.write(CRLF);
+          this.streamedBody = true;
         }
         if (!this.closed) await this.write(`0${CRLF}${CRLF}`);
       } finally {
+        this.streamedBody = false;
         this.socket.off('close', onClose);
       }
     } else if (response.body) {
       await response.body.cancel().catch(() => undefined);
     }
-    if (!keepAlive && !this.closed) this.socket.end();
+    if (!keepAlive) this.end();
+  }
+
+  /** Ends our side once (the socket closes when the client's side is ended too). */
+  private end(): void {
+    this.closing = true;
+    if (!this.closed && !this.socket.writableEnded) this.socket.end();
   }
 
   /** Writes and waits for drain when the socket buffer is full. */

@@ -39,7 +39,11 @@ the source value there: a number for numbers and constant Molang, and, for other
 linear segment, the expression `A + (B - A) * ratio` of the segment's two shifted values, which
 splits the segment exactly. On catmullrom, bezier or step segments, or with Molang statements, it
 holds the number evaluated there (exact at the boundary only) and a warning says so;
-`query.life_time` is not shifted (warned too). Models saved before bbmodel 5.0 are refused (their
+`query.life_time` is not shifted (warned too). The rebuilt keyframe at 0 takes the interpolation
+of the source keyframe that opens the segment it falls in (a step segment keeps holding). A closed
+track that does not return to its start value (a 0 -> 360 spin) jumps where the source wraps: the
+copy of the start keyframe gets two data points (pre = the value at L, post = the value at 0); on a
+catmullrom keyframe that is warned (the curve and the Bedrock export cannot follow it). Models saved before bbmodel 5.0 are refused (their
 keyframes use the old axis convention), and so are formats without an Animate mode.
 
 ## Poses (pose.ts)

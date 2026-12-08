@@ -84,12 +84,14 @@ export function opUpdate(ctx: BatchContext, op: UpdateOpT, i: number): void {
     });
   }
   const targets = ctx.resolveMany(op.target);
+  const targetSet = new Set(targets);
   let affected = 0;
   for (const t of targets) {
     const kind = ctx.kindOf(t);
     const data = ctx.dataOf(t);
     if (op.set) applySet(ctx, t, kind, op.set);
-    if (op.move) {
+    // A group's move already carries its subtree: a target below another moved group must not move twice.
+    if (op.move && !ctx.work.ancestors(t).some((a) => targetSet.has(a) && ctx.kindOf(a) === 'group')) {
       const nodes = kind === 'group' ? ctx.subtree(t) : [t];
       for (const u of nodes) {
         translateNode(ctx.kindOf(u), ctx.dataOf(u), op.move);
@@ -213,7 +215,9 @@ export function opSetPivot(ctx: BatchContext, op: SetPivotOpT, i: number): void 
   if (Array.isArray(op.origin)) next = [...op.origin] as Vec3;
   else {
     const local = namedPivot(ctx, u, kind, op.origin);
-    next = kind === 'mesh' ? add3(rotate(rot, local), o) : applyAffine(rotationAround(rot, o), local);
+    // java_block ignores group rotation: a group's content is already in world coordinates.
+    const ignoresRot = kind === 'group' && !ctx.work.boneRig;
+    next = kind === 'mesh' ? add3(rotate(rot, local), o) : ignoresRot ? local : applyAffine(rotationAround(rot, o), local);
   }
   next = round3(next);
   const d = sub3(next, o);
@@ -224,7 +228,8 @@ export function opSetPivot(ctx: BatchContext, op: SetPivotOpT, i: number): void 
     for (const [k, v] of Object.entries(m.vertices)) m.vertices[k] = round3(add3(v, back));
   } else {
     // Rotation around a moved pivot shifts the geometry by (I - R⁻¹)·d; compensate.
-    const shift = round3(sub3(d, inverseRotate(rot, d)));
+    // No compensation where the format ignores the (stored) group rotation.
+    const shift = kind === 'group' && !ctx.work.boneRig ? ([0, 0, 0] as Vec3) : round3(sub3(d, inverseRotate(rot, d)));
     if (shift.some((v) => v !== 0)) {
       if (kind === 'cube') translateNode('cube', data, shift);
       if (kind === 'group') {

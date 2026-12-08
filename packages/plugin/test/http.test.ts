@@ -372,3 +372,133 @@ describe('HTTP layer hardening (SEC-6, SEC-7)', () => {
     }
   });
 });
+
+describe('HTTP layer connection close', () => {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const request = (path: string, body: string, connection = 'keep-alive') =>
+    `POST ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: ${connection}\r\nContent-Length: ${body.length}\r\n\r\n${body}`;
+
+  /** A client that keeps its side open (allowHalfOpen) and sends `then` once the server's FIN arrives. */
+  function sendAfterServerFin(port: number, first: string, then: string): Promise<string> {
+    return new Promise((resolve) => {
+      const socket = net.connect({ port, host: '127.0.0.1', allowHalfOpen: true });
+      let data = '';
+      socket.on('data', (d) => (data += d.toString('latin1')));
+      socket.on('end', () => {
+        socket.write(then);
+        setTimeout(() => socket.end(), 100);
+      });
+      socket.on('error', () => undefined);
+      socket.on('close', () => resolve(data));
+      socket.write(first);
+    });
+  }
+
+  /** Writes `text`, half-closes (FIN) at once and collects everything until the server closes. */
+  function halfClose(port: number, text: string): Promise<string> {
+    return new Promise((resolve) => {
+      const socket = net.connect({ port, host: '127.0.0.1', allowHalfOpen: true });
+      let data = '';
+      const timer = setTimeout(() => socket.destroy(), 3000);
+      socket.on('data', (d) => (data += d.toString('latin1')));
+      socket.on('error', () => undefined);
+      socket.on('close', () => (clearTimeout(timer), resolve(data)));
+      socket.write(text);
+      socket.end();
+    });
+  }
+
+  it('serves nothing that arrives after the server decided to close', async () => {
+    const handled: string[] = [];
+    const errors: unknown[] = [];
+    const server = await startHttpServer({
+      net,
+      host: '127.0.0.1',
+      port: 0,
+      maxBodyBytes: 1024,
+      guard: (head) => (head.path === '/reject' ? new Response('no', { status: 401 }) : undefined),
+      handle: async (req) => {
+        const body = await req.text();
+        handled.push(body);
+        return new Response(`ok ${body}`);
+      },
+      onError: (e) => errors.push(e),
+    });
+    try {
+      // A response with Connection: close, then a request sent after the server's FIN.
+      const closed = await sendAfterServerFin(server.port, request('/x', 'first', 'close'), request('/x', 'second'));
+      // A rejection (the server closes after it), then a valid request.
+      const rejected = await sendAfterServerFin(server.port, request('/reject', 'denied'), request('/x', 'third'));
+      await sleep(200);
+      expect(closed.match(/HTTP\/1\.1 /g)).toHaveLength(1);
+      expect(rejected).toMatch(/^HTTP\/1\.1 401/);
+      expect(rejected.match(/HTTP\/1\.1 /g)).toHaveLength(1);
+      expect(handled).toEqual(['first']);
+      expect(errors).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('answers a client that half-closes after its request, then closes', async () => {
+    const server = await startHttpServer({
+      net,
+      host: '127.0.0.1',
+      port: 0,
+      maxBodyBytes: 1024,
+      handle: async (req) => {
+        const body = await req.text();
+        await sleep(200); // a tool call: the client's FIN arrives meanwhile
+        if (body !== 'stream') return new Response(`ok ${body}`);
+        // Like an MCP POST answered as SSE: the head goes out at once, the event comes later.
+        let sent = false;
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            async pull(ctrl) {
+              if (sent) return ctrl.close();
+              await sleep(200);
+              ctrl.enqueue(new TextEncoder().encode('data: done\n\n'));
+              sent = true;
+            },
+          }),
+          { headers: { 'content-type': 'text/event-stream' } },
+        );
+      },
+    });
+    try {
+      const one = await halfClose(server.port, request('/x', 'a'));
+      expect(one).toMatch(/^HTTP\/1\.1 200/);
+      expect(one).toContain('ok a');
+      expect(one).toMatch(/0\r\n\r\n$/); // the whole chunked body, then the server's FIN
+      const pipelined = await halfClose(server.port, request('/x', 'b') + request('/x', 'c'));
+      expect(pipelined).toContain('ok b');
+      expect(pipelined).toContain('ok c');
+      const streamed = await halfClose(server.port, request('/x', 'stream'));
+      expect(streamed).toContain('data: done');
+      expect(streamed).toMatch(/0\r\n\r\n$/);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('answers an MCP tool call from a client that half-closes', async () => {
+    const handlers = {
+      model_list: async () => {
+        await sleep(200);
+        return { content: [{ type: 'text' as const, text: 'slow list' }], structuredContent: { models: [] } };
+      },
+    };
+    controller = new McpServerController({ net: () => net, handlers, version: '0.0.0-test' });
+    await controller.apply(config());
+    const status = controller.getStatus();
+    if (status.state !== 'running') throw new Error(`not running: ${JSON.stringify(status)}`);
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'model_list', arguments: {} } });
+    const text = await halfClose(
+      status.port,
+      `POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:${status.port}\r\nAuthorization: Bearer ${TOKEN}\r\nContent-Type: application/json\r\n` +
+        `Accept: application/json, text/event-stream\r\nContent-Length: ${body.length}\r\n\r\n${body}`,
+    );
+    expect(text).toMatch(/^HTTP\/1\.1 200/);
+    expect(text).toContain('slow list');
+  });
+});
