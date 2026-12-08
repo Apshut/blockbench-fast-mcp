@@ -246,7 +246,7 @@ describe('headless server over real stdio', () => {
     expect((java.contents[0] as { text: string }).text).toContain('java.element_bounds');
 
     const { prompts } = await conn.client.listPrompts();
-    expect(prompts.map((p) => p.name)).toEqual(['new-model', 'review', 'texture-pass']);
+    expect(prompts.map((p) => p.name)).toEqual(['new-model', 'review', 'animate', 'texture-pass']);
     const p = await conn.client.getPrompt({ name: 'new-model', arguments: { subject: 'a small fox', format: 'bedrock_entity' } });
     expect((p.messages[0]!.content as { text: string }).text).toContain('model_create {file: "a_small_fox.bbmodel", template: "bedrock_entity"}');
   });

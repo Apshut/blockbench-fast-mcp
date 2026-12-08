@@ -233,3 +233,60 @@ describe('WebGL composition', () => {
     expect(world.previews[0]!.deleted).toBe(true);
   });
 });
+
+describe('animation poses', () => {
+  const G = '00000000-0000-4000-8000-0000000000aa';
+  function animated(global = false): ModelDoc {
+    const d = doc();
+    const json = d.toJSON() as unknown as Record<string, any>;
+    json['groups'] = [{ uuid: G, name: 'g', origin: [8, 8, 4], rotation: [0, 0, 0] }];
+    json['outliner'] = [{ uuid: G, isOpen: true, children: [A] }, B];
+    json['animations'] = [
+      {
+        uuid: '11111111-2222-4333-8444-555555555555', name: 'animation.t.spin', loop: 'loop', length: 1, snapping: 24,
+        animators: { [G]: { name: 'g', type: 'bone', rotation_global: global, keyframes: [
+          { channel: 'rotation', time: 0, data_points: [{ x: '0', y: '0', z: '0' }], interpolation: 'linear' },
+          { channel: 'rotation', time: 1, data_points: [{ x: '0', y: '180', z: '0' }], interpolation: 'linear' },
+        ] } },
+      },
+    ];
+    return ModelDoc.fromModel(json);
+  }
+  const bone = () => {
+    const log: number[][] = [];
+    const xyz = (x: number, y: number, z: number, track?: boolean) => ({ x, y, z, set(a: number, b: number, c: number) { this.x = a; this.y = b; this.z = c; if (track) log.push([a, b, c]); return this; } });
+    return { log, mesh: { position: xyz(0, 0, 0), rotation: xyz(0, 0, 0, true), scale: xyz(1, 1, 1), fix_position: { x: 0, y: 0, z: 0 }, fix_rotation: { x: 0, y: 0, z: 0 } } };
+  };
+
+  it('poses the live bones per time with Blockbench, one shared framing, labels like core', async () => {
+    const { service, project, world } = setup();
+    const b = bone();
+    world.globals.Group = { all: [{ uuid: G, mesh: b.mesh }] };
+    const r = await service.render(animated(), project, { animation: 'spin', time: [0, 0.5] });
+    expect(r.renderer).toBe('blockbench');
+    expect(r.views).toEqual(['iso 0s', 'iso 0.5s']);
+    expect(r.summary).toContain('animation "animation.t.spin" at 0, 0.5 s; renderer: Blockbench (WebGL)');
+    expect(world.renders).toHaveLength(2);
+    // Rest for t = 0, +90° (π/2 rad) around Y for t = 0.5, then restored.
+    expect(b.log.map((v) => v.map((n) => Math.round(n * 1e6) / 1e6 + 0))).toEqual([[0, 0, 0], [0, Math.round((Math.PI / 2) * 1e6) / 1e6, 0], [0, 0, 0]]);
+    // The same camera for both frames.
+    expect(world.renders[0]!.camera.position).toEqual(world.renders[1]!.camera.position);
+    const core = renderModel(animated(), { animation: 'spin', time: [0, 0.5] });
+    expect(r.views).toEqual(core.views);
+    expect([r.width, r.height]).toEqual([core.width, core.height]);
+  });
+
+  it('works in the Animate tab; rotation_global bones and invalid requests behave like core', async () => {
+    const { service, project, world } = setup();
+    world.globals.Group = { all: [{ uuid: G, mesh: bone().mesh }] };
+    world.globals.Modes = { id: 'animate', edit: false, paint: false };
+    expect((await service.render(animated(), project, { animation: 'spin', time: 0.25, views: ['front'] })).renderer).toBe('blockbench');
+    expect((await service.render(animated(), project, { views: ['front'] })).renderer).toBe('software');
+    world.globals.Modes = { id: 'edit', edit: true, paint: false };
+    const g = await service.render(animated(true), project, { animation: 'spin', views: ['front'] });
+    expect(g.note).toBe('renderer: software (rotation_global bones drawn by the software renderer only)');
+    await expect(service.render(animated(), project, { animation: 'spin', time: [0, 1], previous: animated() })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    await expect(service.render(animated(), project, { animation: 'nope' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(service.render(animated(), project, { time: 1 })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+  });
+});

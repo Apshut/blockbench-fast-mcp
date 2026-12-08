@@ -16,7 +16,7 @@ each step in the final report.
       the token, six "Copy config" buttons, an empty activity log.
 - [ ] **File > Preferences > Settings > Blockbench MCP**: set "Export folder" to an empty folder.
 - [ ] Click "Claude Code (command)", paste in a terminal, run it. `claude mcp list` shows
-      `blockbench` connected. In Claude Code, `/mcp` lists 10 tools.
+      `blockbench` connected. In Claude Code, `/mcp` lists 11 tools.
 - [ ] Optional: the other snippets (Cursor, VS Code, Codex, Claude Desktop) each connect.
 
 ## 2. Run the walkthrough
@@ -198,3 +198,53 @@ folder.
 - [ ] Import `app.animation.json` with Blockbench's own **File > Import > Animations**, and with
       `model_convert {action:"import", ..., animation_mode:"add"}`. In the Animations panel neither
       copy shows the "unsaved" marker (0.2.0 fix ANIM-2: imported animations are stored as saved).
+
+## 8. Animation authoring (animation_edit) and posed renders
+
+Setup: a **Bedrock Entity** project with leg bones whose pivots sit at the hips, for example
+`examples/models/fox_kit.bbmodel` (bones `leg_front_l`, `leg_front_r`, `leg_back_l`, `leg_back_r`,
+`tail`, `head`), Edit mode, view mode Textured.
+
+### 8.1 One batch = one undo step, and Blockbench plays what the agent wrote
+- [ ] `animation_edit {ops: [{op:"create_animation", name:"animation.fox_kit.walk", loop:"loop", length:1},
+      {op:"set_keyframes", bone:"leg_front_l", rotation:[{time:0, value:[25,0,0]}, {time:0.5, value:[-25,0,0]}, {time:1, value:[25,0,0]}]},
+      {op:"copy_keyframes", from:"leg_front_l", to:"leg_back_r"},
+      {op:"copy_keyframes", from:"leg_front_l", to:["leg_front_r","leg_back_l"], offset:0.5},
+      {op:"set_keyframes", bone:"tail", interpolation:"catmullrom", rotation:[{time:0, value:[0,-12,0]}, {time:0.5, value:[0,12,0]}, {time:1, value:[0,-12,0]}]}]}`:
+      the text says "(one undo step)", lists the tracks, and the image shows 4 iso frames (note
+      "renderer: Blockbench (WebGL)"), legs in diagonal pairs.
+- [ ] Open the **Animate** tab: the animation is there and selected; the timeline shows rotation
+      keyframes on the four legs (0, 0.5, 1 s) and the tail. Play it: the legs swing forward and
+      back in diagonal pairs, the tail wags smoothly. The pose at 0.25 s in the viewport matches the
+      second frame of the result (same leg angles).
+- [ ] **Ctrl+Z once**: the animation disappears. **Ctrl+Y**: it is back with its keyframes.
+- [ ] Keyframe values in Blockbench's keyframe panel equal the ones sent (25 / -25, no sign flip).
+- [ ] `model_convert {format:"bedrock_animation", inline:true}`: `leg_front_l` rotation keys are
+      `[-25,0,0]` / `[25,0,0]` (Bedrock mirrors X), like **Animation > Export Animations**.
+
+### 8.2 Edits of an existing animation
+- [ ] Select the walk in the Animate tab, then `animation_edit {ops:[{op:"update_animation", animation:"walk", set:{loop:"hold"}}]}`:
+      the walk keeps its place in the list and stays selected; its loop mode shows "Hold".
+- [ ] `animation_edit {ops:[{op:"remove_keyframes", animation:"walk", bone:"tail"}]}`: the tail
+      animator is gone from the timeline. Ctrl+Z brings it back.
+- [ ] Click another animation in the Animate tab, then pass the last returned revision as
+      `if_revision` to any edit: no REVISION_MISMATCH (picking an animation is not a change).
+- [ ] `animation_edit {ops:[{op:"delete_animation", animation:"walk"}]}`: removed; Ctrl+Z restores it.
+- [ ] `model_history {}` lists `MCP: animation_edit (...)` entries; reverting to one restores
+      that state.
+
+### 8.3 Posed renders (model_render animation + time)
+- [ ] Edit mode: `model_render {animation:"walk", time:[0,0.25,0.5,0.75], views:["right"]}` →
+      "renderer: Blockbench (WebGL)", four labeled tiles "right 0s" ... "right 0.75s" with the
+      same framing; the user's viewport does not move and the model in it stays in its rest pose
+      afterwards.
+- [ ] Animate tab open, timeline at some other time: the same call still renders with WebGL and
+      shows the requested times (not the timeline's pose); afterwards the viewport shows the
+      timeline's pose again.
+- [ ] A project with an armature (generic model), Animate tab open: the render says
+      "renderer: software (... posed in Animate without armatures)".
+- [ ] `model_render {animation:"walk", time:0.5, compare:"previous"}` after an animation edit:
+      software renderer, "before:"/"after:" tiles at 0.5 s.
+- [ ] Molang: key the head with `value:["math.sin(query.anim_time * 720) * 5", 0, 0]`; frames
+      show the nod; a value with an unknown query (`query.ground_speed`) is named in the summary
+      ("Molang evaluated as 0").

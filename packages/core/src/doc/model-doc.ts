@@ -22,6 +22,7 @@ import {
   boxCorners,
   compose,
   emptyAABB,
+  eulerToMatrix,
   expandAABB,
   identity,
   isEmptyAABB,
@@ -90,6 +91,19 @@ export type MeshSpec = Partial<BbMesh> & Pick<BbMesh, 'vertices' | 'faces'>;
 /** Visitor return value: `false` stops the walk, `'skip'` skips this node's children. */
 export type WalkControl = void | boolean | 'skip';
 
+/**
+ * Animated offsets of one bone (group) at one moment, applied the way Blockbench's
+ * `BoneAnimator.displayRotation/Position/Scale` apply them to the bone's rest transform: Euler
+ * degrees ADDED to the group rotation, px added to its position, per-axis scale around its pivot.
+ * `global` = Blockbench `rotation_global` (the bone ignores its ancestors' rotation).
+ */
+export interface BonePose {
+  rotation: Vec3;
+  position: Vec3;
+  scale: Vec3;
+  global: boolean;
+}
+
 interface Rec {
   uuid: string;
   kind: NodeKind;
@@ -140,6 +154,8 @@ export class ModelDoc {
   private _revision: string | undefined;
   private worldCache = new Map<string, Affine>();
   private boundsCache: Map<string, AABB | null> | null = null;
+  /** Bone poses of a {@link posed} view (null for a normal document). */
+  private pose: ReadonlyMap<string, BonePose> | null = null;
   /** Layout of the file this doc was parsed from. */
   readonly sourceLayout: GroupLayout;
   /** Non-fatal repairs made while parsing. */
@@ -180,13 +196,31 @@ export class ModelDoc {
     return JSON.parse(JSON.stringify(this._model)) as BbModel;
   }
 
-  /** Independent deep copy (for atomic apply: mutate the clone, swap on success). */
+  /** Independent deep copy (for atomic apply: mutate the clone, swap on success). A posed view clones unposed. */
   clone(): ModelDoc {
     // JSON round trip: the model is plain JSON data by invariant, and this is ~3x faster than
     // structuredClone on large models (2000 elements: ~15 ms vs ~40 ms).
     const d = new ModelDoc(JSON.parse(JSON.stringify(this._model)) as BbModel, this.sourceLayout, this.parseWarnings);
     d._revision = this._revision;
     return d;
+  }
+
+  /**
+   * A READ-ONLY view of this document with bones posed (group uuid → {@link BonePose}), sharing
+   * the stored model (no copy, so cheap for one render frame). Geometry queries (`worldTransform`,
+   * `worldPoints`, `bounds`) include the pose; everything else is the document's. Never mutate a
+   * view or the document while a view is in use. Formats without a bone rig (java_block) ignore it.
+   */
+  posed(pose: ReadonlyMap<string, BonePose>): ModelDoc {
+    const d = new ModelDoc(this._model, this.sourceLayout, this.parseWarnings);
+    d._revision = this._revision;
+    d.pose = pose.size ? pose : null;
+    return d;
+  }
+
+  /** True for a {@link posed} view with at least one posed bone. */
+  get isPosed(): boolean {
+    return this.pose !== null;
   }
 
   /**
@@ -776,8 +810,14 @@ export class ModelDoc {
       return parentT;
     }
     const origin = (data.origin as Vec3 | undefined) ?? [0, 0, 0];
-    const local = r.kind === 'mesh' ? rotateThenTranslate(data.rotation, origin) : rotationAround(data.rotation, origin);
-    const t = r.parent ? compose(parentT, local) : local;
+    const bone = r.kind === 'group' ? this.pose?.get(uuid) : undefined;
+    let t: Affine;
+    if (bone) {
+      t = posedBoneTransform(parentT, data.rotation, origin, bone);
+    } else {
+      const local = r.kind === 'mesh' ? rotateThenTranslate(data.rotation, origin) : rotationAround(data.rotation, origin);
+      t = r.parent ? compose(parentT, local) : local;
+    }
     this.worldCache.set(uuid, t);
     return t;
   }
@@ -1036,6 +1076,46 @@ export class ModelDoc {
 }
 
 // ------------------------------------------------------------------ helpers
+
+/**
+ * World transform of a posed bone: Blockbench's bone object sits at its pivot `o` with position
+ * += pose.position, Euler rotation (ZYX) = rest rotation + pose.rotation and scale = pose.scale,
+ * so in absolute model coordinates p → parent(o + dp + R·S·(p − o)). With `global`
+ * (`rotation_global`), Blockbench premultiplies the bone by the inverse of its parent's world
+ * rotation: the parent's rotation is cancelled, its translation and scale are kept.
+ */
+function posedBoneTransform(parent: Affine, rest: Vec3 | undefined, o: Vec3, bone: BonePose): Affine {
+  const r0 = rest ?? [0, 0, 0];
+  const rot = eulerToMatrix([r0[0] + bone.rotation[0], r0[1] + bone.rotation[1], r0[2] + bone.rotation[2]]);
+  const s = bone.scale;
+  let m = rot.map((v, i) => v * s[i % 3]!) as Affine['m'];
+  const pivot = applyAffine(parent, [o[0] + bone.position[0], o[1] + bone.position[1], o[2] + bone.position[2]]);
+  if (bone.global) {
+    // parent.m · inverse(rotation of parent.m) · R·S
+    const q = orthonormalColumns(parent.m);
+    const qt: Affine['m'] = [q[0], q[3], q[6], q[1], q[4], q[7], q[2], q[5], q[8]];
+    m = compose({ m: compose({ m: parent.m, t: [0, 0, 0] }, { m: qt, t: [0, 0, 0] }).m, t: [0, 0, 0] }, { m, t: [0, 0, 0] }).m;
+  } else {
+    m = compose({ m: parent.m, t: [0, 0, 0] }, { m, t: [0, 0, 0] }).m;
+  }
+  const mo = applyAffine({ m, t: [0, 0, 0] }, o);
+  return { m, t: [pivot[0] - mo[0], pivot[1] - mo[1], pivot[2] - mo[2]] };
+}
+
+/** Rotation part of a 3x3 matrix (Gram-Schmidt on its columns; exact for rotation · scale). */
+function orthonormalColumns(m: Affine['m']): Affine['m'] {
+  const col = (j: number): Vec3 => [m[j]!, m[3 + j]!, m[6 + j]!];
+  const norm = (v: Vec3): Vec3 => {
+    const l = Math.hypot(v[0], v[1], v[2]) || 1;
+    return [v[0] / l, v[1] / l, v[2] / l];
+  };
+  const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const x = norm(col(0));
+  const y0 = col(1);
+  const y = norm([y0[0] - x[0] * dot(x, y0), y0[1] - x[1] * dot(x, y0), y0[2] - x[2] * dot(x, y0)]);
+  const z: Vec3 = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+  return [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]];
+}
 
 function entryUuid(e: BbOutlinerEntry): string {
   return typeof e === 'string' ? e : e.uuid;

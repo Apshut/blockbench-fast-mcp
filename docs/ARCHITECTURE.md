@@ -27,7 +27,8 @@ npm workspaces; TypeScript project references (`tsc -b`); one vitest config at t
 | `ops/` + `inspect/` | `applyOps`, `buildEditOutput`, `diffDocs`; `inspectModel`, `formatOutline` | implemented, tested |
 | `render/` | software rasterizer: `renderModel`, `renderThumb`, `composeSheet`, `drawText`; cameras and overlays shared with the plugin's WebGL path (`makeCamera`, `drawGrid`, `drawAxisGizmo`...) | implemented, tested |
 | `texture/` | `applyTextureOps`, `buildTextureEditOutput`, `texturePreview`, `renderUvOverlay`, `makeRamp` | implemented, tested |
-| `validate/` + `convert/` | `RULES` (incl. `lint.anim_*`), `validateModel`, `lintNodes`; `exportJava`, `exportBedrock`, `importJava`, `importBedrock`, `exportBedrockAnimation`, `importBedrockAnimation`, `summarizeAnimations` | implemented, tested |
+| `validate/` + `convert/` | `RULES` (incl. `lint.anim_*`), `validateModel`, `lintNodes`, `lintAnimations`; `exportJava`, `exportBedrock`, `importJava`, `importBedrock`, `exportBedrockAnimation`, `importBedrockAnimation`, `summarizeAnimations` | implemented, tested |
+| `animate/` | `applyAnimationOps`, `buildAnimationEditOutput` (animation_edit); `evaluatePose`, `poseFrames` (posed renders, with `ModelDoc.posed`); `formatTracks`; a small Molang evaluator | implemented, tested |
 | `node/` | `createPathGuard` (one or several roots, `@name/` addressing), `createModelStore` (cache, atomic save, history per root) | implemented, tested |
 
 Outside core: `packages/headless` (stdio server: CLI, handlers, resources, prompts, Blockbench
@@ -44,8 +45,9 @@ module builds on. Change them deliberately and record each change, with its reas
 - Feature modules (ops, inspect, render, texture, validate, convert, templates) depend on the
   foundation and on each other **only through their `index.ts`**. ops → validate (`lintNodes`);
   render → texture (`renderUvOverlay`); convert → image; inspect → convert
-  (`summarizeAnimations`). Exception: validate's animation lints read convert's internal
-  animation-data/molang helpers (D-INT2-DEPS). No cycles.
+  (`summarizeAnimations`); animate → validate (`lintAnimations`); render and inspect → animate
+  (`poseFrames`, `animationInfos`). Exception: validate's animation lints and animate read
+  convert's internal animation-data/molang helpers (D-INT2-DEPS, D-ANIM-DEPS). No cycles.
 - `node/` may import anything in core; nothing in core imports `node/`. The plugin never imports it.
 - core never imports the MCP SDK (structural `ToolRegistrar` / `ToolResultLike` types instead).
 
@@ -83,8 +85,11 @@ handler(model_edit): before = ModelDoc.fromModel(Codecs.project.compile({raw: tr
                      render with Blockbench's WebGL renderer in an offscreen Preview (core cameras,
                      overlays and sheet layout), software renderer as setting and fallback
                      (D-PLUGIN-WEBGL); revision = hash of the re-compiled project
-model_convert bedrock_animation import: core import on the compiled project, then the changed
-                     animations rebuilt live in one Undo edit (D-PLUGIN-ANIM-IMPORT)
+model_convert bedrock_animation import, animation_edit: core import / applyAnimationOps on the
+                     compiled project, then the added, changed and deleted animations applied
+                     live in one Undo edit (D-PLUGIN-ANIM-IMPORT, D-ANIM-DESKTOP)
+model_render with animation + time: core poseFrames; the WebGL path sets the bones of the live
+                     scene per capture and restores them (D-ANIM-WEBGL)
 ```
 No codec-rebuild fallback was needed: the patcher uses the same calls as Blockbench's own undo
 system. `model_convert` uses the core converters in both modes (D-PLUGIN-CONVERT).
@@ -120,6 +125,7 @@ system. `model_convert` uses the core converters in both modes (D-PLUGIN-CONVERT
 | inspect outline < 50 ms | `large.ts` |
 | 200-op batch with lints < 150 ms | `large.ts` |
 | 4-view sheet at 512 px < 500 ms | `large.ts` |
+| animation_edit keying 100 bones (101 ops, lints) < 150 ms; 4 posed iso frames at 256 px < 500 ms | `large.ts` (`test/animate/perf.test.ts`) |
 | server cold start < 1 s | `packages/headless/test/perf.test.ts` (spawned CLI) |
 | text results ≲ 2k tokens default, never > 25k | — |
 

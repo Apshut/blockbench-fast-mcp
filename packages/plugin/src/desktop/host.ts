@@ -148,8 +148,10 @@ const SELECTION_KEYS = ['selected', 'primary_selected'] as const;
 
 /**
  * Drops selection flags from compiled groups and elements, and normalizes outliner `isOpen` (folding)
- * to false, so that clicking or folding in the outliner does not change the revision (and fail the agent's next `if_revision`). Not needed for patching:
- * `extend` keeps the live selection when the keys are absent. Mutates and returns `model`.
+ * and animation `selected` to false, so that clicking or folding in the outliner, or picking an
+ * animation in the Animate tab, does not change the revision (and fail the agent's next
+ * `if_revision`). Not needed for patching: `extend` keeps the live selection when the keys are
+ * absent, and rebuilt animations are re-selected by the adapter. Mutates and returns `model`.
  */
 export function withoutSelectionState(model: Record<string, unknown>): Record<string, unknown> {
   for (const key of ['groups', 'elements'] as const) {
@@ -172,5 +174,10 @@ export function withoutSelectionState(model: Record<string, unknown>): Record<st
     }
   };
   closeOutliner(model['outliner']);
+  // Picking an animation in the Animate tab is UI state too (`Animation.getUndoCopy` saves `selected`).
+  const animations = model['animations'];
+  if (Array.isArray(animations)) {
+    for (const a of animations) if (a && typeof a === 'object' && 'selected' in a) (a as Record<string, unknown>)['selected'] = false;
+  }
   return model;
 }

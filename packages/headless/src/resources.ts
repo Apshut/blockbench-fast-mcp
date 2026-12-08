@@ -148,6 +148,33 @@ List concrete fixes as model_edit / texture_edit ops (include the validator's su
   );
 
   server.registerPrompt(
+    'animate',
+    {
+      title: 'Animate a model',
+      description: 'Create an animation of a Bedrock or generic model (bones = groups) and check its frames.',
+      argsSchema: z.object({
+        file: z.string().describe('The .bbmodel to animate, relative to the root.'),
+        motion: z.string().describe('What to animate, e.g. "a looping walk cycle" or "a head-butt attack".'),
+      }),
+    },
+    ({ file, motion }) => ({
+      messages: [
+        {
+          role: 'user' as const,
+          content: {
+            type: 'text' as const,
+            text: `Animate "${file}": ${motion}.
+1. model_inspect {file: "${file}"} for the bones (groups) and their pivots (@x,y,z); pivots must sit at the joints (fix with model_edit set_pivot first).
+2. ONE animation_edit batch: create_animation (name "animation.<model>.<action>" for Bedrock, loop "loop" for cycles, a length), then set_keyframes per bone (rotation in degrees added to the rest pose, position in px, scale factors; catmullrom for smooth motion), and copy_keyframes for symmetric parts (offset: half the length for the opposite phase, mirror: true for left/right). The first and last keyframe of a loop should match.
+3. Look at the 4 frames the result returns; model_render {file: "${file}", animation, time: [...], views: ["front", "right"]} for a closer look. Fix with set_keyframes (same time = replace).
+4. model_validate (lint.anim_* rules), then model_convert {format: "bedrock_animation"} to export.`,
+          },
+        },
+      ],
+    }),
+  );
+
+  server.registerPrompt(
     'texture-pass',
     {
       title: 'Texture pass',

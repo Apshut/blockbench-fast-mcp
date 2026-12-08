@@ -69,11 +69,17 @@ root, with format_version 1.12.0 (1.16.0 with bone bindings, 1.21.0 with per-fac
 Blockbench writes it.
 
 ## Animations
+Animate bones with animation_edit: create_animation {name: "animation.<model>.walk", loop, length},
+set_keyframes {bone, rotation/position/scale: [{time, value}], interpolation}, copy_keyframes
+(offset half the length for the opposite legs, mirror for left/right), remove_keyframes,
+update_animation, delete_animation. Rotation values are degrees added to the bone's rest rotation,
+position values px offsets, scale values factors; times snap to the frame rate (24 fps default,
+snapping: 20 for ticks). model_render {animation, time: [0, 0.25, 0.5, 0.75]} shows the poses.
 model_convert {format: "bedrock_animation"} writes <name>.animation.json (format_version 1.8.0, as
 Blockbench's Export Animations). {action: "import", format: "bedrock_animation", source} adds the
 animations of a file to the model "file": bones map to groups by name (ignoring case), a
 same-named animation is replaced (animation_mode "add" keeps both). model_inspect lists the
-animations; the lint.anim_* rules check them.
+animations (detail "animations" prints every keyframe); the lint.anim_* rules check them.
 `;
 }
 

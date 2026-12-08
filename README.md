@@ -13,7 +13,8 @@ Status: version 0.2.0, not published yet (no npm package, no plugin release URL)
 clone, see below. The desktop plugin was run in Blockbench 5.2.4 on Windows, including the main paths of the 0.2.0
 WebGL renderer and animation import; several items of the
 [manual checklist](packages/plugin/MANUAL_TEST.md) (fallback modes, billboards, forced failures,
-bezier keyframes) are still to run. What is new: [CHANGELOG](CHANGELOG.md).
+bezier keyframes, and the animation authoring added after that run) are still to run. What is
+new: [CHANGELOG](CHANGELOG.md).
 
 ## Why it is built for agents
 
@@ -31,9 +32,16 @@ The goal is few model turns from idea to a valid, good-looking model.
   hue-shifted colour ramps, with an enlarged preview and optional UV overlay.
 - **Validation that fixes itself.** `model_validate` checks Minecraft Java and Bedrock rules plus
   quality lints; each issue carries `suggested_ops` that go straight into `model_edit`.
+- **Animation in plain words.** `animation_edit` creates animations and keys bones (rotation,
+  position, scale; linear, catmullrom or step; Molang allowed) in one atomic batch;
+  `copy_keyframes` with a time offset and `mirror` turns one leg into a whole walk cycle. The
+  result shows 4 frames of the motion, and `model_render` with `animation` + `time` poses the model
+  at any moment (Blockbench's own interpolation; on desktop, its own renderer). One undo step on
+  desktop.
 - **Bedrock animations in and out.** `model_convert` exports a model's animations as a Bedrock
   `.animation.json` and imports one into an existing model (bones matched by name; one undo step on
-  desktop). `model_inspect` lists the animations; lints check them.
+  desktop). `model_inspect` lists the animations (detail `"animations"`: every keyframe); lints
+  check them.
 - **Several folders at once (headless).** Repeat `--root`; other roots are addressed as
   `@name/path`, each with the same confinement and its own history.
 - **No session state.** State lives in files (headless) or in the open project (desktop). Mutating
@@ -82,7 +90,7 @@ claude mcp add --transport stdio blockbench -- npx -y blockbench-mcp-headless --
 ## Quickstart: desktop (Blockbench 5)
 
 > Tested once in a running Blockbench 5.2.4 on Windows: install from file, the network permission
-> prompt, the Tools > Blockbench MCP panel, a Claude Code connection, the 10 tools over HTTP, and
+> prompt, the Tools > Blockbench MCP panel, a Claude Code connection, the 10 tools of 0.2.0 over HTTP (`animation_edit`, the eleventh, came later), and
 > Ctrl+Z/Ctrl+Y undoing and redoing one MCP batch per step. Install from URL is not tested yet
 > (no release URL exists). In Blockbench 5.2.4, Ctrl+J does not reload file plugins: use
 > File > Plugins, right-click Blockbench MCP > Reload.
@@ -256,16 +264,17 @@ http_headers = { "Authorization" = "Bearer <token>" }
 
 ## Tools
 
-Ten tools, listed in this fixed order, the same in both modes.
+Eleven tools, listed in this fixed order, the same in both modes.
 
 | Tool | Purpose | Headless | Desktop |
 |---|---|---|---|
 | `model_list` | List `.bbmodel` files under the root(s) / list open projects | files (`glob`, paginated, `@name/` prefix per root) | open projects |
 | `model_create` | New model from a template: `java_block`, `java_item`, `bedrock_entity`, `generic` | writes `file` | opens a new project tab (optional `file`) |
-| `model_inspect` | Summary, compact outline (`name #id from→to rot pivot tex`) or full JSON; path glob, paging; lists animations | yes | yes |
+| `model_inspect` | Summary, compact outline (`name #id from→to rot pivot tex`) or full JSON; path glob, paging; lists animations, or every keyframe (detail `"animations"`) | yes | yes |
 | `model_edit` | Atomic batch of ops, `dry_run`, `if_revision`, lint warnings, image | yes | yes, one undo step |
 | `texture_edit` | Atomic batch of texture ops with enlarged preview and optional UV overlay | yes | yes |
-| `model_render` | Views or one labeled sheet; silhouette, highlight, UV view, reference image, compare with previous. Never writes files | software renderer | Blockbench WebGL renderer, software fallback |
+| `animation_edit` | Atomic batch of animation ops (create/update/delete animations; set, remove, copy keyframes per bone channel); returns the tracks and 4 frames | yes | yes, one undo step |
+| `model_render` | Views or one labeled sheet; silhouette, highlight, UV view, reference image, compare with previous, animation poses (`animation`, `time`). Never writes files | software renderer | Blockbench WebGL renderer (bones posed for the capture), software fallback |
 | `model_validate` | Java block/item and Bedrock entity rules plus lints, `suggested_ops` | yes | yes |
 | `model_convert` | Export Java block/item JSON, Bedrock geometry, Bedrock animations, PNG; import Java / Bedrock geometry into a new model, Bedrock animations into an existing one; lists lossy steps | inside the roots | inside export folder; animation import = one undo step |
 | `model_history` | List or revert revisions | snapshots in `<root>/.bbmcp/history` | Blockbench undo stack |
@@ -274,7 +283,7 @@ Ten tools, listed in this fixed order, the same in both modes.
 Actions that make no sense in a mode return a `WRONG_MODE` error that names the alternative.
 Headless also serves resources (`bbmodel://{+path}` outline, `bbmodel://{+path}/textures/{name}` PNG,
 `bbmcp://reference/java-block`, `bbmcp://reference/bedrock-entity`, `bbmcp://guide/style`) and
-prompts (`new-model`, `review`, `texture-pass`).
+prompts (`new-model`, `review`, `animate`, `texture-pass`).
 
 Units are Blockbench pixels, 16 px = 1 block; rotations in degrees; +Y up, north = -Z.
 
@@ -305,7 +314,28 @@ A prompt: "Make a small stone lantern block, check it, and export it for Java."
 5. `model_convert` `{ "file": "lantern.bbmodel", "format": "java_block" }` writes the JSON and PNGs
    and lists anything lossy.
 
-Animations (Bedrock entity): `model_convert` `{ "file": "fox.bbmodel", "format": "bedrock_animation" }`
+Animations (Bedrock entity or generic model; bones are groups). A prompt: "Give the fox a walk
+cycle." One `animation_edit` batch:
+
+```json
+{
+  "file": "fox.bbmodel",
+  "ops": [
+    { "op": "create_animation", "name": "animation.fox.walk", "loop": "loop", "length": 1 },
+    { "op": "set_keyframes", "bone": "leg_front_l", "rotation": [
+      { "time": 0, "value": [25, 0, 0] }, { "time": 0.5, "value": [-25, 0, 0] }, { "time": 1, "value": [25, 0, 0] } ] },
+    { "op": "copy_keyframes", "from": "leg_front_l", "to": "leg_back_r" },
+    { "op": "copy_keyframes", "from": "leg_front_l", "to": ["leg_front_r", "leg_back_l"], "offset": 0.5 },
+    { "op": "set_keyframes", "bone": "tail", "interpolation": "catmullrom", "rotation": [
+      { "time": 0, "value": [0, -12, 0] }, { "time": 0.5, "value": [0, 12, 0] }, { "time": 1, "value": [0, -12, 0] } ] }
+  ]
+}
+```
+
+Rotation values are degrees added to the bone's rest rotation (around its pivot), position values
+px, scale values factors. The result lists the tracks and shows 4 frames; `model_render`
+`{ "file": "fox.bbmodel", "animation": "walk", "time": [0, 0.25, 0.5, 0.75], "views": ["right"] }`
+draws any pose. `model_convert` `{ "file": "fox.bbmodel", "format": "bedrock_animation" }`
 writes `fox.animation.json`; `{ "action": "import", "format": "bedrock_animation", "file": "fox.bbmodel",
 "source": "walk.animation.json" }` adds the file's animations to `fox.bbmodel` (a same-named animation
 is replaced; `"animation_mode": "add"` keeps both; `"animations": [...]` picks some).
@@ -320,7 +350,7 @@ by the scripts of [`examples/WALKTHROUGH.md`](examples/WALKTHROUGH.md)).
   write goes through a path guard: `..` escapes, symlinks, junctions, UNC and device paths, reserved
   Windows names and alternate data streams are rejected (`PATH_OUTSIDE_ROOT`). With several roots
   every guarantee holds per root, and a link from one root into another is refused too.
-- `--read-only` refuses every write (`WRITE_FORBIDDEN`): `model_edit`, `texture_edit`, exports, history revert.
+- `--read-only` refuses every write (`WRITE_FORBIDDEN`): `model_edit`, `texture_edit`, `animation_edit`, exports, history revert.
 - Paths are compared exactly after `realpath` (a sibling folder that differs only in case is outside).
   The history folder `<root>/.bbmcp` refuses links anywhere inside it.
 - Saves are atomic, history snapshots keep the previous revisions, files above `--max-file-mb` are refused.

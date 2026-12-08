@@ -11,6 +11,7 @@
  *   render/    software rasterizer
  *   texture/   texture ops, previews, UV overlay
  *   validate/ + convert/  rules, lints, converters
+ *   animate/   animation ops, pose evaluation, Molang preview evaluator
  */
 export * from './bbmodel/index.js';
 export * from './doc/index.js';
@@ -23,3 +24,4 @@ export * from './render/index.js';
 export * from './texture/index.js';
 export * from './validate/index.js';
 export * from './convert/index.js';
+export * from './animate/index.js';

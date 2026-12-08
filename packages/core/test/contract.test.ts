@@ -1,6 +1,9 @@
 import * as z from 'zod';
 import { describe, expect, it } from 'vitest';
 import {
+  ANIMATION_OP_NAMES,
+  AnimationEditInput,
+  AnimationOp,
   BbmcpError,
   ModelEditInput,
   ModelOp,
@@ -23,6 +26,7 @@ describe('tool contract metadata', () => {
       'model_inspect',
       'model_edit',
       'texture_edit',
+      'animation_edit',
       'model_render',
       'model_validate',
       'model_convert',
@@ -34,7 +38,7 @@ describe('tool contract metadata', () => {
   it('marks the core loop tools alwaysLoad and sizes large results', () => {
     const meta = (n: string) => TOOLS.find((t) => t.name === n)!._meta ?? {};
     for (const n of ['model_inspect', 'model_edit', 'model_render']) expect(meta(n)['anthropic/alwaysLoad']).toBe(true);
-    for (const n of ['model_list', 'model_create', 'texture_edit', 'model_validate', 'model_convert', 'model_history', 'app_control']) {
+    for (const n of ['model_list', 'model_create', 'texture_edit', 'animation_edit', 'model_validate', 'model_convert', 'model_history', 'app_control']) {
       expect(meta(n)['anthropic/alwaysLoad']).toBeUndefined();
     }
     expect(meta('model_inspect')['anthropic/maxResultSizeChars']).toBeLessThanOrEqual(500_000);
@@ -44,7 +48,9 @@ describe('tool contract metadata', () => {
   it('keeps the upfront definitions of the alwaysLoad tools small (0.2.0 budget)', () => {
     // Input + output JSON Schema + description, as the SDK sends them in tools/list. 0.1.0 was
     // 29 998 characters; 0.2.0 adds the inspect animations list, the render "renderer" field and
-    // the "@name/" hint of "file" (30 568). Grow this budget only on purpose.
+    // the "@name/" hint of "file" (30 568), then the render "animation"/"time" options and the
+    // inspect detail "animations" with its "tracks" (30 978; animation_edit itself is not
+    // alwaysLoad). Grow this budget only on purpose.
     type Std = { '~standard': { jsonSchema: Record<'input' | 'output', (o: { target: string }) => Record<string, unknown>> } };
     const conv = (s: unknown, io: 'input' | 'output') => (s as Std)['~standard'].jsonSchema[io]({ target: 'draft-2020-12' });
     let total = 0;
@@ -62,6 +68,43 @@ describe('tool contract metadata', () => {
     expect(convert.inputSchema.safeParse({ format: 'bedrock_animation', animation_mode: 'merge' }).success).toBe(false);
     expect(convert.outputSchema.safeParse({ action: 'import', format: 'bedrock_animation', written: [{ path: 'a.animation.json', kind: 'animation' }], lossy: [], animations: ['walk'], replaced: [] }).success).toBe(true);
     expect(convert.description).toContain('Bedrock animations');
+  });
+
+  it('animation_edit: ops, defaults and the render pose options', () => {
+    const t = TOOLS.find((x) => x.name === 'animation_edit')!;
+    expect(t.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+    const input = AnimationEditInput.parse({
+      file: 'mob.bbmodel',
+      ops: [
+        { op: 'create_animation', name: 'animation.mob.walk', length: 1 },
+        { op: 'set_keyframes', bone: 'leg_l', rotation: [{ time: 0, value: [30, 0, 0] }, { time: 0.5, value: ['math.sin(q.anim_time*360)*30', 0, 0], interpolation: 'step' }] },
+        { op: 'set_keyframes', bone: 'body', scale: [{ time: 0, value: 1.1, post: 1 }] },
+        { op: 'copy_keyframes', from: 'leg_l', to: ['leg_r'], offset: 0.5, mirror: true },
+        { op: 'remove_keyframes', bone: 'tail', channel: ['position'], times: [0.25] },
+        { op: 'update_animation', set: { loop: 'hold', length: 2 } },
+        { op: 'delete_animation', animation: 'idle' },
+      ],
+    });
+    expect(input).toMatchObject({ dry_run: false, preview: true });
+    expect((input.ops[0] as { loop?: string }).loop).toBeUndefined(); // "loop" applied by the engine (copy_from keeps the copied mode)
+    expect(input.ops[1]).toMatchObject({ interpolation: 'linear', replace: false });
+    expect(input.ops[3]).toMatchObject({ offset: 0.5, mirror: true });
+    const bad = (op: unknown) => AnimationOp.safeParse(op).success;
+    expect(bad({ op: 'set_keyframes', bone: 'leg' })).toBe(false); // no channel
+    expect(bad({ op: 'set_keyframes', bone: 'leg', rotation: [{ time: -1, value: 0 }] })).toBe(false);
+    expect(bad({ op: 'set_keyframes', bone: 'leg', rotation: [{ time: 0, value: [1, 2] }] })).toBe(false);
+    expect(bad({ op: 'set_keyframes', bone: 'leg', rotation: [{ time: 0, value: 0, interpolation: 'bezier' }] })).toBe(false);
+    expect(bad({ op: 'create_animation', name: 'a', loop: 'forever' })).toBe(false);
+    expect(bad({ op: 'create_animation', name: 'a', snapping: 5 })).toBe(false);
+    const schema = JSON.stringify((t.inputSchema as unknown as { '~standard': { jsonSchema: { input: (o: { target: string }) => unknown } } })['~standard'].jsonSchema.input({ target: 'draft-2020-12' }));
+    for (const op of ANIMATION_OP_NAMES) expect(schema).toContain(`"${op}"`);
+    for (const id of ['Keyframe', 'KeyValue', 'AnimationRef', 'Interpolation']) expect(schema).toContain(`"#/$defs/${id}"`);
+    // model_render: one time or a list (at most 12), never without range checks.
+    expect(ModelRenderInput.safeParse({ animation: 'walk', time: [0, 0.5] }).success).toBe(true);
+    expect(ModelRenderInput.safeParse({ animation: 'walk', time: -1 }).success).toBe(false);
+    expect(ModelRenderInput.safeParse({ animation: 'walk', time: Array(13).fill(0) }).success).toBe(false);
+    const inspect = TOOLS.find((x) => x.name === 'model_inspect')!;
+    expect(inspect.inputSchema.safeParse({ detail: 'animations' }).success).toBe(true);
   });
 
   it('annotates every tool; read-only tools are strictly read-only', () => {

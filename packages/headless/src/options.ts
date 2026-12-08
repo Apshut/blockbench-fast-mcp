@@ -43,7 +43,7 @@ Options:
                              realpath). With several roots the first is the primary: relative paths
                              resolve against it, and another root is addressed as "@<folder name>/<path>"
                              (names are the folder basenames, made unique with -2, -3...).
-  --read-only                Refuse every write (model_edit, texture_edit, exports, history revert).
+  --read-only                Refuse every write (model_edit, texture_edit, animation_edit, exports, history revert).
   --render-default <mode>    Image returned by model_edit when the call omits "render":
                              none | thumb (default, small iso view) | sheet (4-view contact sheet).
   --history-limit <n>        Revisions kept per model in <its root>/.bbmcp/history (default 20, 0 = off).

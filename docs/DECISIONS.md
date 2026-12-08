@@ -96,7 +96,7 @@ engine applies format-aware defaults (Java group pivot [8,8,8], auto UV) as stat
 when missing); `project` ignored. Desktop: `project` (id from model_list) > `file` (open project
 saved at that path) > active project. One schema serves both modes, as the requirements ask.
 
-**D-MODES — the tool list is identical in both modes.** `registerTools` registers all ten tools in
+**D-MODES — the tool list is identical in both modes.** `registerTools` registers all ten tools (eleven since `animation_edit`, D-ANIM-TOOL) in
 the fixed order; actions that make no sense in a mode answer `WRONG_MODE` with a hint naming the
 alternative (e.g. headless `app_control select`).
 
@@ -891,7 +891,7 @@ values fall back to the default) selects the image renderer (D-PLUGIN-WEBGL).
 chars accepted). `model_create` and imports open a new project tab; with `file` they also save it
 inside the export folder.
 
-**D-PLUGIN-MODES.** All ten tools have desktop handlers. `app_control open_in_desktop` answers
+**D-PLUGIN-MODES.** All ten tools (eleven since `animation_edit`) have desktop handlers. `app_control open_in_desktop` answers
 WRONG_MODE ("this server already runs inside Blockbench"). `model_render compare:"previous"` needs
 an MCP edit earlier in the session (INVALID_ARGUMENT with a hint otherwise). A failed render never
 fails an applied edit: the result carries a text note instead of the image.
@@ -1159,3 +1159,140 @@ Blockbench here; compare stays on the software renderer for the whole call.
 lints in `validate/` import convert's internal `animation-data.ts` and `molang.ts` directly (a
 documented exception to "through index.ts only": exporting those helpers would put them in the
 public core API).
+
+## Animation authoring (2026-12-08)
+
+Agents could import and export Bedrock animations but not write them, and `model_render` always
+drew the rest pose. This adds authoring in both servers and posed renders. Blockbench behaviour
+was read from its 5.2.4 sources (commit a9603c8f: `js/animations/timeline_animators.js`,
+`keyframe.js`, `animation.js`, `animation_mode.js`, `js/formats/bbmodel.js`, `js/io/format.ts`,
+`js/formats/generic.ts`) and three.js r129 (`SplineCurve`, `CatmullRom`).
+
+**D-ANIM-TOOL — a separate tool, `animation_edit`.** Placed after `texture_edit` in the fixed
+order (eleven tools), not alwaysLoad. Ops inside `model_edit` were rejected: `model_edit` is
+alwaysLoad and the three alwaysLoad tools were at 30 568 of the 31 000-character cap, while six
+animation ops with keyframe schemas cost about 7 500 characters, upfront in every session
+including those that never animate (`animation_edit` loads only when used: input 8 163, output
+2 451, description 604). `texture_edit` set the precedent of one op language per domain with its
+own preview image. On desktop, animations are applied by another mechanism than the outliner diff
+(animation rebuild, `animations` undo aspect), so a mixed batch would need one undo edit with both.
+Animations are part of the document: one revision space, so a revision from `animation_edit`
+guards `model_edit` and the reverse. Also rejected: one op per keyframe (many ops for a cycle), a
+Bedrock-style object keyed by time strings (no per-keyframe interpolation, and the Bedrock X
+mirroring would confuse values), reading keyframes through `animation_edit` (reading belongs to
+`model_inspect`, D-ANIM-RENDER).
+
+**D-ANIM-OPS — op set and addressing.** `create_animation` (name, loop, length, snapping,
+override, copy_from), `update_animation` (`set`: name, loop, length, snapping, override),
+`delete_animation`, `set_keyframes` (one bone; `rotation` / `position` / `scale` tracks of
+`{time, value, post?, interpolation?}`; op-level `interpolation`, default linear; `replace`),
+`remove_keyframes` (bones, channels, times), `copy_keyframes` (from one bone to others, optional
+`from_animation`, `channel`, `offset`, `mirror`). Interpolations: linear, catmullrom, step. Bezier
+is left out of authoring (it needs handles, and the Bedrock export bakes it into linear keys);
+loaded bezier keyframes are kept and previewed. Values are numbers or Molang strings, `[x, y, z]`,
+or one value for the three axes (meant for uniform scale; a non-zero single rotation or position
+value is reported). Defaults: `loop` "loop" (most authored animations are cycles; Blockbench's
+own default is "once"; the schema describes the default; with `copy_from` the copied mode is
+kept, so `loop` has no zod default), `snapping` 24 (Blockbench's default), length
+= the last keyframe after the batch. An animation is addressed by exact name, by the last dotted
+part of its name ("walk" for "animation.fox.walk"), or by "#id" (uuid prefix); several matches are
+AMBIGUOUS with their ids. Target of an op without `animation`: the tool-level `animation`, else the
+animation created last in the batch, else the only one. A bone is a group: elements are refused
+with their group as candidate, and a name shared by a group and elements means the group
+(`add_tree` with `mirror` names a group and its cube alike, e.g. "leg_l").
+
+**D-ANIM-STORE — what is written.** The layout Blockbench saves and the importer writes
+(D-ANIM-CODEC): see `packages/core/src/animate/README.md`. Times snap to the animation frame rate
+(`Timeline.snapTime`, as Blockbench's keyframe creation does), so what is authored is what plays and
+what exports; snapped times are reported (warning rule `anim.adjusted`). A keyframe of the same
+channel within 0.0001 s is replaced and keeps its uuid (`Keyframe.replaceOthers`). After the batch,
+an edited animation's length is raised to its last keyframe (`Animation.setLength`), reported when
+the length was given. Deliberate difference: Blockbench's `getMaxLength` ignores a trailing
+catmullrom keyframe (a tangent point); here every keyframe counts, so a catmullrom cycle created
+without a length gets its full length (0..1 s, not 0.75 s) and `lint.anim_keyframe_time` stays
+silent; Blockbench accepts such a length. The `animations` key is not added to a model that never had one (a create and
+delete in one batch leaves the file as it was). Models saved before bbmodel 5.0 are refused
+(UNSUPPORTED): their stored keyframes use the old axis convention, and writing new keys in the new
+one would mix both in one file; saving once in Blockbench 5 converts them. Formats without an
+Animate mode (`java_block`, `bedrock_block`, `image`) are refused too.
+
+**D-ANIM-COPY — copy_keyframes.** The copied channels replace the target's. `mirror` is
+Blockbench's `Keyframe.flip` across X: rotation Y and Z and position X negated (`invertMolang`, so
+Molang is rewritten; bezier handle values too). `offset` shifts times; in a loop animation they
+wrap into [0, L), L = the length, or the last source keyframe while no length is set; a closed
+loop (keyframes at 0 and at L) keeps its closing keyframes, with a keyframe at 0 interpolated from
+the source when no shifted keyframe lands there (numeric; a Molang value counts as 0 there). In
+other animations, keyframes shifted before 0 are dropped and reported.
+
+**D-ANIM-POSE — pose evaluation.** A port of the preview of ONE animation (details and the list
+of what is not reproduced in the animate README): keyframe search with Blockbench's 1/1200 s
+tolerance, step, the data point used on each side of a two-point keyframe, catmullrom through
+three.js `SplineCurve` with neighbours wrapping in loop animations of 3+ keyframes, bezier (the
+exporter's sampler, now shared as `bezierLerpWith`), no keyframe wrapping around the length
+(`Format.animation_loop_wrapping` is not set by the Bedrock and generic formats), `Animation.time`
+(loop, hold, once), rest pose for a finished "once" animation, `blend_weight`. bbmodel 5.0 stores
+display-space values: `displayRotation/Position` add them to the bone unchanged (only the Bedrock
+codec negates X / X,Y), so no sign flips. `ModelDoc.posed(pose)` is a read-only view sharing the
+model (cheap per frame; same revision); a posed group's world transform is the three.js bone chain
+in absolute coordinates, `rotation_global` cancels the parent rotation. Molang values are
+evaluated by a small parser (arithmetic, comparisons, logic, `?:`, `??`, `math.*` in degrees,
+`query.anim_time`, `query.life_time`, temporary/variable assignments, `return`); unknown names
+evaluate as 0 and are named in the render summary; scripts over 4 000 characters, or nested so
+deep that evaluation would overflow the stack (only possible in values loaded from files), also
+evaluate as 0 with a note, so a render never fails on a value. Generic-format animators with
+`quaternion_interpolation` are previewed with Euler interpolation and the summary says so.
+Rejected: driving Blockbench's own Animator for
+desktop renders (it changes the user's timeline, selected animation and mode; the core evaluation
+is identical in both modes and testable).
+
+**D-ANIM-RENDER — posed renders and reading tracks.** `RenderOptions` gains `animation` and `time`
+(seconds, one number or up to 12), so `model_render` and `model_convert` png both pose. One tile
+per time and view, labeled "iso 0.25s"; several times default to the iso view alone; several
+views and times give one row per time; every frame shares one camera fit (the union), so the
+motion reads against a fixed frame; at most 24 tiles. `compare: "previous"` poses the previous
+revision at the same, single time (rest pose when it lacks the animation). `time` without
+`animation` is INVALID_ARGUMENT. `model_inspect` gains detail "animations": every animation with
+`tracks` (one line per bone channel: `bone channel [interp]: time value, ...`), no outline, within
+the page budget. The alwaysLoad size grows by 410 characters (30 568 → 30 978) under the unchanged
+31 000 cap: the `tracks` field has no description and `time` a short one. Instructions gain step
+5 (animate); still under 4 000 characters.
+
+**D-ANIM-DESKTOP — live application.** `animation_edit` compiles the project, runs the core engine,
+then `applyAnimationsToLive` (generalised from D-PLUGIN-ANIM-IMPORT, which now uses it too):
+animations added, changed or deleted (by uuid) in one `Undo.initEdit/finishEdit({animations})`,
+rebuilt the way Blockbench's undo does (`new Animation()`, uuid, `extend(data).add(false)`), the
+list in the document's order, the animation shown in the Animate tab shown again, the pose
+refreshed when the tab is open. A Blockbench error before `finishEdit` cancels the edit and
+becomes IO_ERROR (the import too); animations already added by the batch are removed first,
+because they are in neither undo save and `cancelEdit` would leave them. The Animate tab refresh
+(reselect, `Animator.preview`) runs after `finishEdit` in its own try: a failure there is logged
+and does not turn a done change into an error. The returned frames are rendered from the live project. Revisions now ignore the
+`selected` flag of animations (`withoutSelectionState`): picking an animation in the Animate tab
+no longer changes the revision and so no longer fails the next `if_revision`.
+
+**D-ANIM-WEBGL — posed WebGL captures.** A capture with a pose first sets every group's bone
+object to rest (`fix_position`, `fix_rotation`, scale 1, as `Animator.showDefaultPose`), then adds
+the pose as `displayRotation/Position/Scale` do (degrees as radians added to the Euler angles, px
+added, scale multiplied); the session restores every bone it touched, also after an error. Because
+every bone is reset, posed renders also run while the Animate tab is open, unless the project has
+armatures (their mesh deformation follows the tab's own animation); there the software renderer is
+used, as for `rotation_global` bones. The camera fit is the union of the posed views' fits, like
+core.
+
+**D-ANIM-LINTS2.** The five `lint.anim_*` rules are unchanged; their messages now name the
+`animation_edit` fix (no `suggested_ops`: those are `model_edit` ops, and a new
+`suggested_animation_ops` field would grow the alwaysLoad `Issue` schema). `lintAnimations(doc,
+indices)` runs them on the animations an `animation_edit` batch edited; its results are returned
+with the adjustments. Authoring snaps times, replaces same-time keyframes and raises lengths, so it
+cannot itself produce `anim_keyframe_time` or `anim_duplicate_keyframe` issues.
+
+**D-ANIM-RESOURCES.** Headless prompt `animate` (file, motion), the Bedrock reference sheet's
+animation section, `--read-only` help naming `animation_edit`. The eval gains task 4: one
+`animation_edit` call gives the quadruped a walk cycle (diagonal legs by `copy_keyframes`, body bob,
+tail swing, a Molang head nod); the edited animation has no lint, the Bedrock export lists its 7
+bones, and `examples/renders/quadruped_walk_frames.png` and `quadruped_walk_side.png` show it.
+
+**D-ANIM-DEPS.** `animate/` reads and writes through convert's internal `animation-data.ts`,
+`molang.ts` and `shared.ts` (the documented exception of D-INT2-DEPS, extended to animate) and
+uses validate through its index (`lintAnimations`). render and inspect use animate through its
+index. No cycles.

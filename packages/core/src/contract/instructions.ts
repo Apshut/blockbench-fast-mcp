@@ -16,7 +16,8 @@ Efficient loop (minimize model turns):
 2. model_edit with ONE batch: add_tree builds nested groups + cubes (mirror:"x" makes the symmetric half); give created nodes "as":"name" and reference them as "$name" in later ops of the same batch. Use duplicate (count, offset, rotate_step) for repeats. The batch is atomic; an error names the failing op index and close matches, so fix that op and resend.
 3. Look at the image returned by model_edit (thumb by default). Use model_render with layout "sheet" (front/right/top/iso), silhouette or highlight for a closer review.
 4. Paint with texture_edit (palette "pixels" rows, ramp for 3-5 hue-shifted tones), then model_validate and pass its suggested_ops straight to model_edit.
-5. Export with model_convert (Java block/item JSON, Bedrock geometry, PNG; bedrock_animation exports or imports .animation.json).
+5. Animate bones (Bedrock / generic) with ONE animation_edit batch: create_animation, set_keyframes per bone (rotation degrees added to the rest pose), copy_keyframes for opposite legs (offset, mirror). model_render with "animation" and "time" shows poses.
+6. Export with model_convert (Java block/item JSON, Bedrock geometry, PNG; bedrock_animation exports or imports .animation.json).
 
 Rules:
 - Units are pixels: 16 px = 1 block. Cube "from"/"to" are absolute model coordinates (not relative to the parent group). Rotations are degrees around "origin" (the pivot).

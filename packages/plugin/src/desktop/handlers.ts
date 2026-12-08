@@ -7,8 +7,12 @@
 import {
   BbmcpError,
   TEMPLATE_FORMAT,
+  animationId,
+  animationTracksText,
+  applyAnimationOps,
   applyOps,
   applyTextureOps,
+  buildAnimationEditOutput,
   buildEditOutput,
   buildTextureEditOutput,
   bytesToBase64,
@@ -26,9 +30,13 @@ import {
   importJava,
   inspectModel,
   editHighlight,
+  previewTimes,
+  resolveAnimation,
   scaleNearest,
   texturePreview,
   validateModel,
+  type AnimationEditInputT,
+  type AnimationEditOutputT,
   type AppControlInputT,
   type ExportResult,
   type Image,
@@ -46,7 +54,7 @@ import {
   type ToolHandlers,
   type ToolResultLike,
 } from '@bbmcp/core';
-import type { LiveAnimation, LiveProject } from './bb.js';
+import type { LiveAnimation, LiveProject, UndoEntryLike } from './bb.js';
 import type { DesktopHost } from './host.js';
 import { applyDiffToLive, isEmptyDiff } from './patch.js';
 import { DesktopRenderService, type DesktopRenderResult } from './render/service.js';
@@ -66,6 +74,7 @@ export function createDesktopHandlers(host: DesktopHost, render?: DesktopRenderS
     model_inspect: (input: ModelInspectInputT) => modelInspect(host, input),
     model_edit: (input: ModelEditInputT) => modelEdit(host, r, input),
     texture_edit: (input: TextureEditInputT) => textureEdit(host, input),
+    animation_edit: (input: AnimationEditInputT) => animationEdit(host, r, input),
     model_render: (input: ModelRenderInputT) => modelRender(host, r, input),
     model_validate: (input: ModelValidateInputT) => modelValidate(host, input),
     model_convert: (input: ModelConvertInputT) => modelConvert(host, r, input),
@@ -143,6 +152,7 @@ function modelInspect(host: DesktopHost, input: ModelInspectInputT): ToolResultL
   const head = `${out.name} (${out.format}) revision ${out.revision}: ${out.counts.groups} groups, ${out.counts.cubes} cubes, ${out.counts.meshes} meshes, ${out.counts.textures} textures${out.next_cursor ? `; more nodes: pass cursor "${out.next_cursor}"` : ''}`;
   // detail "full": the nodes go in the text channel too (compact JSON), for clients that only read text.
   const body = out.outline ?? (out.nodes ? JSON.stringify(out.nodes) : '');
+  if (input.detail === 'animations') return result([head, animationTracksText(out.animations)].join('\n'), out);
   const anims = animationLine(out.animations);
   return result([head, ...(anims ? [anims] : []), ...(body ? [body] : [])].join('\n'), out);
 }
@@ -229,6 +239,139 @@ function textureEdit(host: DesktopHost, input: TextureEditInputT): ToolResultLik
   return { content, structuredContent: { project: host.projectId(project), ...out } };
 }
 
+// ================================================================== animation_edit
+
+/**
+ * animation_edit on the live project: the core engine edits the compiled document, then the
+ * animations it created, changed or deleted are applied live as ONE undo step
+ * ({@link applyAnimationsToLive}, the same path as the bedrock_animation import).
+ */
+async function animationEdit(host: DesktopHost, render: DesktopRenderService, input: AnimationEditInputT): Promise<ToolResultLike> {
+  const project = host.activate(input);
+  const before = host.compile();
+  const res = applyAnimationOps(before, input.ops, {
+    ...(input.if_revision ? { ifRevision: input.if_revision } : {}),
+    ...(input.animation ? { defaultAnimation: input.animation } : {}),
+  });
+  const out = buildAnimationEditOutput(res, { dryRun: input.dry_run });
+  let shown: ModelDoc = res.doc;
+  if (!input.dry_run) {
+    const label = `MCP: animation_edit (${input.ops.length} op${input.ops.length === 1 ? '' : 's'})`;
+    const applied = applyAnimationsToLive(host, before, res.doc, label);
+    if (applied.changed) {
+      shown = host.compile();
+      host.rememberPrevious(project, before);
+      host.tag(applied.entry, { before: before.revision(), after: shown.revision(), summary: label });
+    }
+    out.revision = shown.revision();
+  }
+  out.previous_revision = before.revision();
+  const head = `${input.dry_run ? 'Dry run: would apply' : 'Applied'} ${out.applied} animation op(s); revision ${out.revision}${input.dry_run ? '' : ' (one undo step)'}.`;
+  const content: Content[] = [{ type: 'text', text: animationEditText(head, out) }];
+  // Frames of the last edited animation, from the live project (or the dry-run document); it keeps its uuid.
+  const last = res.touched[res.touched.length - 1];
+  if (input.preview && last) {
+    const ref = animationId(last);
+    let times: number[] | undefined;
+    try {
+      times = previewTimes(resolveAnimation(shown, ref));
+    } catch {
+      content.push({ type: 'text', text: '(no frames: the edited animation is not in the live project; call model_render with "animation")' });
+    }
+    if (times) {
+      const opts = input.dry_run ? { softwareReason: 'dry run: the result is not in the viewport' } : {};
+      content.push({ type: 'text', text: `Frames of "${out.animations[out.animations.length - 1]!.name}" (iso) at ${times.join(', ')} s:` });
+      content.push(...(await imageOrNote(() => render.render(shown, project, { animation: ref, time: times, views: ['iso'], size: 256, max_edge: 512, axes: false }, opts))));
+    }
+  }
+  return { content, structuredContent: { project: host.projectId(project), ...out } };
+}
+
+/** Text of an animation_edit result: head line, changes, tracks of each edited animation, warnings. */
+function animationEditText(head: string, out: Omit<AnimationEditOutputT, 'file' | 'project'>): string {
+  return [
+    head,
+    ...out.changes,
+    ...(out.removed?.length ? [`Deleted: ${out.removed.join(', ')}`] : []),
+    ...(out.animations.length ? [animationTracksText(out.animations)] : []),
+    ...out.warnings.slice(0, 15).map((w) => `${w.severity} ${w.rule}: ${w.message}`),
+    ...(out.warnings.length > 15 ? [`(+${out.warnings.length - 15} more warnings)`] : []),
+  ].join('\n');
+}
+
+/**
+ * Applies to the live project every animation `after` adds, changes or drops relative to `before`
+ * (compared by uuid), as ONE undo step, the way Blockbench's undo system rebuilds animations:
+ * inside `Undo.initEdit/finishEdit({animations})`, changed and deleted animations are removed
+ * (`remove(false, false)`), changed and new ones are rebuilt (`new Animation()`, `uuid`,
+ * `extend(data).add(false)`), and the list takes the order of `after`. The animation shown in the
+ * Animate tab is shown again (else the first rebuilt one when the tab is open) and the pose
+ * refreshed. Nothing happens (no undo entry) when no animation changed.
+ * @throws BbmcpError INTERNAL without the animation API; Blockbench errors after cancelling the edit.
+ */
+function applyAnimationsToLive(host: DesktopHost, before: ModelDoc, after: ModelDoc, label: string): { changed: boolean; entry: UndoEntryLike | undefined } {
+  const old = new Map<string, string>();
+  for (const a of animationRecords(before.model.animations)) old.set(String(a['uuid']), JSON.stringify(a));
+  const afterRecords = animationRecords(after.model.animations);
+  const order = afterRecords.map((a) => String(a['uuid']));
+  const changed = afterRecords.filter((a) => old.get(String(a['uuid'])) !== JSON.stringify(a));
+  const removed = [...old.keys()].filter((u) => !order.includes(u));
+  if (!changed.length && !removed.length) return { changed: false, entry: undefined };
+  const bb = host.bb;
+  const AnimationClass = bb.Animation;
+  const animator = bb.Animator;
+  if (!AnimationClass || !animator) throw new BbmcpError('INTERNAL', 'Blockbench animation API (Animation, Animator) not available.');
+  const affected = new Set([...changed.map((a) => String(a['uuid'])), ...removed]);
+  const liveAffected = animator.animations.filter((a) => affected.has(a.uuid));
+  const shownUuid = animator.animations.find((a) => a.selected === true)?.uuid;
+
+  bb.Undo.initEdit({ animations: liveAffected });
+  let entry: UndoEntryLike | undefined;
+  const created: LiveAnimation[] = [];
+  try {
+    for (const a of liveAffected) a.remove(false, false);
+    for (const data of changed) {
+      const anim = new AnimationClass();
+      anim.uuid = String(data['uuid']);
+      created.push(anim);
+      anim.extend(data).add(false);
+    }
+    // The list takes the order of the edited document (a rebuilt animation keeps its place).
+    const list = animator.animations;
+    const rank = (a: LiveAnimation) => {
+      const i = order.indexOf(a.uuid);
+      return i < 0 ? order.length : i;
+    };
+    list.sort((x, y) => rank(x) - rank(y));
+    entry = bb.Undo.finishEdit(label, { animations: created });
+  } catch (e) {
+    // The cancel restores the animations saved before the edit; ones that are new in this batch
+    // are in no save, so they are removed here.
+    for (const a of created) {
+      try {
+        if (animator.animations.includes(a)) a.remove(false, false);
+      } catch {
+        // keep cancelling
+      }
+    }
+    bb.Undo.cancelEdit(true);
+    if (e instanceof BbmcpError) throw e;
+    throw new BbmcpError('IO_ERROR', `Blockbench rejected the animation change: ${e instanceof Error ? e.message : String(e)}`, {
+      hint: 'Nothing was changed. Retry; if it persists, report the ops that triggered it.',
+    });
+  }
+  // UI refresh only: the change and its undo entry are done, so a failure here is not an error.
+  try {
+    const reselect = created.find((a) => a.uuid === shownUuid);
+    if (reselect) reselect.select?.();
+    else if (animator.open && !animator.animations.some((a) => a.selected)) created[0]?.select?.();
+    if (animator.open) animator.preview?.();
+  } catch (e) {
+    console.warn('[Blockbench MCP] the Animate tab was not refreshed:', e);
+  }
+  return { changed: true, entry };
+}
+
 // ================================================================== model_render
 
 async function modelRender(host: DesktopHost, render: DesktopRenderService, input: ModelRenderInputT): Promise<ToolResultLike> {
@@ -247,6 +390,8 @@ async function modelRender(host: DesktopHost, render: DesktopRenderService, inpu
     bounds: input.bounds,
     labels: input.labels,
     silhouette: input.silhouette,
+    ...(input.animation !== undefined ? { animation: input.animation } : {}),
+    ...(input.time !== undefined ? { time: input.time } : {}),
   };
   if (input.highlight) req.highlightUuids = resolveRefs(doc, input.highlight);
   if (input.only) req.onlyUuids = resolveRefs(doc, input.only);
@@ -402,9 +547,8 @@ function exportAnimations(
 
 /**
  * bedrock_animation import into the target project, as ONE undo step: the animations the core
- * import added or changed are rebuilt live the way Blockbench's undo system does it
- * (`new Animation()`, `uuid`, `extend(data).add(false)`; a replaced animation is removed first and
- * the new one takes its place in the list), inside `Undo.initEdit/finishEdit({animations})`.
+ * import added or changed are rebuilt live ({@link applyAnimationsToLive}: a replaced animation is
+ * removed first and the new one takes its place in the list).
  */
 function importAnimationsLive(host: DesktopHost, input: ModelConvertInputT): ToolResultLike {
   if (!input.source) {
@@ -415,10 +559,7 @@ function importAnimationsLive(host: DesktopHost, input: ModelConvertInputT): Too
   if (input.out) {
     throw new BbmcpError('INVALID_ARGUMENT', '"out" is not used by bedrock_animation import: the animations are added to the project.', { hint: 'Drop "out"; Ctrl+Z undoes the import.' });
   }
-  const bb = host.bb;
-  const AnimationClass = bb.Animation;
-  const animator = bb.Animator;
-  if (!AnimationClass || !animator) throw new BbmcpError('INTERNAL', 'Blockbench animation API (Animation, Animator) not available.');
+  if (!host.bb.Animation || !host.bb.Animator) throw new BbmcpError('INTERNAL', 'Blockbench animation API (Animation, Animator) not available.');
   const project = host.activate(input);
   const guard = host.guard();
   const sourcePath = guard.resolve(input.source, 'read');
@@ -438,49 +579,8 @@ function importAnimationsLive(host: DesktopHost, input: ModelConvertInputT): Too
   if (!res.animations.length) {
     throw new BbmcpError('NOT_FOUND', `${guard.display(sourcePath)} contains no animation to import.`, { hint: 'The file needs an "animations" object with at least one entry.' });
   }
-  // The animation records the import added or changed (compared by uuid with the live project).
-  const old = new Map<string, string>();
-  for (const a of animationRecords(before.model.animations)) old.set(String(a['uuid']), JSON.stringify(a));
-  const changed = animationRecords(res.doc.model.animations).filter((a) => old.get(String(a['uuid'])) !== JSON.stringify(a));
-  const changedUuids = new Set(changed.map((a) => String(a['uuid'])));
-  const replacedLive = animator.animations.filter((a) => changedUuids.has(a.uuid));
   const label = `MCP: import ${res.animations.length} animation${res.animations.length === 1 ? '' : 's'}`;
-
-  bb.Undo.initEdit({ animations: replacedLive });
-  let entry;
-  let created: LiveAnimation[];
-  try {
-    const slots = new Map<string, { index: number; selected: boolean }>();
-    for (const a of replacedLive) {
-      slots.set(a.uuid, { index: animator.animations.indexOf(a), selected: a.selected === true });
-      a.remove(false, false);
-    }
-    created = changed.map((data) => {
-      const anim = new AnimationClass();
-      anim.uuid = String(data['uuid']);
-      anim.extend(data).add(false);
-      const slot = slots.get(anim.uuid);
-      if (slot && slot.index >= 0) {
-        // Keep a replaced animation at its place in the list.
-        const list = animator.animations;
-        const at = list.indexOf(anim);
-        if (at >= 0 && at !== slot.index) {
-          list.splice(at, 1);
-          list.splice(Math.min(slot.index, list.length), 0, anim);
-        }
-      }
-      return anim;
-    });
-    entry = bb.Undo.finishEdit(label, { animations: created });
-    // Refresh the Animate tab: reselect a replaced animation that was shown, else show the first new one.
-    const reselect = created.find((a) => slots.get(a.uuid)?.selected);
-    if (reselect) reselect.select?.();
-    else if (animator.open && !animator.animations.some((a) => a.selected)) created[0]?.select?.();
-    if (animator.open) animator.preview?.();
-  } catch (e) {
-    bb.Undo.cancelEdit(true);
-    throw e;
-  }
+  const { entry } = applyAnimationsToLive(host, before, res.doc, label);
   const live = host.compile();
   host.rememberPrevious(project, before);
   host.tag(entry, { before: before.revision(), after: live.revision(), summary: label });

@@ -296,3 +296,62 @@ describe('BlockbenchRenderer billboards, failed preview creation and unload', ()
     expect(world.previews).toHaveLength(0);
   });
 });
+
+describe('BlockbenchRenderer bone poses (animation renders)', () => {
+  const cam = () => makeViewCamera('front', 'ortho', 32, 32, fitOf([0, 0, 0], [16, 8, 8]));
+  const xyz = (x: number, y: number, z: number) => ({ x, y, z, set(a: number, b: number, c: number) { this.x = a; this.y = b; this.z = c; return this; } });
+  const vals = (v: { x: number; y: number; z: number }) => [v.x, v.y, v.z].map((n) => Math.round(n * 1e6) / 1e6 + 0);
+  const bones = () => {
+    // "arm" is at rest; "tail" shows the Animate tab's own pose (current values differ from the rest).
+    const arm = { position: xyz(0, 10, 0), rotation: xyz(0, 0, 0), scale: xyz(1, 1, 1), fix_position: { x: 0, y: 10, z: 0 }, fix_rotation: { x: 0, y: 0, z: 0 } };
+    const tail = { position: xyz(1, 2, 3), rotation: xyz(0.5, 0, 0), scale: xyz(1.5, 1.5, 1.5), fix_position: { x: 0, y: 5, z: 4 }, fix_rotation: { x: 0.1, y: 0, z: 0 } };
+    return { arm, tail };
+  };
+
+  it('sets every bone to rest, adds the pose (degrees as radians, px, scale), and restores all bones after the session', () => {
+    const world = createFakeWebGl({ a: { min: [0, 0, 0], max: [16, 8, 8], color: RED } });
+    const { arm, tail } = bones();
+    world.globals.Group = { all: [{ uuid: 'arm', mesh: arm }, { uuid: 'tail', mesh: tail }] };
+    const r = new BlockbenchRenderer(() => world.globals);
+    const seen: number[][][] = [];
+    r.session((capture) => {
+      capture({ camera: cam(), pose: new Map([['arm', { rotation: [90, 0, -45], position: [0, 2, 0], scale: [2, 2, 2], global: false }]]) });
+      seen.push([vals(arm.rotation), vals(arm.position), vals(arm.scale), vals(tail.rotation), vals(tail.position), vals(tail.scale)]);
+      capture({ camera: cam(), pose: new Map() });
+      seen.push([vals(arm.rotation), vals(arm.position), vals(arm.scale)]);
+    });
+    expect(seen[0]).toEqual([[Math.round((Math.PI / 2) * 1e6) / 1e6, 0, -Math.round((Math.PI / 4) * 1e6) / 1e6], [0, 12, 0], [2, 2, 2], [0.1, 0, 0], [0, 5, 4], [1, 1, 1]]);
+    expect(seen[1]).toEqual([[0, 0, 0], [0, 10, 0], [1, 1, 1]]);
+    expect(world.renders).toHaveLength(2);
+    // Restored, including the Animate tab's pose of "tail".
+    expect([vals(tail.rotation), vals(tail.position), vals(tail.scale)]).toEqual([[0.5, 0, 0], [1, 2, 3], [1.5, 1.5, 1.5]]);
+    expect(vals(arm.rotation)).toEqual([0, 0, 0]);
+  });
+
+  it('restores the bones when rendering throws; captures without a pose leave bones alone', () => {
+    const world = createFakeWebGl({ a: { min: [0, 0, 0], max: [16, 8, 8], color: RED } });
+    const { arm, tail } = bones();
+    world.globals.Group = { all: [{ uuid: 'arm', mesh: arm }, { uuid: 'tail', mesh: tail }] };
+    const r = new BlockbenchRenderer(() => world.globals);
+    r.session((capture) => capture({ camera: cam() }));
+    expect(vals(tail.position)).toEqual([1, 2, 3]);
+    world.failRender = new Error('gpu lost');
+    expect(() => r.session((capture) => capture({ camera: cam(), pose: new Map([['arm', { rotation: [10, 0, 0], position: [0, 0, 0], scale: [1, 1, 1], global: false }]]) }))).toThrow('gpu lost');
+    expect(vals(arm.rotation)).toEqual([0, 0, 0]);
+    expect(vals(tail.scale)).toEqual([1.5, 1.5, 1.5]);
+  });
+
+  it('renders poses in the Animate tab (every bone is reset), unless armatures deform meshes there', () => {
+    const world = createFakeWebGl({});
+    const r = new BlockbenchRenderer(() => world.globals);
+    const project = world.globals.Project;
+    world.globals.Modes = { id: 'animate', edit: false, paint: false };
+    expect(r.unavailableReason(project)).toContain('"animate" mode');
+    expect(r.unavailableReason(project, { posed: true })).toBeNull();
+    world.globals.Armature = { all: [{}] };
+    expect(r.unavailableReason(project, { posed: true })).toContain('posed in Animate without armatures');
+    world.globals.Modes = { id: 'display', edit: false, paint: false };
+    world.globals.Armature = { all: [] };
+    expect(r.unavailableReason(project, { posed: true })).toContain('"display" mode');
+  });
+});

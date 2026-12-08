@@ -32,8 +32,15 @@
  *
  * Only the active project is in `Canvas.scene` (`ModelProject.select` adds its `model_3d`), so
  * the caller makes the target project active first (the desktop host already does).
+ *
+ * Animation poses: a capture with `pose` sets every group's bone object to its rest transform
+ * (`fix_position`, `fix_rotation`, scale 1, as `Animator.showDefaultPose`), then adds the pose the
+ * way `BoneAnimator.displayRotation/Position/Scale` do (radians added to the Euler angles, px added
+ * to the position, scale multiplied); the session restores every bone afterwards. Because every
+ * bone is reset first, posed captures also work in the Animate tab (whatever it shows), unless the
+ * project has armatures (their deformation follows the Animate tab's own animation).
  */
-import type { Image } from '@bbmcp/core';
+import type { BonePose, Image } from '@bbmcp/core';
 import { cameraQuaternion, frustum, perspectiveMatrix, type Vec3, type ViewCamera } from './camera.js';
 import { readbackToImage } from './compose.js';
 
@@ -123,8 +130,29 @@ export interface BillboardClassLike {
   preview_controller?: { updateFacingCamera(element: unknown): void };
 }
 
+/** THREE.Vector3 / THREE.Euler: the fields and the setter used for bones. */
+export interface Xyz {
+  x: number;
+  y: number;
+  z: number;
+  set(x: number, y: number, z: number): unknown;
+}
+
+/** A group's bone object (THREE.Object3D) with Blockbench's rest-transform snapshots (group.js `updateTransform`). */
+export interface BoneMeshLike {
+  position: Xyz;
+  rotation: Xyz;
+  scale: Xyz;
+  fix_position?: { x: number; y: number; z: number };
+  fix_rotation?: { x: number; y: number; z: number };
+}
+
 /** Blockbench globals used by the WebGL path (production: `globalThis`). */
 export interface WebGlGlobals {
+  /** Groups of the active project; `mesh` is the bone object. */
+  Group?: { all: Array<{ uuid: string; mesh?: BoneMeshLike }> };
+  /** Blockbench 5 armatures (their bones deform meshes in the Animate tab). */
+  Armature?: { all: unknown[] };
   Preview?: (new (options: { id: string; offscreen: boolean; antialias?: boolean }) => PreviewLike) & { selected?: unknown };
   Billboard?: BillboardClassLike;
   Canvas?: { scene?: SceneLike; withoutGizmos?(cb: () => void): void };
@@ -139,6 +167,8 @@ export interface CaptureRequest {
   camera: ViewCamera;
   /** Element uuids hidden in this capture (outside `only`, or the highlight pass). */
   hide?: readonly string[];
+  /** Bone poses (group uuid → offsets) to show in this capture; every other bone at rest. */
+  pose?: ReadonlyMap<string, BonePose>;
 }
 
 export type Capture = (req: CaptureRequest) => Image;
@@ -172,7 +202,7 @@ export class BlockbenchRenderer {
    * Why the WebGL path cannot render `project` now, or null when it can. These are expected
    * situations (not failures): the caller falls back to the software renderer and says why.
    */
-  unavailableReason(project: unknown): string | null {
+  unavailableReason(project: unknown, opts: { posed?: boolean } = {}): string | null {
     if (this.disposed) return 'the plugin is unloading';
     if (this.failure) return this.failure;
     const g = this.globals();
@@ -181,8 +211,10 @@ export class BlockbenchRenderer {
     }
     if (!g.Project || g.Project !== project) return 'the target project is not the active tab';
     if (!g.Project.model_3d) return 'the project has no 3D scene';
-    if (g.Modes && !g.Modes.edit && !g.Modes.paint) {
-      return `Blockbench is in ${g.Modes.id ? `"${g.Modes.id}"` : 'another'} mode (the viewport shows the model only as edited in Edit and Paint)`;
+    // A posed capture resets every bone, so the Animate tab's pose does not matter (armatures aside).
+    const animate = opts.posed === true && g.Modes?.id === 'animate' && !(g.Armature?.all.length ?? 0);
+    if (g.Modes && !g.Modes.edit && !g.Modes.paint && !animate) {
+      return `Blockbench is in ${g.Modes.id ? `"${g.Modes.id}"` : 'another'} mode (the viewport shows the model only as edited in Edit and Paint${opts.posed ? ', or posed in Animate without armatures' : ''})`;
     }
     const mode = g.Project.view_mode;
     if (mode && mode !== 'textured') return `the viewport view mode is "${mode}", not "textured"`;
@@ -240,6 +272,7 @@ export class BlockbenchRenderer {
           return true;
         });
         const elementState = new Map<Object3DLike, boolean>();
+        const boneState = new Map<BoneMeshLike, number[]>();
         const capture: Capture = (req) => {
           for (const [o, v] of elementState) o.visible = v;
           for (const uuid of req.hide ?? []) {
@@ -248,12 +281,18 @@ export class BlockbenchRenderer {
             if (!elementState.has(mesh)) elementState.set(mesh, mesh.visible);
             mesh.visible = false;
           }
+          if (req.pose) poseBones(g, req.pose, boneState);
           return this.captureView(g, scene, model, req.camera, billboards);
         };
         try {
           value = fn(capture);
         } finally {
           for (const [o, v] of elementState) o.visible = v;
+          for (const [bone, v] of boneState) {
+            bone.position.set(v[0]!, v[1]!, v[2]!);
+            bone.rotation.set(v[3]!, v[4]!, v[5]!);
+            bone.scale.set(v[6]!, v[7]!, v[8]!);
+          }
         }
       } catch (e) {
         failed = true;
@@ -375,6 +414,35 @@ export class BlockbenchRenderer {
 }
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+const DEG = Math.PI / 180;
+
+/**
+ * Sets every group's bone to rest, then applies `pose`. The first time a bone is touched in a
+ * session its current transform is saved in `saved` (restored by the session).
+ */
+function poseBones(g: WebGlGlobals, pose: ReadonlyMap<string, BonePose>, saved: Map<BoneMeshLike, number[]>): void {
+  for (const group of g.Group?.all ?? []) {
+    const bone = group.mesh;
+    if (!bone || !bone.position || !bone.rotation || !bone.scale) continue;
+    if (!saved.has(bone)) {
+      saved.set(bone, [bone.position.x, bone.position.y, bone.position.z, bone.rotation.x, bone.rotation.y, bone.rotation.z, bone.scale.x, bone.scale.y, bone.scale.z]);
+    }
+    const rest = saved.get(bone)!;
+    const p = bone.fix_position ?? { x: rest[0]!, y: rest[1]!, z: rest[2]! };
+    const r = bone.fix_rotation ?? { x: rest[3]!, y: rest[4]!, z: rest[5]! };
+    const b = pose.get(group.uuid);
+    if (b) {
+      bone.position.set(p.x + b.position[0], p.y + b.position[1], p.z + b.position[2]);
+      bone.rotation.set(r.x + b.rotation[0] * DEG, r.y + b.rotation[1] * DEG, r.z + b.rotation[2] * DEG);
+      bone.scale.set(b.scale[0], b.scale[1], b.scale[2]);
+    } else {
+      bone.position.set(p.x, p.y, p.z);
+      bone.rotation.set(r.x, r.y, r.z);
+      bone.scale.set(1, 1, 1);
+    }
+  }
+}
 
 /** Billboard elements Blockbench draws (visibility not off, mesh built). */
 function visibleBillboards(g: WebGlGlobals): BillboardClassLike['all'] {

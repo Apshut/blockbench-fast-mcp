@@ -9,8 +9,12 @@ import { pathToFileURL } from 'node:url';
 import {
   BbmcpError,
   TEMPLATE_FORMAT,
+  animationId,
+  animationTracksText,
+  applyAnimationOps,
   applyOps,
   applyTextureOps,
+  buildAnimationEditOutput,
   buildEditOutput,
   buildTextureEditOutput,
   bytesToBase64,
@@ -26,12 +30,16 @@ import {
   importBedrockAnimation,
   importJava,
   inspectModel,
+  previewTimes,
   renderModel,
   renderThumb,
+  resolveAnimation,
   editHighlight,
   scaleNearest,
   texturePreview,
   validateModel,
+  type AnimationEditInputT,
+  type AnimationEditOutputT,
   type AppControlInputT,
   type ExportResult,
   type Image,
@@ -81,6 +89,7 @@ export function createHeadlessHandlers(ctx: HeadlessContext): ToolHandlers {
     model_inspect: (input: ModelInspectInputT) => modelInspect(ctx, input),
     model_edit: (input: ModelEditInputT) => queued(input, () => modelEdit(ctx, input)),
     texture_edit: (input: TextureEditInputT) => queued(input, () => textureEdit(ctx, input)),
+    animation_edit: (input: AnimationEditInputT) => queued(input, () => animationEdit(ctx, input)),
     model_render: (input: ModelRenderInputT) => modelRender(ctx, input),
     model_validate: (input: ModelValidateInputT) => modelValidate(ctx, input),
     // Importing animations rewrites the target model: queued like the other read-modify-write tools.
@@ -236,6 +245,7 @@ async function modelInspect(ctx: HeadlessContext, input: ModelInspectInputT): Pr
   const head = `${out.name} (${out.format}) ${loaded.rel} revision ${out.revision}: ${c.groups} groups, ${c.cubes} cubes, ${c.meshes} meshes, ${c.textures} textures${out.next_cursor ? `; more nodes: pass cursor "${out.next_cursor}"` : ''}`;
   // detail "full": the nodes go in the text channel too (compact JSON), for clients that only read text.
   const body = out.outline ?? (out.nodes ? JSON.stringify(out.nodes) : '');
+  if (input.detail === 'animations') return result([head, animationTracksText(out.animations)].join('\n'), out);
   const anims = animationLine(out.animations);
   return result([head, ...(anims ? [anims] : []), ...(body ? [body] : [])].join('\n'), out);
 }
@@ -309,6 +319,45 @@ async function textureEdit(ctx: HeadlessContext, input: TextureEditInputT): Prom
   return { content, structuredContent: { file: loaded.rel, ...out } };
 }
 
+// ================================================================== animation_edit
+
+async function animationEdit(ctx: HeadlessContext, input: AnimationEditInputT): Promise<ToolResultLike> {
+  const loaded = await load(ctx, input);
+  const res = applyAnimationOps(loaded.doc, input.ops, {
+    ...(input.if_revision ? { ifRevision: input.if_revision } : {}),
+    ...(input.animation ? { defaultAnimation: input.animation } : {}),
+  });
+  const out = buildAnimationEditOutput(res, { dryRun: input.dry_run });
+  if (!input.dry_run) {
+    const summary = `animation_edit: ${res.changes[0] ?? `${input.ops.length} ops`}${res.changes.length > 1 ? ` (+${res.changes.length - 1} more)` : ''}`;
+    const saved = await ctx.store.save(loaded.rel, res.doc, { ifRevision: loaded.revision, summary: summary.slice(0, 200) });
+    out.revision = saved.revision;
+  }
+  const head = `${input.dry_run ? 'Dry run: would apply' : 'Applied'} ${out.applied} animation op(s) to ${loaded.rel}; revision ${out.revision}.`;
+  const content: Content[] = [{ type: 'text', text: animationEditText(head, out) }];
+  const last = res.touched[res.touched.length - 1];
+  if (input.preview && last) {
+    const textures = texturesOf(ctx, loaded);
+    const ref = animationId(last);
+    const times = previewTimes(resolveAnimation(res.doc, ref));
+    content.push({ type: 'text', text: `Frames of "${out.animations[out.animations.length - 1]!.name}" (iso) at ${times.join(', ')} s:` });
+    content.push(...imageOrNote(() => renderModel(res.doc, { animation: ref, time: times, views: ['iso'], size: 256, max_edge: 512, axes: false, textures }).image));
+  }
+  return { content, structuredContent: { file: loaded.rel, ...out } };
+}
+
+/** Text of an animation_edit result: head line, changes, tracks of each edited animation, warnings. */
+function animationEditText(head: string, out: AnimationEditOutputT): string {
+  return [
+    head,
+    ...out.changes,
+    ...(out.removed?.length ? [`Deleted: ${out.removed.join(', ')}`] : []),
+    ...(out.animations.length ? [animationTracksText(out.animations)] : []),
+    ...out.warnings.slice(0, MAX_WARNING_LINES).map((w) => `${w.severity} ${w.rule}: ${w.message}`),
+    ...(out.warnings.length > MAX_WARNING_LINES ? [`(+${out.warnings.length - MAX_WARNING_LINES} more warnings)`] : []),
+  ].join('\n');
+}
+
 // ================================================================== model_render
 
 async function modelRender(ctx: HeadlessContext, input: ModelRenderInputT): Promise<ToolResultLike> {
@@ -349,13 +398,13 @@ async function previousRevision(ctx: HeadlessContext, loaded: LoadedModel): Prom
 type RenderInputLike = Partial<
   Pick<
     ModelRenderInputT,
-    'views' | 'layout' | 'projection' | 'size' | 'max_edge' | 'background' | 'background_color' | 'grid' | 'axes' | 'bounds' | 'labels' | 'silhouette'
+    'views' | 'layout' | 'projection' | 'size' | 'max_edge' | 'background' | 'background_color' | 'grid' | 'axes' | 'bounds' | 'labels' | 'silhouette' | 'animation' | 'time'
   >
 >;
 
 function renderOptions(input: RenderInputLike): RenderRequest {
   const req: RenderRequest = {};
-  const keys = ['views', 'layout', 'projection', 'size', 'max_edge', 'background', 'background_color', 'grid', 'axes', 'bounds', 'labels', 'silhouette'] as const;
+  const keys = ['views', 'layout', 'projection', 'size', 'max_edge', 'background', 'background_color', 'grid', 'axes', 'bounds', 'labels', 'silhouette', 'animation', 'time'] as const;
   for (const k of keys) if (input[k] !== undefined) (req as Record<string, unknown>)[k] = input[k];
   return req;
 }

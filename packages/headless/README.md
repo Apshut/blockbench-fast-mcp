@@ -33,17 +33,19 @@ Once published: `npx -y blockbench-mcp-headless --root ./models` (Windows MCP co
 
 ## What it serves
 - **Tools** (fixed order, annotations, `_meta`, output schemas from core): `model_list`,
-  `model_create`, `model_inspect`, `model_edit`, `texture_edit`, `model_render`, `model_validate`,
-  `model_convert`, `model_history`, `app_control`. Every model tool needs `file` (path relative to
-  the root, `@name/...` for another root). `model_edit` returns a thumbnail by default; `model_render`
-  returns the image; `model_convert` writes inside the roots and returns `resource_link`s (plus a
+  `model_create`, `model_inspect`, `model_edit`, `texture_edit`, `animation_edit`, `model_render`,
+  `model_validate`, `model_convert`, `model_history`, `app_control`. Every model tool needs `file`
+  (path relative to the root, `@name/...` for another root). `model_edit` returns a thumbnail by
+  default; `animation_edit` saves the edited animations as a new revision and returns their tracks
+  and 4 frames; `model_render` returns the image (posed with `animation` + `time`); `model_convert` writes inside the roots and returns `resource_link`s (plus a
   small preview for PNG); `bedrock_animation` exports `<model>.animation.json`, and its import adds
   the animations of `source` to the model `file` as a new revision (history snapshot first);
   `model_history` lists and reverts snapshots; `app_control` does `open_in_desktop` and
   `project_info` (desktop-only actions answer WRONG_MODE).
 - **Resources:** `bbmodel://{+path}` (outline), `bbmodel://{+path}/textures/{name}` (PNG),
   `bbmcp://reference/java-block`, `bbmcp://reference/bedrock-entity`, `bbmcp://guide/style`.
-- **Prompts:** `new-model` (subject, format), `review` (file), `texture-pass` (file, style).
+- **Prompts:** `new-model` (subject, format), `review` (file), `animate` (file, motion),
+  `texture-pass` (file, style).
 - **Protocol:** SDK v2 `serveStdio`: 2026-07-28 for clients that negotiate it, 2025-11-25 otherwise.
 
 ## Files

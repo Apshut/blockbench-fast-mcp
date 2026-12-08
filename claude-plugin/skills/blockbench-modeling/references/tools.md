@@ -1,6 +1,6 @@
 # Tool and op reference
 
-Source of truth: `packages/core/src/contract/` (tools.ts, model-ops.ts, texture-ops.ts, common.ts).
+Source of truth: `packages/core/src/contract/` (tools.ts, model-ops.ts, texture-ops.ts, animation-ops.ts, common.ts).
 Every tool takes `file` (headless: required, path relative to the root; with several roots,
 `"@name/path"` addresses another root, and results print paths in the form to pass back) and
 `project` (desktop: optional id from `model_list`). Units: px, 16 px = 1 block.
@@ -11,10 +11,11 @@ Every tool takes `file` (headless: required, path relative to the root; with sev
 |---|---|---|---|
 | `model_list` | yes | `glob` (default `**/*.bbmodel`; `"@name/**"` searches one root), `limit`, `cursor` | files (`@name/` prefix outside the primary root) / open projects |
 | `model_create` | no | `file`, `template`: `java_block` \| `java_item` \| `bedrock_entity` \| `generic`, `name`, `texture_size` (`16` or `[64, 32]`), `texture` (default true: one blank texture named after the model), `overwrite` | outline, textures, `revision` |
-| `model_inspect` | yes | `detail`: `summary` \| `outline` (default) \| `full`; `path` glob (`"body/head/**"`); `fields` (full only); `limit` (300), `cursor` | outline text `name #id from→to rot pivot tex`, counts, bounds, textures, `animations` (name, loop, length, keyframes, bones) |
+| `model_inspect` | yes | `detail`: `summary` \| `outline` (default) \| `full` \| `animations` (every keyframe); `path` glob (`"body/head/**"`); `fields` (full only); `limit` (300), `cursor` | outline text `name #id from→to rot pivot tex`, counts, bounds, textures, `animations` (name, loop, length, keyframes, bones; `tracks` with detail `animations`) |
 | `model_edit` | no | `ops[]` (atomic), `if_revision`, `dry_run`, `validate` (true), `render`: `none` \| `thumb` (default) \| `sheet` | `revision`, `created` ($label → id), `created_ids`, `changes`, `bounds`, `warnings` (+`suggested_ops`), `lints`, image |
 | `texture_edit` | no | `ops[]` (atomic), `texture` (default target), `if_revision`, `dry_run`, `preview` (true), `uv_overlay` (false) | `textures`, `ramps` (name → colors, darkest first), `changes`, preview image |
-| `model_render` | yes | `views` (front, back, left, right, top, bottom, iso, iso_back), `layout`: `single` \| `sheet`, `projection`: `ortho` \| `perspective`, `size` (512, 64..1024), `max_edge` (1024, max 1568), `background`: `solid` \| `checker` \| `transparent`, `background_color`, `grid`, `axes`, `bounds`, `labels`, `highlight`, `only`, `silhouette`, `uv` (true or a texture), `reference` (PNG path inside the root), `compare: "previous"` | one image + summary (desktop: `renderer` = `blockbench` WebGL or `software`, with the reason in the text) |
+| `animation_edit` | no | `ops[]` (atomic), `animation` (default target), `if_revision`, `dry_run`, `preview` (true: 4 iso frames) | `animations` (edited, with `tracks`), `removed`, `changes`, `warnings` (snapped times, raised lengths, `lint.anim_*`), frames image |
+| `model_render` | yes | `views` (front, back, left, right, top, bottom, iso, iso_back), `layout`: `single` \| `sheet`, `projection`: `ortho` \| `perspective`, `size` (512, 64..1024), `max_edge` (1024, max 1568), `background`: `solid` \| `checker` \| `transparent`, `background_color`, `grid`, `axes`, `bounds`, `labels`, `highlight`, `only`, `silhouette`, `uv` (true or a texture), `reference` (PNG path inside the root), `compare: "previous"`, `animation` + `time` (seconds, or a list of up to 12: one tile per time, default view iso) | one image + summary (desktop: `renderer` = `blockbench` WebGL or `software`, with the reason in the text) |
 | `model_validate` | yes | `format`: `auto` \| `java_block` \| `java_item` \| `bedrock_entity` \| `generic`; `java_version` (`"1.21.11"`, `"1.20.1"`, `"25w46a"`); `rules`; `scope`; `min_severity`; `limit` | `ok`, `counts`, `issues[]` {rule, severity, message, path, id, suggested_ops} |
 | `model_convert` | no | `action`: `export` \| `import`; `format`: `java_block` \| `java_item` \| `bedrock_geometry` \| `bedrock_animation` \| `png`; `out`; `source` (import); `inline`; `identifier` (Bedrock); `java_version`; `overwrite`; `render` (png: model_render options); `animations` (bedrock_animation: names to export / file keys to import); `animation_mode`: `replace` (default) \| `add` | `written[]` (+ resource links), `lossy[]`, `json` (inline), `animations`, `replaced` |
 | `model_history` | no | `action`: `list` \| `revert`; `revision`; `limit` | revisions newest first |
@@ -71,6 +72,26 @@ A u2 < u1 or v2 < v1 mirrors the face. Explicit face UVs on a box UV cube are re
 
 Labels: `as` matches `^[A-Za-z_][A-Za-z0-9_]*$`. Derived labels: add_tree mirror `$x` (original),
 `$x_l` / `$x_r` (each side); duplicate `$x` = first copy, `$x_1..$x_N`.
+
+## Animation ops (`animation_edit.ops`)
+
+Animations: exact name, the last dotted part (`"walk"` for `"animation.fox.walk"`), or `"#id"`.
+An op without `animation` uses the tool-level `animation`, else the one created earlier in the
+batch, else the only one. Bones: a group address (a name shared by a group and its cube means the
+group).
+
+| Op | Fields |
+|---|---|
+| `create_animation` | `name`, `loop`: `loop` (default; with `copy_from`: the copied mode) \| `once` \| `hold`, `length` (s; default: last keyframe), `snapping` (fps, default 24), `override`, `copy_from` |
+| `update_animation` | `animation`, `set` {name, loop, length, snapping, override} (a length shorter than the last keyframe is raised) |
+| `delete_animation` | `animation` |
+| `set_keyframes` | `animation`, `bone`, `rotation` / `position` / `scale`: [{`time`, `value`, `post`?, `interpolation`?}], `interpolation`: `linear` (default) \| `catmullrom` \| `step`, `replace` (false) |
+| `remove_keyframes` | `animation`, `bone` (default all), `channel` (default all), `times` (default all) |
+| `copy_keyframes` | `animation`, `from`, `to` (one or many), `from_animation`, `channel`, `offset` (s; wraps in loops), `mirror` (left/right) |
+
+Values: `[x, y, z]` of numbers or Molang strings, or one value for x, y and z. Rotation = degrees
+added to the rest rotation, position = px offset, scale = factor. `post` = the value right after
+the keyframe (a jump). Times snap to 1/snapping s.
 
 ## Texture ops (`texture_edit.ops`)
 

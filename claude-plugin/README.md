@@ -130,7 +130,7 @@ Alternatives:
 ## Optional: the Blockbench desktop server (HTTP)
 
 The Blockbench desktop plugin (`packages/plugin`, bundled as `blockbench_mcp.js`) serves the same
-ten tools at `http://127.0.0.1:37425/mcp` (default port). It requires
+eleven tools at `http://127.0.0.1:37425/mcp` (default port). It requires
 `Authorization: Bearer <token>` by default, and the token is shown in the plugin's panel. The panel's
 "Copy config" button produces the exact command. Two ways to connect Claude Code:
 
@@ -164,6 +164,8 @@ Ask for a model in plain words. The skill loads automatically, or you can invoke
 
 > Model a small fox kit as a Bedrock entity with a 64x32 skin, hand-painted, then export the geometry.
 
+> Give the fox a looping walk cycle and a tail wag, show me the frames, then export the animations.
+
 Claude should:
 1. create the model;
 2. paint a planned texture atlas in one `texture_edit` call;
@@ -172,7 +174,11 @@ Claude should:
 4. review a silhouette sheet and `model_validate` in one turn;
 5. export with `model_convert`.
 
-The server's MCP prompts `new-model`, `review` and `texture-pass` also appear in the `/` menu.
+For an animation it should key the bones in one `animation_edit` call (`copy_keyframes` with an
+offset and `mirror` for the opposite legs), look at the 4 frames it returns, check a pose with
+`model_render` `animation` + `time`, and export with `model_convert` `bedrock_animation`.
+
+The server's MCP prompts `new-model`, `review`, `animate` and `texture-pass` also appear in the `/` menu.
 See `examples/WALKTHROUGH.md` in the repository for complete runs with renders.
 
 To allow the server's tools without a prompt each time, add them to `permissions.allow`. Check the

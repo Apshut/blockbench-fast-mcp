@@ -7,6 +7,8 @@
  *      a full model_validate runs afterwards for the record and is NOT counted (agent-UX F7).
  *   2. "Build a symmetric quadruped from a spec" (target <= 3 model_edit calls)
  *   3. With default settings, every model_edit result includes an image.
+ *   4. "Give the quadruped a looping walk cycle" (target: 1 animation_edit call): the result shows
+ *      the frames, the animation lints find nothing, and it exports as Bedrock animation JSON.
  * Review renders (not counted) are written to examples/renders/ for people to look at.
  *
  * Usage: npm run build && node packages/headless/eval/round-trip.mjs [--keep]
@@ -212,16 +214,60 @@ const report = { protocol, tasks: {}, renders: [] };
   report.renders.push(await saveRender(file, 'quadruped_silhouette.png', { views: ['front', 'right', 'top', 'iso'], silhouette: true }));
 }
 
+// ------------------------------------------------------------------ task 4: walk cycle (1 animation_edit)
+{
+  const { calls, call } = counter();
+  const file = 'quadruped.bbmodel';
+  // Diagonal legs move together; the other pair is half a cycle later. Bones are the groups built
+  // by task 2 (add_tree mirror names the leg groups and their cubes alike: "bone" means the group).
+  const swing = [{ time: 0, value: [25, 0, 0] }, { time: 0.5, value: [-25, 0, 0] }, { time: 1, value: [25, 0, 0] }];
+  const anim = await call('animation_edit', {
+    file,
+    ops: [
+      { op: 'create_animation', name: 'animation.quadruped.walk', loop: 'loop', length: 1 },
+      { op: 'set_keyframes', bone: 'leg_front_l', rotation: swing },
+      { op: 'copy_keyframes', from: 'leg_front_l', to: 'leg_back_r' },
+      { op: 'copy_keyframes', from: 'leg_front_l', to: ['leg_front_r', 'leg_back_l'], offset: 0.5 },
+      {
+        op: 'set_keyframes',
+        bone: 'body',
+        interpolation: 'catmullrom',
+        position: [0, 0.25, 0.5, 0.75, 1].map((time, i) => ({ time, value: [0, i % 2 ? 0.5 : 0, 0] })),
+      },
+      { op: 'set_keyframes', bone: 'tail', interpolation: 'catmullrom', rotation: [{ time: 0, value: [0, -12, 0] }, { time: 0.5, value: [0, 12, 0] }, { time: 1, value: [0, -12, 0] }] },
+      { op: 'set_keyframes', bone: 'head', rotation: [{ time: 0, value: ['math.sin(query.anim_time * 720) * 3', 0, 0] }] },
+    ],
+  });
+  const out = anim.structuredContent;
+  const val = await client.callTool({ name: 'model_validate', arguments: { file, rules: ['lint.anim_empty', 'lint.anim_target_missing', 'lint.anim_keyframe_time', 'lint.anim_non_finite', 'lint.anim_duplicate_keyframe'] } });
+  const exp = await client.callTool({ name: 'model_convert', arguments: { file, format: 'bedrock_animation', inline: true } });
+  const walk = exp.structuredContent?.json?.animations?.['animation.quadruped.walk'];
+  report.tasks.walk = {
+    calls: calls.map((c) => c.name),
+    animation_edit_calls: calls.filter((c) => c.name === 'animation_edit').length,
+    target: 1,
+    frames_image: calls[0].images > 0,
+    animations: out.animations.map((a) => ({ name: a.name, loop: a.loop, length: a.length, keyframes: a.keyframes, bones: a.bones })),
+    tracks: out.animations[0]?.tracks.split('\n'),
+    warnings: out.warnings.map((w) => `${w.severity} ${w.rule}: ${w.message}`),
+    anim_lints: val.structuredContent.issues.map((i) => `${i.severity} ${i.rule} ${i.path ?? ''}`),
+    exported_bones: walk ? Object.keys(walk.bones ?? {}) : [],
+  };
+  report.renders.push(await saveRender(file, 'quadruped_walk_frames.png', { animation: 'walk', time: [0, 0.25, 0.5, 0.75] }));
+  report.renders.push(await saveRender(file, 'quadruped_walk_side.png', { animation: 'walk', time: [0, 0.25, 0.5, 0.75], views: ['right'] }));
+}
+
 await client.close();
 if (!process.argv.includes('--keep')) rmSync(root, { recursive: true, force: true });
 else report.root = root;
 
-const lantern = report.tasks.lantern, quad = report.tasks.quadruped;
+const lantern = report.tasks.lantern, quad = report.tasks.quadruped, walk = report.tasks.walk;
 const everyEditHasImage = lantern.edit_image && quad.edit_images.every((n) => n > 0);
 report.pass = {
   lantern_calls: lantern.count <= lantern.target,
   quadruped_edits: quad.model_edit_calls <= quad.target,
   every_edit_has_image: everyEditHasImage,
+  walk_cycle: walk.animation_edit_calls <= walk.target && walk.frames_image && walk.anim_lints.length === 0 && walk.exported_bones.length === 7,
 };
 console.log(JSON.stringify(report, null, 2));
 process.exitCode = Object.values(report.pass).every(Boolean) ? 0 : 1;

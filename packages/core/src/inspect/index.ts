@@ -9,6 +9,7 @@ import { round4, roundVec } from '../doc/math.js';
 import { base64ToBytes, bytesToBase64 } from '../image/dataurl.js';
 import type { ModelDoc, NodeInfo } from '../doc/model-doc.js';
 import { summarizeAnimations } from '../convert/index.js';
+import { animationInfos } from '../animate/index.js';
 
 /** The model_inspect input fields used by {@link inspectModel} (zod defaults applied by the server). */
 export type InspectRequest = Pick<ModelInspectInputT, 'detail' | 'path' | 'fields' | 'limit' | 'cursor'>;
@@ -151,6 +152,8 @@ function projectData(n: NodeInfo, fields: readonly string[] | undefined): Record
  * - detail "full": `nodes` = {id, path, type, parent id, data} with `data` = the stored object
  *   (without uuid/children) or only `fields` (name always kept); `outline` omitted.
  * - detail "summary": neither outline nor nodes.
+ * - detail "animations": neither outline nor nodes; every animation (at most 100) with `tracks`,
+ *   one line per bone channel (animate/tracks.ts), within the page character budget.
  * - `path` filters nodes with doc.matchPath (ancestors of matches are NOT added). Pagination:
  *   `limit` nodes per page in pre-order (default 300); `cursor` is an opaque string encoding the
  *   offset, the revision and the path filter; a cursor from another revision or filter →
@@ -177,9 +180,23 @@ export function inspectModel(doc: ModelDoc, req: InspectRequest): Omit<ModelInsp
       : null,
     textures: doc.textures().map((t) => ({ id: t.id, name: t.name, width: t.width, height: t.height, uv_width: t.uvWidth, uv_height: t.uvHeight })),
   };
+  const detail = req.detail ?? 'outline';
+  if (detail === 'animations') {
+    // Every animation with its tracks; the node outline is left out (it has its own detail).
+    const list: NonNullable<typeof out.animations> = [];
+    let size = 0;
+    for (const info of animationInfos(doc, true, MAX_LISTED_ANIMATIONS)) {
+      size += (info.tracks?.length ?? 0) + 1;
+      if (list.length && size > PAGE_CHAR_BUDGET) {
+        info.tracks = '(not listed: the page is full; animation_edit results show the tracks of what they edit)';
+      }
+      list.push(info);
+    }
+    if (list.length) out.animations = list;
+    return out;
+  }
   const animations = summarizeAnimations(doc);
   if (animations.length) out.animations = animations.slice(0, MAX_LISTED_ANIMATIONS);
-  const detail = req.detail ?? 'outline';
   if (detail === 'summary') return out;
 
   const path = req.path?.trim() ?? '';
@@ -220,6 +237,21 @@ export function inspectModel(doc: ModelDoc, req: InspectRequest): Omit<ModelInsp
   }
   if (offset + taken < matched.length) out.next_cursor = encodeCursor({ r: revision, o: offset + taken, p: path });
   return out;
+}
+
+/**
+ * Text of the animations of a model_inspect result with detail "animations": per animation a
+ * header line, then its tracks indented by two spaces.
+ */
+export function animationTracksText(list: ModelInspectOutputT['animations']): string {
+  if (!list?.length) return 'No animations.';
+  return list
+    .map((a) => {
+      const head = `${shownName(a.name)} (${a.loop}, ${a.length} s, ${a.keyframes} keyframes, ${a.bones} bones)`;
+      const tracks = a.tracks ? a.tracks.split('\n').map((l) => `  ${l}`) : [];
+      return [head, ...tracks].join('\n');
+    })
+    .join('\n');
 }
 
 /**

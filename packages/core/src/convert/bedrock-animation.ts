@@ -12,6 +12,7 @@ import { BbmcpError, nearestNames } from '../contract/errors.js';
 import type { ModelDoc } from '../doc/model-doc.js';
 import {
   animatorKeyframes,
+  bezierLerpWith,
   BONE_CHANNELS,
   DEFAULT_SNAPPING,
   EFFECT_CHANNELS,
@@ -145,52 +146,9 @@ function calcNumeric(kf: LoadedKeyframe, axis: number, dataPoint: number, onMola
   return 0;
 }
 
-const bez = (t: number, p0: number, p1: number, p2: number, p3: number): number => {
-  const k = 1 - t;
-  return k * k * k * p0 + 3 * k * k * t * p1 + 3 * (1 - t) * t * t * p2 + t * t * t * p3;
-};
-
-/** `Keyframe.getBezierLerp` (THREE.CubicBezierCurve sampled with getPoints(200), then nearest-pair lerp). */
+/** `Keyframe.getBezierLerp`; Molang values evaluate as 0 here (reported by the caller). */
 function bezierLerp(before: LoadedKeyframe, after: LoadedKeyframe, axis: number, alpha: number, onMolang: () => void): number {
-  const handle = (kf: LoadedKeyframe, v: number[]): number => (kf.interpolation !== 'bezier' ? 0 : v[axis] || 0);
-  const vb = calcNumeric(before, axis, 1, onMolang);
-  const va = calcNumeric(after, axis, 0, onMolang);
-  const gap = after.time - before.time;
-  const thb = bbClamp(handle(before, before.bezier_right_time), 0, gap);
-  const tha = bbClamp(handle(after, after.bezier_left_time), -gap, 0);
-  const p = [
-    [before.time, vb],
-    [before.time + thb, vb + handle(before, before.bezier_right_value)],
-    [after.time + tha, va + handle(after, after.bezier_left_value)],
-    [after.time, va],
-  ] as const;
-  const time = before.time + (after.time - before.time) * alpha;
-  const pts: { x: number; y: number }[] = [];
-  for (let d = 0; d <= 200; d++) {
-    const t = d / 200;
-    pts.push({ x: bez(t, p[0][0], p[1][0], p[2][0], p[3][0]), y: bez(t, p[0][1], p[1][1], p[2][1], p[3][1]) });
-  }
-  let closest = pts[0]!;
-  let diffMin = Infinity;
-  for (const q of pts) {
-    const diff = Math.abs(q.x - time);
-    if (diff < diffMin) {
-      diffMin = diff;
-      closest = q;
-    }
-  }
-  let second = pts[0]!;
-  diffMin = Infinity;
-  for (const q of pts) {
-    if (q === closest) continue;
-    const diff = Math.abs(q.x - time);
-    if (diff < diffMin) {
-      diffMin = diff;
-      second = q;
-    }
-  }
-  const m = bbClamp((time - closest.x) / (second.x - closest.x), 0, 1);
-  return closest.y + (second.y - closest.y) * m;
+  return bezierLerpWith(before, after, axis, alpha, (kf, ax, dp) => calcNumeric(kf, ax, dp, onMolang));
 }
 
 /** Bakes the bezier segment kf -> next into `channelTag` like `compileAnimation` (sampling + pruning). */

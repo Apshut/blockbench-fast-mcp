@@ -162,6 +162,17 @@ export function validateModel(doc: ModelDoc, options: ValidateOptions = {}): Omi
 }
 
 /**
+ * Animation lints (`lint.anim_*`, warnings and errors) of the stored animations at `indices`
+ * (default: all), as model_validate reports them; used by animation_edit for the animations it
+ * edited.
+ */
+export function lintAnimations(doc: ModelDoc, indices?: readonly number[]): IssueT[] {
+  const r = new Reporter(doc, resolveRuleSet(doc), rotationRulesFor(doc, undefined, false), null, null);
+  checkAnimations(r, indices ? new Set(indices) : undefined);
+  return r.sorted().filter((i) => i.severity !== 'info');
+}
+
+/**
  * Fast lints for model_edit (`validate: true`): runs the lints that are local to the given nodes
  * (and the descendants of groups among them): zero_size, uv_degenerate, uv_out_of_bounds,
  * face_without_texture, z_fighting against neighbours, Java bounds / rotation / mesh / texture-ref

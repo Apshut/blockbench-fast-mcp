@@ -90,6 +90,10 @@ Export: `model_convert {format: "bedrock_geometry", identifier: "geometry.<name>
 `<name>.geo.json` (format_version 1.12.0; 1.16.0 with bone bindings; 1.21.0 with per-face UV
 rotation) + PNG. Cube names are not stored by the format (reported in `lossy`).
 
+Animations are authored with `animation_edit` (recipes: [animation.md](animation.md)). Its values
+are Blockbench's own (what the Animate tab shows): never pre-negate anything for Bedrock, the
+export below does the mirroring.
+
 Animations: `model_convert {format: "bedrock_animation"}` → `<name>.animation.json`
 (format_version 1.8.0, Blockbench's "Export Animations" output: keys are the animation names, e.g.
 `animation.fox_kit.walk`; bones by group name; position X and rotation X/Y mirrored). Import with

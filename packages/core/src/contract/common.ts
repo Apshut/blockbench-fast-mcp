@@ -19,6 +19,14 @@ export const LIMITS = {
   maxPixelCoord: 16384,
   /** Max length of a node or texture name (results echo names, SEC-8). */
   maxNameLength: 256,
+  /** Max animation length / keyframe time in seconds (Blockbench clamps lengths to 0..10000). */
+  maxAnimationLength: 10_000,
+  /** Max keyframes in one channel of one set_keyframes op. */
+  maxKeyframesPerTrack: 1000,
+  /** Max length of one Molang expression in a keyframe value. */
+  maxMolangLength: 1000,
+  /** Max animation times in one model_render call (one tile per time and view). */
+  maxPoseTimes: 12,
 } as const;
 
 /**

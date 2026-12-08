@@ -1,7 +1,8 @@
 /**
  * Animation lints (`lint.anim_*`), on the stored `animations[]` of the model, read the way
- * Blockbench loads them (convert/animation-data.ts). No suggested ops: model_edit has no animation
- * ops, so none of these issues has a mechanical fix.
+ * Blockbench loads them (convert/animation-data.ts). No suggested ops: `suggested_ops` are
+ * model_edit ops, and animation fixes are animation_edit ops (remove_keyframes, update_animation),
+ * which the messages name instead. animation_edit runs them on the animations it edits.
  */
 import { animatorKeyframes, loadAnimation, rawAnimations, resolveElementKey, usesLegacyKeyframes, type LoadedAnimation } from '../convert/animation-data.js';
 import { timecodeString } from '../convert/molang.js';
@@ -57,13 +58,14 @@ function nonFiniteFields(raw: Record<string, unknown>): string[] {
  * - `lint.anim_non_finite`: NaN / Infinity in a time, length, value or bezier handle.
  * - `lint.anim_duplicate_keyframe`: two keyframes of one animator channel on the same exported time
  *   code (only the last one survives the Bedrock export).
+ * `only`: stored indices of the animations to check (default: all).
  */
-export function checkAnimations(r: Reporter): void {
+export function checkAnimations(r: Reporter, only?: ReadonlySet<number>): void {
   const raws = rawAnimations(r.doc);
   if (!raws.length) return;
   const legacy = usesLegacyKeyframes(r.doc);
   raws.forEach((raw, index) => {
-    if (!isRecord(raw)) return;
+    if (!isRecord(raw) || (only && !only.has(index))) return;
     const anim = loadAnimation(r.doc, raw, index, legacy);
     const name = label(anim);
 
@@ -98,7 +100,7 @@ export function checkAnimations(r: Reporter): void {
         const out = kfs.filter((k) => Number.isFinite(k.time) && (k.time < -TIME_EPSILON || k.time > anim.length + TIME_EPSILON));
         if (out.length) {
           const times = out.slice(0, 6).map((k) => `${k.channel} @ ${k.time}`).join(', ');
-          report('lint.anim_keyframe_time', `Animation ${name}, ${animatorName}: keyframes outside 0..${anim.length} s (${times}); they are cut off or never reached.`);
+          report('lint.anim_keyframe_time', `Animation ${name}, ${animatorName}: keyframes outside 0..${anim.length} s (${times}); they are cut off or never reached. Fix: animation_edit update_animation set.length, or remove_keyframes.`);
         }
       }
 
@@ -111,12 +113,12 @@ export function checkAnimations(r: Reporter): void {
         }
         const dups = [...seen].filter(([, c]) => c > 1).map(([tc, c]) => `${tc} s (${c}x)`);
         if (dups.length) {
-          report('lint.anim_duplicate_keyframe', `Animation ${name}, ${animatorName}.${channel}: several keyframes at ${dups.slice(0, 6).join(', ')} (snapping ${anim.snapping} fps); only the last one is exported.`);
+          report('lint.anim_duplicate_keyframe', `Animation ${name}, ${animatorName}.${channel}: several keyframes at ${dups.slice(0, 6).join(', ')} (snapping ${anim.snapping} fps); only the last one is exported. Fix: animation_edit remove_keyframes with those times, then set_keyframes once.`);
         }
       }
     }
     if (!total && !anim.animators.some((a) => a.rotation_global)) {
-      r.model('lint.anim_empty', `Animation ${name} has no keyframes; it exports as an empty animation.`);
+      r.model('lint.anim_empty', `Animation ${name} has no keyframes; it exports as an empty animation. Fix: animation_edit set_keyframes, or delete_animation.`);
     }
   });
 }

@@ -25,6 +25,7 @@ import {
   TextureRef,
   TextureSummary,
 } from './common.js';
+import { AnimationOp, AnimationRef } from './animation-ops.js';
 import { ModelOp } from './model-ops.js';
 import { TextureOp } from './texture-ops.js';
 
@@ -65,6 +66,11 @@ export const RenderOptionsShape = {
   highlight: NodeRefs.optional().describe('Tint these nodes so they stand out.'),
   only: NodeRefs.optional().describe('Render only these nodes (and their subtrees).'),
   silhouette: z.boolean().default(false).describe('Flat black shape, to judge the silhouette.'),
+  animation: z.string().min(1).optional().describe('Pose the bones with this animation.'),
+  time: z
+    .union([z.number().min(0), z.array(z.number().min(0)).min(1).max(LIMITS.maxPoseTimes)])
+    .optional()
+    .describe('Seconds into "animation" (default 0); a list = one tile per time (default view iso).'),
 };
 export const RenderOptions = z.object(RenderOptionsShape);
 export type RenderOptionsT = z.infer<typeof RenderOptions>;
@@ -118,12 +124,22 @@ export const ModelCreateOutput = z.object({
 
 // ================================================================== model_inspect
 
+/** One animation in results (model_inspect, animation_edit); `tracks` only where stated. */
+export const AnimationInfoShape = {
+  name: z.string(),
+  loop: z.enum(['once', 'loop', 'hold']),
+  length: z.number(),
+  keyframes: z.number(),
+  bones: z.number(),
+  tracks: z.string().optional(),
+};
+
 export const ModelInspectInput = z.object({
   ...TargetShape,
   detail: z
-    .enum(['summary', 'outline', 'full'])
+    .enum(['summary', 'outline', 'full', 'animations'])
     .default('outline')
-    .describe('summary: counts/bounds/textures; outline: one line per node; full: JSON fields per node.'),
+    .describe('summary: counts/bounds/textures; outline: one line per node; full: JSON fields per node; animations: keyframes.'),
   path: z.string().optional().describe('Glob on name paths: "body/head/**", "**/leg*". Default: everything.'),
   fields: z
     .array(z.string())
@@ -149,7 +165,7 @@ export const ModelInspectOutput = z.object({
   bounds: BoundsOut.nullable(),
   textures: z.array(TextureSummary),
   animations: z
-    .array(z.object({ name: z.string(), loop: z.enum(['once', 'loop', 'hold']), length: z.number(), keyframes: z.number(), bones: z.number() }))
+    .array(z.object(AnimationInfoShape))
     .optional()
     .describe('Animations, if any (length in s).'),
   outline: z
@@ -211,6 +227,27 @@ export const TextureEditOutput = z.object({
   textures: z.array(TextureSummary),
   ramps: z.record(z.string(), z.array(z.string())).optional().describe('Ramp name → colors, darkest first.'),
   changes: z.array(z.string()),
+});
+
+// ================================================================== animation_edit
+
+export const AnimationEditInput = z.object({
+  ...TargetShape,
+  animation: AnimationRef.optional().describe('Default animation for ops without their own.'),
+  ops: z.array(AnimationOp).min(1).max(LIMITS.maxOpsPerBatch).describe('Applied in order, atomically: all or nothing.'),
+  if_revision: Revision.optional(),
+  dry_run: z.boolean().default(false),
+  preview: z.boolean().default(true).describe('Return an image: 4 frames of the last edited animation (iso view).'),
+});
+export const AnimationEditOutput = z.object({
+  ...ModelRefOut,
+  previous_revision: Revision,
+  dry_run: z.boolean(),
+  applied: z.number().int(),
+  animations: z.array(z.object(AnimationInfoShape)).describe('The animations created or changed, with their tracks.'),
+  removed: z.array(z.string()).optional().describe('Names of deleted animations.'),
+  changes: z.array(z.string()).describe('One short line per op.'),
+  warnings: z.array(Issue).describe('Animation lints of the edited animations, and adjustments (snapped times, raised lengths).'),
 });
 
 // ================================================================== model_render
@@ -347,6 +384,7 @@ export type ToolName =
   | 'model_inspect'
   | 'model_edit'
   | 'texture_edit'
+  | 'animation_edit'
   | 'model_render'
   | 'model_validate'
   | 'model_convert'
@@ -435,10 +473,23 @@ export const TOOLS = [
     modes: { headless: 'full', desktop: 'full' },
   }),
   def({
+    name: 'animation_edit',
+    title: 'Edit animations',
+    description: [
+      'Animate a Blockbench model (Bedrock entity or generic, bones = groups) in an atomic batch: create, rename or delete animations (loop mode, length) and set, remove or copy keyframes per bone channel (rotation, position, scale) with linear, catmullrom or step interpolation.',
+      'Values add to the rest pose: rotation in degrees around the bone pivot, position in px, scale as a factor; Molang strings are allowed.',
+      'Returns the tracks of the edited animations and an image of 4 frames; one undo step in Blockbench. model_render with "animation" and "time" shows any pose; model_convert bedrock_animation exports.',
+    ].join(' '),
+    inputSchema: AnimationEditInput,
+    outputSchema: AnimationEditOutput,
+    annotations: { title: 'Edit animations', readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    modes: { headless: 'full', desktop: 'full' },
+  }),
+  def({
     name: 'model_render',
     title: 'Render model',
     description:
-      'Render a Blockbench model to an image: views front/back/left/right/top/bottom/iso/iso_back, combined into ONE labeled contact sheet by default (front, right, top, iso). Options: ortho/perspective, block grid, axes, bounds, labels, highlight nodes, silhouette, UV view of a texture, reference image side by side, compare with the previous revision. Read-only: never writes files (export a PNG with model_convert format "png").',
+      'Render a Blockbench model to an image: views front/back/left/right/top/bottom/iso/iso_back, combined into ONE labeled contact sheet by default (front, right, top, iso). Options: ortho/perspective, block grid, axes, bounds, labels, highlight nodes, silhouette, UV view of a texture, reference image side by side, compare with the previous revision, animation poses. Read-only: never writes files (export a PNG with model_convert format "png").',
     inputSchema: ModelRenderInput,
     outputSchema: ModelRenderOutput,
     annotations: { title: 'Render model', ...ro },
@@ -505,6 +556,9 @@ export type ModelEditInputT = z.infer<typeof ModelEditInput>;
 export type ModelEditOutputT = z.infer<typeof ModelEditOutput>;
 export type TextureEditInputT = z.infer<typeof TextureEditInput>;
 export type TextureEditOutputT = z.infer<typeof TextureEditOutput>;
+export type AnimationEditInputT = z.infer<typeof AnimationEditInput>;
+export type AnimationEditOutputT = z.infer<typeof AnimationEditOutput>;
+export type AnimationInfoT = z.infer<z.ZodObject<typeof AnimationInfoShape>>;
 export type ModelRenderInputT = z.infer<typeof ModelRenderInput>;
 export type ModelValidateInputT = z.infer<typeof ModelValidateInput>;
 export type ModelValidateOutputT = z.infer<typeof ModelValidateOutput>;

@@ -24,7 +24,7 @@ and `npx tsc -p packages/plugin/test`. Manual checklist in Blockbench: [MANUAL_T
 | `src/desktop/bb.ts` | Structural types of the Blockbench globals used (tests pass fakes) |
 | `src/desktop/host.ts` | Target project resolution, compile to `ModelDoc`, confined file access, session caches |
 | `src/desktop/patch.ts` | `DocDiff` → live Blockbench objects in one undo edit |
-| `src/desktop/handlers.ts` | Desktop handlers for all ten tools |
+| `src/desktop/handlers.ts` | Desktop handlers for all eleven tools |
 | `src/desktop/paths.ts` | Export-folder confinement (lexical guard) |
 | `src/desktop/render/service.ts` | `DesktopRenderService`: picks the renderer per call (setting, unsupported options, availability), WebGL path with core layout/summary, automatic software fallback reported to diagnostics |
 | `src/desktop/render/blockbench-renderer.ts` | `BlockbenchRenderer`: Blockbench's own offscreen `Preview`, scene preparation and restore, camera setup, `readPixels` capture |
@@ -192,6 +192,31 @@ in the list and its selection; with the Animate tab open, the first new animatio
 exception cancels the edit (`Undo.cancelEdit(true)`). The undo entry is tagged, so model_history
 lists and reverts it. `path` is the absolute source path (what Blockbench's own import stores).
 Export writes `<project name>.animation.json` (or `out`) in the export folder.
+The live rebuild is `applyAnimationsToLive` in `handlers.ts`, shared with `animation_edit`
+(D-PLUGIN-ANIM-EDIT); since then a Blockbench error is reported as IO_ERROR after the cancel.
+
+**D-PLUGIN-ANIM-EDIT — animation_edit applies its result the same way** (docs/DECISIONS.md
+D-ANIM-DESKTOP). The core engine edits the compiled project; the animations it added, changed or
+deleted (by uuid) are applied in one `Undo.initEdit/finishEdit({animations})`: deleted and
+changed ones are `remove(false, false)`d, changed and new ones rebuilt (`new Animation()`, uuid,
+`extend(data).add(false)`), the list takes the document's order, the animation shown in the
+Animate tab is shown again (else the first rebuilt one when the tab is open) and
+`Animator.preview()` refreshes the pose. Nothing happens, and no undo entry is made, when no
+animation changed. The entry is tagged for model_history. The returned frames are rendered from
+the re-compiled live project. `withoutSelectionState` also resets the animations' `selected` flag,
+so picking an animation in the Animate tab does not change the revision.
+
+**D-PLUGIN-ANIM-POSE — posed WebGL renders** (D-ANIM-WEBGL). `model_render` with `animation` and
+`time` (and the `animation_edit` frames) take the poses from core (`renderPoses`). For each
+capture, `BlockbenchRenderer` sets every group's bone object (`Group.all[i].mesh`) to rest
+(`fix_position`, `fix_rotation`, scale 1, like `Animator.showDefaultPose`), then adds the pose like
+`BoneAnimator.displayRotation/Position/Scale` (radians added to the Euler angles, px added, scale
+multiplied); three.js recomputes the matrices in `renderer.render`. The session restores every
+bone it touched, also after an error, so the user's viewport (and the Animate tab's own pose) come
+back unchanged. Since every bone is reset, posed renders are also drawn with WebGL while the
+Animate tab is open, unless the project has armatures (`Armature.all`: their mesh deformation
+follows the tab's animation). `rotation_global` bones use the software renderer. All frames share
+one camera fit (the union of the posed documents' fits), like core.
 
 **D-PLUGIN-NET-RESET — client resets are not errors** (0.2.0). A socket error with
 code ECONNRESET, EPIPE or ECONNABORTED only means the client went away (for example a client
@@ -233,7 +258,7 @@ values fall back to the default) selects the image renderer (D-PLUGIN-WEBGL).
 chars accepted). `model_create` and imports open a new project tab; with `file` they also save it
 inside the export folder.
 
-**D-PLUGIN-MODES.** All ten tools have desktop handlers. `app_control open_in_desktop` answers
+**D-PLUGIN-MODES.** All eleven tools have desktop handlers. `app_control open_in_desktop` answers
 WRONG_MODE ("this server already runs inside Blockbench"). `model_render compare:"previous"` needs
 an MCP edit earlier in the session (INVALID_ARGUMENT with a hint otherwise). A failed render never
 fails an applied edit: the result carries a text note instead of the image.

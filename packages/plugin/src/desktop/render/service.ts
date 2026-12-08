@@ -8,20 +8,27 @@
  * (./camera.ts), same tile sizes, sheet layout and captions (core `composeSheet`), same floor
  * grid, axis gizmo, background and highlight look (./compose.ts), same summary line. Every
  * result says which renderer produced the image (`renderer`, and the `note` appended to the
- * summary).
+ * summary). Animation poses (`animation`, `time`) come from core (`renderPoses`): the WebGL path
+ * sets the bones of the live scene to each pose for its captures, then restores them.
  */
 import {
   BbmcpError,
+  MAX_RENDER_TILES,
   RENDER_DEFAULTS,
   captionBox,
   composeSheet,
+  defaultRenderViews,
   sheetCellSize,
   parseColor,
+  poseSummary,
   renderModel,
+  renderPoses,
   renderThumb,
   renderUvOverlay,
+  type BonePose,
   type Image,
   type ModelDoc,
+  type RenderPoses,
   type RenderRequest,
   type SheetTile,
 } from '@bbmcp/core';
@@ -130,7 +137,8 @@ export class DesktopRenderService {
     software: () => { image: Image; views: string[]; summary: string },
     opts: RenderCallOptions,
   ): Promise<DesktopRenderResult> {
-    const s = settingsOf(req);
+    const poses = renderPoses(doc, req);
+    const s = settingsOf(req, poses);
     const soft = (why: string): DesktopRenderResult => {
       const r = software();
       const note = `renderer: software (${why})`;
@@ -138,11 +146,13 @@ export class DesktopRenderService {
     };
     if (this.deps.setting() === 'software') return soft('Renderer setting');
     if (opts.softwareReason) return soft(opts.softwareReason);
-    const unsupported = [s.silhouette && 'silhouette', s.labels && 'labels', s.bounds && 'bounds', req.previous && 'compare'].filter(Boolean);
+    const global = poses?.frames.some((f) => [...f.pose.values()].some((b) => b.global));
+    const unsupported = [s.silhouette && 'silhouette', s.labels && 'labels', s.bounds && 'bounds', req.previous && 'compare', global && 'rotation_global bones'].filter(Boolean);
     if (unsupported.length) return soft(`${unsupported.join(', ')} drawn by the software renderer only`);
     const webgl = this.deps.webgl;
     if (!webgl) return soft('Blockbench renderer not available');
-    let why = webgl.unavailableReason(project);
+    const posed = poses !== null;
+    let why = webgl.unavailableReason(project, { posed });
     if (why) return soft(why);
     if (webgl.pendingTextures() > 0) {
       const wait = this.deps.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
@@ -150,11 +160,11 @@ export class DesktopRenderService {
       for (let waited = 0; webgl.pendingTextures() > 0 && waited < deadline; waited += TEXTURE_POLL_MS) await wait(TEXTURE_POLL_MS);
       if (webgl.pendingTextures() > 0) return soft('textures were still loading');
       await wait(TEXTURE_POLL_MS); // let Blockbench's image onload handlers update the materials
-      why = webgl.unavailableReason(project); // the user may have switched tabs meanwhile
+      why = webgl.unavailableReason(project, { posed }); // the user may have switched tabs meanwhile
       if (why) return soft(why);
     }
     try {
-      const out = renderWebGl(webgl, doc, req, s);
+      const out = renderWebGl(webgl, doc, req, s, poses);
       this.lastFallback = undefined;
       return out;
     } catch (e) {
@@ -190,30 +200,41 @@ interface Settings {
   silhouette: boolean;
 }
 
-function renderWebGl(webgl: NonNullable<RenderServiceDeps['webgl']>, doc: ModelDoc, req: RenderRequest, s: Settings): DesktopRenderResult {
+function renderWebGl(webgl: NonNullable<RenderServiceDeps['webgl']>, doc: ModelDoc, req: RenderRequest, s: Settings, poses: RenderPoses | null): DesktopRenderResult {
   const only = req.onlyUuids ?? (req.only !== undefined ? refs(doc, req.only) : undefined);
-  const fit = fitFromDoc(doc, only ? new Set(only) : null);
+  const onlySet = only ? new Set(only) : null;
+  // One frame per animation time (posed views of the document), one unposed frame otherwise; every
+  // frame shares the camera fit of their union, so the motion shows against a fixed frame.
+  const frames: Array<{ label: string; pose: ReadonlyMap<string, BonePose> | undefined; fit: FitInput }> = poses
+    ? poses.frames.map((f) => ({ label: f.label, pose: f.pose, fit: fitFromDoc(f.doc, onlySet) }))
+    : [{ label: '', pose: undefined, fit: fitFromDoc(doc, onlySet) }];
+  const fit = unionFit(frames.map((f) => f.fit));
   const highlighted = highlightedElements(doc, new Set(req.highlightUuids ?? refs(doc, req.highlight)), fit);
   if (req.uvTexture !== undefined && !doc.texture(req.uvTexture)) {
     throw new BbmcpError('NOT_FOUND', `No texture with uuid ${req.uvTexture}.`, { hint: 'Pass the uuid of one of the model textures.' });
   }
   const extras = (req.uvTexture !== undefined ? 1 : 0) + (req.reference ? 1 : 0);
-  const tileCount = s.views.length + extras;
+  const tileCount = s.views.length * frames.length + extras;
   const layout = s.layout ?? (tileCount > 1 ? 'sheet' : 'single');
-  const tile = layout === 'single' ? Math.min(s.size, s.maxEdge) : cellSize(s.size, tileCount, s.maxEdge);
+  const columns = frames.length > 1 && s.views.length > 1 ? s.views.length : undefined;
+  const tile = layout === 'single' ? Math.min(s.size, s.maxEdge) : cellSize(s.size, tileCount, s.maxEdge, columns);
+  const tag = (view: string, frameLabel: string) => (frameLabel ? `${view} ${frameLabel}` : view);
 
   const shots = webgl.session((capture) =>
-    s.views.map((view) => {
-      const cam = makeViewCamera(view, s.projection, tile, tile, fit);
-      const full = capture({ camera: cam, hide: fit.excluded });
-      const without = highlighted.length ? capture({ camera: cam, hide: [...fit.excluded, ...highlighted] }) : null;
-      return { view, cam, full, without };
-    }),
+    frames.flatMap((frame) =>
+      s.views.map((view) => {
+        const cam = makeViewCamera(view, s.projection, tile, tile, fit);
+        const pose = frame.pose ? { pose: frame.pose } : {};
+        const full = capture({ camera: cam, hide: fit.excluded, ...pose });
+        const without = highlighted.length ? capture({ camera: cam, hide: [...fit.excluded, ...highlighted], ...pose }) : null;
+        return { label: tag(view, frame.label), cam, full, without };
+      }),
+    ),
   );
   if (fit.elements > 0 && shots.every((sh) => isBlank(sh.full))) {
     throw new BlankRenderError(`all ${shots.length} view(s) came back empty for ${fit.elements} element(s)`);
   }
-  const tiles = shots.map((sh) => ({ label: sh.view, image: composeTile(sh.cam, sh.full, sh.without, fit, s) }));
+  const tiles = shots.map((sh) => ({ label: sh.label, image: composeTile(sh.cam, sh.full, sh.without, fit, s) }));
 
   let image: Image;
   const views: string[] = tiles.map((t) => t.label);
@@ -225,7 +246,7 @@ function renderWebGl(webgl: NonNullable<RenderServiceDeps['webgl']>, doc: ModelD
     if (req.uvTexture !== undefined) {
       // Drawn at its final cell size: a larger reference tile enlarges every cell, and its caption.
       const refEdge = req.reference ? [Math.max(req.reference.width, req.reference.height)] : [];
-      const uvCell = sheetCellSize([tile, ...refEdge], cells.length + 1 + refEdge.length, { maxEdge: s.maxEdge });
+      const uvCell = sheetCellSize([tile, ...refEdge], cells.length + 1 + refEdge.length, { maxEdge: s.maxEdge, ...(columns ? { columns } : {}) });
       const uvOpts = { reserve: captionBox('uv', uvCell), ...(req.textures ? { textures: req.textures } : {}) };
       cells.push({ label: 'uv', image: renderUvOverlay(doc, req.uvTexture, uvCell, uvOpts) });
       views.push('uv');
@@ -235,10 +256,28 @@ function renderWebGl(webgl: NonNullable<RenderServiceDeps['webgl']>, doc: ModelD
       cells.push({ label: 'reference', image: req.reference });
       views.push('reference');
     }
-    image = composeSheet(cells, { maxEdge: s.maxEdge, background: s.background === 'transparent' ? 'transparent' : s.backgroundColor });
+    image = composeSheet(cells, { maxEdge: s.maxEdge, background: s.background === 'transparent' ? 'transparent' : s.backgroundColor, ...(columns ? { columns } : {}) });
   }
   const note = notes.join('; ');
-  return { image, width: image.width, height: image.height, views, summary: `${summaryOf(image, views, fit, s)}; ${note}`, renderer: 'blockbench', note };
+  const summary = `${summaryOf(image, views, frames[0]!.fit, s)}${poses ? `, ${poseSummary(poses)}` : ''}`;
+  return { image, width: image.width, height: image.height, views, summary: `${summary}; ${note}`, renderer: 'blockbench', note };
+}
+
+/** Union of several camera fits (bounds and points); counts and uuids of the first. */
+function unionFit(fits: FitInput[]): FitInput {
+  if (fits.length === 1) return fits[0]!;
+  const first = fits[0]!;
+  const min: [number, number, number] = [Infinity, Infinity, Infinity];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  const points: number[] = [];
+  for (const f of fits) {
+    for (let i = 0; i < 3; i++) {
+      min[i] = Math.min(min[i]!, f.bounds.min[i]!);
+      max[i] = Math.max(max[i]!, f.bounds.max[i]!);
+    }
+    for (const p of f.points) points.push(p);
+  }
+  return { ...first, bounds: { min, max }, points };
 }
 
 /** Background, floor grid, the capture (highlight-tinted), highlight outline and axis gizmo. */
@@ -279,9 +318,9 @@ function summaryOf(image: Image, views: string[], fit: FitInput, s: Settings): s
   return parts.join(', ');
 }
 
-/** Core sheet cell size: square cells in ceil(sqrt(n)) columns, long edge ≤ maxEdge, ≥ 64 px. */
-function cellSize(wanted: number, count: number, maxEdge: number): number {
-  const cols = Math.max(1, Math.ceil(Math.sqrt(count)));
+/** Core sheet cell size: square cells in `columns` (default ceil(sqrt(n))) columns, long edge ≤ maxEdge, ≥ 64 px. */
+function cellSize(wanted: number, count: number, maxEdge: number, columns?: number): number {
+  const cols = Math.max(1, columns ?? Math.ceil(Math.sqrt(count)));
   const rows = Math.max(1, Math.ceil(count / cols));
   return Math.max(RENDER_DEFAULTS.minViewSize, Math.min(wanted, Math.floor(maxEdge / Math.max(cols, rows))));
 }
@@ -292,8 +331,8 @@ function refs(doc: ModelDoc, r: string | string[] | undefined): string[] {
 }
 
 /** Defaults and validation identical to core `renderModel` (same messages). */
-function settingsOf(req: RenderRequest): Settings {
-  const views = (req.views ?? [...RENDER_DEFAULTS.sheetViews]) as ViewName[];
+function settingsOf(req: RenderRequest, poses: RenderPoses | null): Settings {
+  const views = defaultRenderViews(req) as ViewName[];
   if (!views.length) throw new BbmcpError('INVALID_ARGUMENT', 'views must not be empty.', { hint: `Views: ${VIEW_NAMES.join(', ')}.` });
   for (const v of views) {
     if (!VIEW_NAMES.includes(v)) {
@@ -320,7 +359,15 @@ function settingsOf(req: RenderRequest): Settings {
     labels: req.labels ?? false,
     silhouette: req.silhouette ?? false,
   };
-  const tiles = views.length * (req.previous ? 2 : 1) + (req.uvTexture !== undefined ? 1 : 0) + (req.reference ? 1 : 0);
+  if (poses && poses.frames.length > 1 && req.previous) {
+    throw new BbmcpError('INVALID_ARGUMENT', 'compare:"previous" poses one time only.', { hint: 'Pass one "time" with compare, or drop compare.' });
+  }
+  const tiles = views.length * (req.previous ? 2 : (poses?.frames.length ?? 1)) + (req.uvTexture !== undefined ? 1 : 0) + (req.reference ? 1 : 0);
+  if (tiles > MAX_RENDER_TILES) {
+    throw new BbmcpError('INVALID_ARGUMENT', `${tiles} tiles requested; at most ${MAX_RENDER_TILES} fit in one image.`, {
+      hint: 'Pass fewer views or times (several times default to the iso view alone).',
+    });
+  }
   if (s.layout === 'single' && tiles > 1) {
     throw new BbmcpError('INVALID_ARGUMENT', `layout "single" renders one view, but ${tiles} tiles were requested.`, {
       hint: 'Use layout "sheet", or request one view without uv/reference/compare.',

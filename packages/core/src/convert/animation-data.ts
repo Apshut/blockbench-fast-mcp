@@ -61,6 +61,8 @@ export interface LoadedAnimator {
   /** Group the bone animator drives (resolved like Blockbench: uuid key, else name, case-insensitive). */
   group: string | undefined;
   rotation_global: boolean;
+  /** Generic-format option: rotations interpolate as quaternions (Blockbench `quaternion_interpolation`). */
+  quaternion_interpolation: boolean;
   /** Keyframes per channel, in stored order. Only the channels the animator type supports. */
   channels: Map<string, LoadedKeyframe[]>;
   /** Keyframes Blockbench drops on load because the channel does not exist on this animator. */
@@ -247,6 +249,7 @@ export function loadAnimation(doc: ModelDoc, raw: Record<string, unknown>, index
       name: typeof blueprint['name'] === 'string' ? blueprint['name'] : undefined,
       group: type === 'bone' ? resolveBoneKey(doc, key) : undefined,
       rotation_global: type === 'bone' && !!blueprint['rotation_global'],
+      quaternion_interpolation: !!blueprint['quaternion_interpolation'],
       channels: new Map(),
       droppedChannels: [],
     };
@@ -297,6 +300,64 @@ export function keyframeArray(kf: LoadedKeyframe, dataPoint = 0): (number | stri
     const v = keyframeGet(kf, a, dataPoint);
     return typeof v === 'string' ? v.replace(/\n/g, '') : v;
   });
+}
+
+const cubicBezier = (t: number, p0: number, p1: number, p2: number, p3: number): number => {
+  const k = 1 - t;
+  return k * k * k * p0 + 3 * k * k * t * p1 + 3 * (1 - t) * t * t * p2 + t * t * t * p3;
+};
+
+/**
+ * `Keyframe.getBezierLerp(before, after, axis, alpha)`: THREE.CubicBezierCurve through the two
+ * keyframes and their handles, sampled with getPoints(200), then linear between the two samples
+ * closest in time. `calc(kf, axis, dataPoint)` gives a keyframe's numeric value.
+ */
+export function bezierLerpWith(
+  before: LoadedKeyframe,
+  after: LoadedKeyframe,
+  axis: number,
+  alpha: number,
+  calc: (kf: LoadedKeyframe, axis: number, dataPoint: number) => number,
+): number {
+  const handle = (kf: LoadedKeyframe, v: number[]): number => (kf.interpolation !== 'bezier' ? 0 : v[axis] || 0);
+  const vb = calc(before, axis, 1);
+  const va = calc(after, axis, 0);
+  const gap = after.time - before.time;
+  const thb = bbClamp(handle(before, before.bezier_right_time), 0, gap);
+  const tha = bbClamp(handle(after, after.bezier_left_time), -gap, 0);
+  const p = [
+    [before.time, vb],
+    [before.time + thb, vb + handle(before, before.bezier_right_value)],
+    [after.time + tha, va + handle(after, after.bezier_left_value)],
+    [after.time, va],
+  ] as const;
+  const time = before.time + (after.time - before.time) * alpha;
+  const pts: { x: number; y: number }[] = [];
+  for (let d = 0; d <= 200; d++) {
+    const t = d / 200;
+    pts.push({ x: cubicBezier(t, p[0][0], p[1][0], p[2][0], p[3][0]), y: cubicBezier(t, p[0][1], p[1][1], p[2][1], p[3][1]) });
+  }
+  let closest = pts[0]!;
+  let diffMin = Infinity;
+  for (const q of pts) {
+    const diff = Math.abs(q.x - time);
+    if (diff < diffMin) {
+      diffMin = diff;
+      closest = q;
+    }
+  }
+  let second = pts[0]!;
+  diffMin = Infinity;
+  for (const q of pts) {
+    if (q === closest) continue;
+    const diff = Math.abs(q.x - time);
+    if (diff < diffMin) {
+      diffMin = diff;
+      second = q;
+    }
+  }
+  const m = bbClamp((time - closest.x) / (second.x - closest.x), 0, 1);
+  return closest.y + (second.y - closest.y) * m;
 }
 
 /** One line of the model_inspect `animations` list. */

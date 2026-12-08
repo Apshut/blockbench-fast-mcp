@@ -19,9 +19,9 @@ var __commonJS = (cb, mod) => function __require2() {
     throw mod = 0, e;
   }
 };
-var __export = (target2, all) => {
+var __export = (target3, all) => {
   for (var name in all)
-    __defProp(target2, name, { get: all[name], enumerable: true });
+    __defProp(target3, name, { get: all[name], enumerable: true });
 };
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
@@ -31,12 +31,12 @@ var __copyProps = (to, from, except, desc) => {
   }
   return to;
 };
-var __toESM = (mod, isNodeMode, target2) => (target2 = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+var __toESM = (mod, isNodeMode, target3) => (target3 = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
   // If the importer is in node compatibility mode or this is not an ESM
   // file that has been converted to a CommonJS file using a Babel-
   // compatible transform (i.e. "__esModule" has not been set), then set
   // "default" to the CommonJS "module.exports" for node compatibility.
-  isNodeMode || !mod || !mod.__esModule ? __defProp(target2, "default", { value: mod, enumerable: true }) : target2,
+  isNodeMode || !mod || !mod.__esModule ? __defProp(target3, "default", { value: mod, enumerable: true }) : target3,
   mod
 ));
 
@@ -529,7 +529,7 @@ var require_parser = __commonJS({
     "use strict";
     var constants = require_constants();
     var CrcCalculator = require_crc();
-    var Parser = module.exports = function(options, dependencies) {
+    var Parser2 = module.exports = function(options, dependencies) {
       this._options = options;
       options.checkCRC = options.checkCRC !== false;
       this._hasIHDR = false;
@@ -557,10 +557,10 @@ var require_parser = __commonJS({
       this.headersFinished = dependencies.headersFinished || function() {
       };
     };
-    Parser.prototype.start = function() {
+    Parser2.prototype.start = function() {
       this.read(constants.PNG_SIGNATURE.length, this._parseSignature.bind(this));
     };
-    Parser.prototype._parseSignature = function(data) {
+    Parser2.prototype._parseSignature = function(data) {
       let signature = constants.PNG_SIGNATURE;
       for (let i = 0; i < signature.length; i++) {
         if (data[i] !== signature[i]) {
@@ -570,7 +570,7 @@ var require_parser = __commonJS({
       }
       this.read(8, this._parseChunkBegin.bind(this));
     };
-    Parser.prototype._parseChunkBegin = function(data) {
+    Parser2.prototype._parseChunkBegin = function(data) {
       let length = data.readUInt32BE(0);
       let type = data.readUInt32BE(4);
       let name = "";
@@ -593,13 +593,13 @@ var require_parser = __commonJS({
       }
       this.read(length + 4, this._skipChunk.bind(this));
     };
-    Parser.prototype._skipChunk = function() {
+    Parser2.prototype._skipChunk = function() {
       this.read(8, this._parseChunkBegin.bind(this));
     };
-    Parser.prototype._handleChunkEnd = function() {
+    Parser2.prototype._handleChunkEnd = function() {
       this.read(4, this._parseChunkEnd.bind(this));
     };
-    Parser.prototype._parseChunkEnd = function(data) {
+    Parser2.prototype._parseChunkEnd = function(data) {
       let fileCrc = data.readInt32BE(0);
       let calcCrc = this._crc.crc32();
       if (this._options.checkCRC && calcCrc !== fileCrc) {
@@ -610,10 +610,10 @@ var require_parser = __commonJS({
         this.read(8, this._parseChunkBegin.bind(this));
       }
     };
-    Parser.prototype._handleIHDR = function(length) {
+    Parser2.prototype._handleIHDR = function(length) {
       this.read(length, this._parseIHDR.bind(this));
     };
-    Parser.prototype._parseIHDR = function(data) {
+    Parser2.prototype._parseIHDR = function(data) {
       this._crc.write(data);
       let width = data.readUInt32BE(0);
       let height = data.readUInt32BE(4);
@@ -658,10 +658,10 @@ var require_parser = __commonJS({
       });
       this._handleChunkEnd();
     };
-    Parser.prototype._handlePLTE = function(length) {
+    Parser2.prototype._handlePLTE = function(length) {
       this.read(length, this._parsePLTE.bind(this));
     };
-    Parser.prototype._parsePLTE = function(data) {
+    Parser2.prototype._parsePLTE = function(data) {
       this._crc.write(data);
       let entries = Math.floor(data.length / 3);
       for (let i = 0; i < entries; i++) {
@@ -670,11 +670,11 @@ var require_parser = __commonJS({
       this.palette(this._palette);
       this._handleChunkEnd();
     };
-    Parser.prototype._handleTRNS = function(length) {
+    Parser2.prototype._handleTRNS = function(length) {
       this.simpleTransparency();
       this.read(length, this._parseTRNS.bind(this));
     };
-    Parser.prototype._parseTRNS = function(data) {
+    Parser2.prototype._parseTRNS = function(data) {
       this._crc.write(data);
       if (this._colorType === constants.COLORTYPE_PALETTE_COLOR) {
         if (this._palette.length === 0) {
@@ -702,22 +702,22 @@ var require_parser = __commonJS({
       }
       this._handleChunkEnd();
     };
-    Parser.prototype._handleGAMA = function(length) {
+    Parser2.prototype._handleGAMA = function(length) {
       this.read(length, this._parseGAMA.bind(this));
     };
-    Parser.prototype._parseGAMA = function(data) {
+    Parser2.prototype._parseGAMA = function(data) {
       this._crc.write(data);
       this.gamma(data.readUInt32BE(0) / constants.GAMMA_DIVISION);
       this._handleChunkEnd();
     };
-    Parser.prototype._handleIDAT = function(length) {
+    Parser2.prototype._handleIDAT = function(length) {
       if (!this._emittedHeadersFinished) {
         this._emittedHeadersFinished = true;
         this.headersFinished();
       }
       this.read(-length, this._parseIDAT.bind(this, length));
     };
-    Parser.prototype._parseIDAT = function(length, data) {
+    Parser2.prototype._parseIDAT = function(length, data) {
       this._crc.write(data);
       if (this._colorType === constants.COLORTYPE_PALETTE_COLOR && this._palette.length === 0) {
         throw new Error("Expected palette not found");
@@ -730,10 +730,10 @@ var require_parser = __commonJS({
         this._handleChunkEnd();
       }
     };
-    Parser.prototype._handleIEND = function(length) {
+    Parser2.prototype._handleIEND = function(length) {
       this.read(length, this._parseIEND.bind(this));
     };
-    Parser.prototype._parseIEND = function(data) {
+    Parser2.prototype._parseIEND = function(data) {
       this._crc.write(data);
       this._hasIEND = true;
       this._handleChunkEnd();
@@ -1081,12 +1081,12 @@ var require_parser_async = __commonJS({
     var zlib = __require("zlib");
     var ChunkStream = require_chunkstream();
     var FilterAsync = require_filter_parse_async();
-    var Parser = require_parser();
+    var Parser2 = require_parser();
     var bitmapper = require_bitmapper();
     var formatNormaliser = require_format_normaliser();
     var ParserAsync = module.exports = function(options) {
       ChunkStream.call(this);
-      this._parser = new Parser(options, {
+      this._parser = new Parser2(options, {
         read: this.read.bind(this),
         error: this._handleError.bind(this),
         metadata: this._handleMetaData.bind(this),
@@ -1848,7 +1848,7 @@ var require_parser_sync = __commonJS({
     }
     var SyncReader = require_sync_reader();
     var FilterSync = require_filter_parse_sync();
-    var Parser = require_parser();
+    var Parser2 = require_parser();
     var bitmapper = require_bitmapper();
     var formatNormaliser = require_format_normaliser();
     module.exports = function(buffer, options) {
@@ -1883,7 +1883,7 @@ var require_parser_sync = __commonJS({
         inflateDataList.push(inflatedData2);
       }
       let reader = new SyncReader(buffer);
-      let parser = new Parser(options, {
+      let parser = new Parser2(options, {
         read: reader.read.bind(reader),
         error: handleError,
         metadata: handleMetaData,
@@ -1997,7 +1997,7 @@ var require_png = __commonJS({
     "use strict";
     var util = __require("util");
     var Stream = __require("stream");
-    var Parser = require_parser_async();
+    var Parser2 = require_parser_async();
     var Packer = require_packer_async();
     var PNGSync = require_png_sync();
     var PNG2 = exports.PNG = function(options) {
@@ -2011,7 +2011,7 @@ var require_png = __commonJS({
       }
       this.gamma = 0;
       this.readable = this.writable = true;
-      this._parser = new Parser(options);
+      this._parser = new Parser2(options);
       this._parser.on("error", this.emit.bind(this, "error"));
       this._parser.on("close", this._handleClose.bind(this));
       this._parser.on("metadata", this._metadata.bind(this));
@@ -2779,6 +2779,8 @@ var ModelDoc = class _ModelDoc {
   _revision;
   worldCache = /* @__PURE__ */ new Map();
   boundsCache = null;
+  /** Bone poses of a {@link posed} view (null for a normal document). */
+  pose = null;
   /** Layout of the file this doc was parsed from. */
   sourceLayout;
   /** Non-fatal repairs made while parsing. */
@@ -2811,11 +2813,27 @@ var ModelDoc = class _ModelDoc {
   toJSON() {
     return JSON.parse(JSON.stringify(this._model));
   }
-  /** Independent deep copy (for atomic apply: mutate the clone, swap on success). */
+  /** Independent deep copy (for atomic apply: mutate the clone, swap on success). A posed view clones unposed. */
   clone() {
     const d = new _ModelDoc(JSON.parse(JSON.stringify(this._model)), this.sourceLayout, this.parseWarnings);
     d._revision = this._revision;
     return d;
+  }
+  /**
+   * A READ-ONLY view of this document with bones posed (group uuid → {@link BonePose}), sharing
+   * the stored model (no copy, so cheap for one render frame). Geometry queries (`worldTransform`,
+   * `worldPoints`, `bounds`) include the pose; everything else is the document's. Never mutate a
+   * view or the document while a view is in use. Formats without a bone rig (java_block) ignore it.
+   */
+  posed(pose) {
+    const d = new _ModelDoc(this._model, this.sourceLayout, this.parseWarnings);
+    d._revision = this._revision;
+    d.pose = pose.size ? pose : null;
+    return d;
+  }
+  /** True for a {@link posed} view with at least one posed bone. */
+  get isPosed() {
+    return this.pose !== null;
   }
   /**
    * Short stable content hash (12 hex chars) of the canonical compact JSON. Same content → same
@@ -2862,8 +2880,8 @@ var ModelDoc = class _ModelDoc {
     return this.format !== "java_block";
   }
   get perTextureUvSize() {
-    const fmt = this.format;
-    return fmt === "free" || fmt === "optifine_entity" || fmt === "bedrock" && Boolean(this._model.multi_file_ruleset);
+    const fmt3 = this.format;
+    return fmt3 === "free" || fmt3 === "optifine_entity" || fmt3 === "bedrock" && Boolean(this._model.multi_file_ruleset);
   }
   get name() {
     return typeof this._model.name === "string" ? this._model.name : "";
@@ -3395,8 +3413,14 @@ var ModelDoc = class _ModelDoc {
       return parentT;
     }
     const origin = data.origin ?? [0, 0, 0];
-    const local = r.kind === "mesh" ? rotateThenTranslate(data.rotation, origin) : rotationAround(data.rotation, origin);
-    const t = r.parent ? compose(parentT, local) : local;
+    const bone = r.kind === "group" ? this.pose?.get(uuid2) : void 0;
+    let t;
+    if (bone) {
+      t = posedBoneTransform(parentT, data.rotation, origin, bone);
+    } else {
+      const local = r.kind === "mesh" ? rotateThenTranslate(data.rotation, origin) : rotationAround(data.rotation, origin);
+      t = r.parent ? compose(parentT, local) : local;
+    }
     this.worldCache.set(uuid2, t);
     return t;
   }
@@ -3659,6 +3683,35 @@ var ModelDoc = class _ModelDoc {
     return this.derived;
   }
 };
+function posedBoneTransform(parent, rest, o, bone) {
+  const r0 = rest ?? [0, 0, 0];
+  const rot = eulerToMatrix([r0[0] + bone.rotation[0], r0[1] + bone.rotation[1], r0[2] + bone.rotation[2]]);
+  const s = bone.scale;
+  let m = rot.map((v, i) => v * s[i % 3]);
+  const pivot = applyAffine(parent, [o[0] + bone.position[0], o[1] + bone.position[1], o[2] + bone.position[2]]);
+  if (bone.global) {
+    const q = orthonormalColumns(parent.m);
+    const qt = [q[0], q[3], q[6], q[1], q[4], q[7], q[2], q[5], q[8]];
+    m = compose({ m: compose({ m: parent.m, t: [0, 0, 0] }, { m: qt, t: [0, 0, 0] }).m, t: [0, 0, 0] }, { m, t: [0, 0, 0] }).m;
+  } else {
+    m = compose({ m: parent.m, t: [0, 0, 0] }, { m, t: [0, 0, 0] }).m;
+  }
+  const mo = applyAffine({ m, t: [0, 0, 0] }, o);
+  return { m, t: [pivot[0] - mo[0], pivot[1] - mo[1], pivot[2] - mo[2]] };
+}
+function orthonormalColumns(m) {
+  const col = (j) => [m[j], m[3 + j], m[6 + j]];
+  const norm2 = (v) => {
+    const l = Math.hypot(v[0], v[1], v[2]) || 1;
+    return [v[0] / l, v[1] / l, v[2] / l];
+  };
+  const dot2 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const x = norm2(col(0));
+  const y0 = col(1);
+  const y = norm2([y0[0] - x[0] * dot2(x, y0), y0[1] - x[1] * dot2(x, y0), y0[2] - x[2] * dot2(x, y0)]);
+  const z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+  return [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]];
+}
 function entryUuid(e) {
   return typeof e === "string" ? e : e.uuid;
 }
@@ -3915,8 +3968,8 @@ var pngjsCodec = {
   }
 };
 function bitsPerPixel(colorType, depth) {
-  const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[colorType];
-  return channels ? channels * depth : 0;
+  const channels2 = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[colorType];
+  return channels2 ? channels2 * depth : 0;
 }
 function adam7InflatedSize(width, height, bpp) {
   const passes = [
@@ -4230,8 +4283,8 @@ function defineLazy(object2, key, getter) {
 function objectClone(obj) {
   return Object.create(Object.getPrototypeOf(obj), Object.getOwnPropertyDescriptors(obj));
 }
-function assignProp(target2, prop, value) {
-  Object.defineProperty(target2, prop, {
+function assignProp(target3, prop, value) {
+  Object.defineProperty(target3, prop, {
     value,
     writable: true,
     enumerable: true,
@@ -4245,8 +4298,8 @@ function rawShape(def2) {
 function sourceShape(schema) {
   return rawShape(schema._zod.def) ?? schema._zod.def.shape;
 }
-function deferProp(target2, key, getter) {
-  Object.defineProperty(target2, key, {
+function deferProp(target3, key, getter) {
+  Object.defineProperty(target3, key, {
     get() {
       const value = getter();
       assignProp(this, key, value);
@@ -4256,36 +4309,36 @@ function deferProp(target2, key, getter) {
     configurable: true
   });
 }
-function putProp(target2, key, value) {
-  if (key in target2)
-    assignProp(target2, key, value);
+function putProp(target3, key, value) {
+  if (key in target3)
+    assignProp(target3, key, value);
   else
-    target2[key] = value;
+    target3[key] = value;
 }
-function mirrorShape(target2, source2, keys, wrap) {
+function mirrorShape(target3, source2, keys, wrap) {
   const raw = sourceShape(source2);
   for (const key of keys) {
     const desc = Object.getOwnPropertyDescriptor(raw, key);
     if (!desc.enumerable)
       continue;
     if (desc.get) {
-      deferProp(target2, key, () => {
+      deferProp(target3, key, () => {
         const value = source2._zod.def.shape[key];
         return wrap ? wrap(value, key) : value;
       });
     } else
-      putProp(target2, key, wrap ? wrap(desc.value, key) : desc.value);
+      putProp(target3, key, wrap ? wrap(desc.value, key) : desc.value);
   }
 }
-function mirrorProps(target2, source2) {
+function mirrorProps(target3, source2) {
   for (const key of Reflect.ownKeys(source2)) {
     const desc = Object.getOwnPropertyDescriptor(source2, key);
     if (!desc.enumerable)
       continue;
     if (desc.get)
-      deferProp(target2, key, () => source2[key]);
+      deferProp(target3, key, () => source2[key]);
     else
-      putProp(target2, key, desc.value);
+      putProp(target3, key, desc.value);
   }
 }
 function mergeDefs(...defs) {
@@ -4464,35 +4517,35 @@ function normalizeParams(_params) {
   return params;
 }
 function createTransparentProxy(getter) {
-  let target2;
+  let target3;
   return new Proxy({}, {
     get(_, prop, receiver) {
-      target2 ?? (target2 = getter());
-      return Reflect.get(target2, prop, receiver);
+      target3 ?? (target3 = getter());
+      return Reflect.get(target3, prop, receiver);
     },
     set(_, prop, value, receiver) {
-      target2 ?? (target2 = getter());
-      return Reflect.set(target2, prop, value, receiver);
+      target3 ?? (target3 = getter());
+      return Reflect.set(target3, prop, value, receiver);
     },
     has(_, prop) {
-      target2 ?? (target2 = getter());
-      return Reflect.has(target2, prop);
+      target3 ?? (target3 = getter());
+      return Reflect.has(target3, prop);
     },
     deleteProperty(_, prop) {
-      target2 ?? (target2 = getter());
-      return Reflect.deleteProperty(target2, prop);
+      target3 ?? (target3 = getter());
+      return Reflect.deleteProperty(target3, prop);
     },
     ownKeys(_) {
-      target2 ?? (target2 = getter());
-      return Reflect.ownKeys(target2);
+      target3 ?? (target3 = getter());
+      return Reflect.ownKeys(target3);
     },
     getOwnPropertyDescriptor(_, prop) {
-      target2 ?? (target2 = getter());
-      return Reflect.getOwnPropertyDescriptor(target2, prop);
+      target3 ?? (target3 = getter());
+      return Reflect.getOwnPropertyDescriptor(target3, prop);
     },
     defineProperty(_, prop, descriptor) {
-      target2 ?? (target2 = getter());
-      return Reflect.defineProperty(target2, prop, descriptor);
+      target3 ?? (target3 = getter());
+      return Reflect.defineProperty(target3, prop, descriptor);
     }
   });
 }
@@ -4975,10 +5028,10 @@ function $constructor(name, initializer3, proto, params) {
       let up = own2;
       while (up && up !== ctorProto)
         up = Object.getPrototypeOf(up);
-      const target2 = up ?? own2;
-      if (!initialized.has(target2)) {
-        initialized.add(target2);
-        members(target2, protoMembers);
+      const target3 = up ?? own2;
+      if (!initialized.has(target3)) {
+        initialized.add(target3);
+        members(target3, protoMembers);
       }
     }
     const proto2 = _.prototype;
@@ -8586,26 +8639,26 @@ function _check(fn, params) {
 }
 
 // node_modules/zod/v4/core/to-json-schema.js
-function assignProps(target2, ...sources) {
+function assignProps(target3, ...sources) {
   for (const source2 of sources) {
     for (const key of Reflect.ownKeys(source2)) {
       if (Object.prototype.propertyIsEnumerable.call(source2, key)) {
-        assignProp(target2, key, source2[key]);
+        assignProp(target3, key, source2[key]);
       }
     }
   }
-  return target2;
+  return target3;
 }
 function initializeContext(params) {
-  let target2 = params?.target ?? "draft-2020-12";
-  if (target2 === "draft-4")
-    target2 = "draft-04";
-  if (target2 === "draft-7")
-    target2 = "draft-07";
+  let target3 = params?.target ?? "draft-2020-12";
+  if (target3 === "draft-4")
+    target3 = "draft-04";
+  if (target3 === "draft-7")
+    target3 = "draft-07";
   return {
     processors: params.processors ?? {},
     metadataRegistry: params?.metadata ?? globalRegistry,
-    target: target2,
+    target: target3,
     unrepresentable: params?.unrepresentable ?? "throw",
     override: params?.override ?? (() => {
     }),
@@ -9108,8 +9161,8 @@ var createToJSONSchemaMethod = (schema, processors = {}) => (params) => {
   return finalize(ctx, schema);
 };
 var createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params) => {
-  const { libraryOptions, target: target2 } = params ?? {};
-  const ctx = initializeContext({ ...libraryOptions ?? {}, target: target2, io, processors });
+  const { libraryOptions, target: target3 } = params ?? {};
+  const ctx = initializeContext({ ...libraryOptions ?? {}, target: target3, io, processors });
   processSchema(schema, ctx);
   extractDefs(ctx, schema);
   return finalize(ctx, schema);
@@ -10005,8 +10058,8 @@ var ZodType = /* @__PURE__ */ $constructor("ZodType", (inst, def2) => {
   catch(params) {
     return _catch(this, params);
   },
-  pipe(target2) {
-    return pipe(this, target2);
+  pipe(target3) {
+    return pipe(this, target3);
   },
   readonly() {
     return readonly(this);
@@ -11070,7 +11123,15 @@ var LIMITS = {
   /** Max |x| / |y| of a texture-op pixel coordinate (bounds the work of one line op, SEC-4). */
   maxPixelCoord: 16384,
   /** Max length of a node or texture name (results echo names, SEC-8). */
-  maxNameLength: 256
+  maxNameLength: 256,
+  /** Max animation length / keyframe time in seconds (Blockbench clamps lengths to 0..10000). */
+  maxAnimationLength: 1e4,
+  /** Max keyframes in one channel of one set_keyframes op. */
+  maxKeyframesPerTrack: 1e3,
+  /** Max length of one Molang expression in a keyframe value. */
+  maxMolangLength: 1e3,
+  /** Max animation times in one model_render call (one tile per time and view). */
+  maxPoseTimes: 12
 };
 var RENDER_DEFAULTS = {
   viewSize: 512,
@@ -11422,6 +11483,79 @@ var TextureOp = discriminatedUnion("op", [
 ]);
 var TEXTURE_OP_NAMES = TextureOp.options.map((o) => o.shape.op.value);
 
+// packages/core/dist/contract/animation-ops.js
+var ANIMATION_CHANNELS = ["rotation", "position", "scale"];
+var Seconds = number2().min(0).max(LIMITS.maxAnimationLength);
+var AnimationRef = string2().min(1).max(LIMITS.maxNameLength).describe('Animation name ("walk" also matches a Bedrock name like "animation.fox.walk"), or "#id".').meta({ id: "AnimationRef" });
+var LoopMode = _enum(["once", "loop", "hold"]).describe("once: plays once, then the rest pose; loop: repeats; hold: stays on the last frame.").meta({ id: "LoopMode" });
+var Interpolation = _enum(["linear", "catmullrom", "step"]).describe("linear; catmullrom: smooth curve through the keyframes; step: holds the value until the next keyframe.").meta({ id: "Interpolation" });
+var AxisValue = union([number2(), string2().min(1).max(LIMITS.maxMolangLength)]);
+var KeyValue = union([tuple([AxisValue, AxisValue, AxisValue]), AxisValue]).describe('[x, y, z]: numbers or Molang strings ("math.sin(query.anim_time * 360) * 10"). One value = all three axes (uniform scale).').meta({ id: "KeyValue" });
+var KeyframeSpec = object({
+  time: Seconds.describe("Seconds from the start; snapped to the animation frame rate (1/snapping s)."),
+  value: KeyValue,
+  post: KeyValue.optional().describe('Value right after "time" (a jump): "value" ends the segment before, "post" starts the next one.'),
+  interpolation: Interpolation.optional().describe("Default: the op interpolation.")
+}).meta({ id: "Keyframe" });
+var Track = array(KeyframeSpec).min(1).max(LIMITS.maxKeyframesPerTrack);
+var ChannelSel = union([_enum(ANIMATION_CHANNELS), array(_enum(ANIMATION_CHANNELS)).min(1)]).describe("rotation, position, scale, or a list. Default: all three.").meta({ id: "ChannelSelection" });
+var Target = AnimationRef.optional().describe('Default: the tool-level "animation", else the one created earlier in the batch, else the only one.');
+var Snapping = number2().int().min(10).max(500).describe("Frame rate in fps: keyframe times snap to 1/snapping s. Default 24; 20 = Minecraft ticks.");
+var CreateAnimationOp = object({
+  op: literal("create_animation"),
+  name: zName.describe('Unique name. Bedrock entities usually use "animation.<model>.<action>".'),
+  loop: LoopMode.optional().describe('Default "loop" (with copy_from: the copied loop mode).'),
+  length: Seconds.optional().describe("Seconds. Default: the time of the last keyframe once the batch is done."),
+  snapping: Snapping.optional(),
+  override: boolean2().optional().describe("Bedrock override_previous_animation. Default false."),
+  copy_from: AnimationRef.optional().describe("Start as a copy of this animation (keyframes and settings).")
+}).describe("Create an animation. Later ops of the batch address it by default.");
+var UpdateAnimationOp = object({
+  op: literal("update_animation"),
+  animation: Target,
+  set: object({ name: zName, loop: LoopMode, length: Seconds, snapping: Snapping, override: boolean2() }).partial().describe("New values. A length shorter than the last keyframe is raised to it (as Blockbench does).")
+}).describe("Rename an animation or change its loop mode, length, frame rate or override flag.");
+var DeleteAnimationOp = object({ op: literal("delete_animation"), animation: AnimationRef }).describe("Delete an animation.");
+var SetKeyframesOp = object({
+  op: literal("set_keyframes"),
+  animation: Target,
+  bone: NodeRef.describe("The group (bone) to animate."),
+  rotation: Track.optional().describe("Degrees added to the rest rotation (Euler, around the pivot)."),
+  position: Track.optional().describe("Px offset from the rest position."),
+  scale: Track.optional().describe("Factor around the pivot (1 = rest size)."),
+  interpolation: Interpolation.default("linear"),
+  replace: boolean2().default(false).describe("Clear the given channels of the bone first. Default: a keyframe at the same time is replaced, the others are kept.")
+}).superRefine((v, ctx) => {
+  if (!v.rotation && !v.position && !v.scale)
+    ctx.addIssue({ code: "custom", message: 'Give at least one of "rotation", "position", "scale".' });
+}).describe("Add or replace keyframes of one bone, per channel.");
+var RemoveKeyframesOp = object({
+  op: literal("remove_keyframes"),
+  animation: Target,
+  bone: NodeRefs.optional().describe("Default: every bone."),
+  channel: ChannelSel.optional(),
+  times: array(Seconds).min(1).optional().describe("Only keyframes at these times (snapped like set_keyframes). Default: all.")
+}).describe("Remove keyframes (of some bones, channels or times).");
+var CopyKeyframesOp = object({
+  op: literal("copy_keyframes"),
+  animation: Target,
+  from: NodeRef.describe("Source bone."),
+  to: NodeRefs.describe("Target bones; the copied channels replace theirs."),
+  from_animation: AnimationRef.optional().describe("Source animation. Default: the target animation."),
+  channel: ChannelSel.optional(),
+  offset: number2().min(-LIMITS.maxAnimationLength).max(LIMITS.maxAnimationLength).default(0).describe("Seconds added to every time. In a loop animation times wrap around the length: half the length gives the opposite phase of a walk cycle."),
+  mirror: boolean2().default(false).describe("Mirror left/right (across X): rotation Y and Z and position X are negated.")
+}).describe("Copy the keyframes of one bone to others, shifted in time and/or mirrored (legs of a walk cycle).");
+var AnimationOp = discriminatedUnion("op", [
+  CreateAnimationOp,
+  UpdateAnimationOp,
+  DeleteAnimationOp,
+  SetKeyframesOp,
+  RemoveKeyframesOp,
+  CopyKeyframesOp
+]);
+var ANIMATION_OP_NAMES = AnimationOp.options.map((o) => o.shape.op.value);
+
 // packages/core/dist/contract/tools.js
 var RenderOptionsShape = {
   views: array(RenderView).min(1).max(8).optional().describe(`Views to render. Default sheet: ${RENDER_DEFAULTS.sheetViews.join(", ")}.`),
@@ -11437,7 +11571,9 @@ var RenderOptionsShape = {
   labels: boolean2().default(false).describe("Label elements with their names."),
   highlight: NodeRefs.optional().describe("Tint these nodes so they stand out."),
   only: NodeRefs.optional().describe("Render only these nodes (and their subtrees)."),
-  silhouette: boolean2().default(false).describe("Flat black shape, to judge the silhouette.")
+  silhouette: boolean2().default(false).describe("Flat black shape, to judge the silhouette."),
+  animation: string2().min(1).optional().describe("Pose the bones with this animation."),
+  time: union([number2().min(0), array(number2().min(0)).min(1).max(LIMITS.maxPoseTimes)]).optional().describe('Seconds into "animation" (default 0); a list = one tile per time (default view iso).')
 };
 var RenderOptions = object(RenderOptionsShape);
 var ModelListInput = object({
@@ -11472,9 +11608,17 @@ var ModelCreateOutput = object({
   outline: string2().describe("Outline of the new model (same format as model_inspect)."),
   textures: array(TextureSummary)
 });
+var AnimationInfoShape = {
+  name: string2(),
+  loop: _enum(["once", "loop", "hold"]),
+  length: number2(),
+  keyframes: number2(),
+  bones: number2(),
+  tracks: string2().optional()
+};
 var ModelInspectInput = object({
   ...TargetShape,
-  detail: _enum(["summary", "outline", "full"]).default("outline").describe("summary: counts/bounds/textures; outline: one line per node; full: JSON fields per node."),
+  detail: _enum(["summary", "outline", "full", "animations"]).default("outline").describe("summary: counts/bounds/textures; outline: one line per node; full: JSON fields per node; animations: keyframes."),
   path: string2().optional().describe('Glob on name paths: "body/head/**", "**/leg*". Default: everything.'),
   fields: array(string2()).optional().describe('detail=full: only these fields (e.g. ["from","to","rotation","faces"]).'),
   limit: number2().int().min(1).max(LIMITS.maxInspectPage).default(300).describe("Max nodes per page."),
@@ -11496,7 +11640,7 @@ var ModelInspectOutput = object({
   counts: object({ groups: number2(), cubes: number2(), meshes: number2(), other: number2(), textures: number2() }),
   bounds: BoundsOut.nullable(),
   textures: array(TextureSummary),
-  animations: array(object({ name: string2(), loop: _enum(["once", "loop", "hold"]), length: number2(), keyframes: number2(), bones: number2() })).optional().describe("Animations, if any (length in s)."),
+  animations: array(object(AnimationInfoShape)).optional().describe("Animations, if any (length in s)."),
   outline: string2().optional().describe('One line per node, indented by depth: "name #id from\u2192to rot pivot tex".'),
   nodes: array(InspectNode).optional(),
   next_cursor: string2().optional()
@@ -11541,6 +11685,24 @@ var TextureEditOutput = object({
   textures: array(TextureSummary),
   ramps: record(string2(), array(string2())).optional().describe("Ramp name \u2192 colors, darkest first."),
   changes: array(string2())
+});
+var AnimationEditInput = object({
+  ...TargetShape,
+  animation: AnimationRef.optional().describe("Default animation for ops without their own."),
+  ops: array(AnimationOp).min(1).max(LIMITS.maxOpsPerBatch).describe("Applied in order, atomically: all or nothing."),
+  if_revision: Revision.optional(),
+  dry_run: boolean2().default(false),
+  preview: boolean2().default(true).describe("Return an image: 4 frames of the last edited animation (iso view).")
+});
+var AnimationEditOutput = object({
+  ...ModelRefOut,
+  previous_revision: Revision,
+  dry_run: boolean2(),
+  applied: number2().int(),
+  animations: array(object(AnimationInfoShape)).describe("The animations created or changed, with their tracks."),
+  removed: array(string2()).optional().describe("Names of deleted animations."),
+  changes: array(string2()).describe("One short line per op."),
+  warnings: array(Issue).describe("Animation lints of the edited animations, and adjustments (snapped times, raised lengths).")
 });
 var ModelRenderInput = object({
   ...TargetShape,
@@ -11688,9 +11850,22 @@ var TOOLS = [
     modes: { headless: "full", desktop: "full" }
   }),
   def({
+    name: "animation_edit",
+    title: "Edit animations",
+    description: [
+      "Animate a Blockbench model (Bedrock entity or generic, bones = groups) in an atomic batch: create, rename or delete animations (loop mode, length) and set, remove or copy keyframes per bone channel (rotation, position, scale) with linear, catmullrom or step interpolation.",
+      "Values add to the rest pose: rotation in degrees around the bone pivot, position in px, scale as a factor; Molang strings are allowed.",
+      'Returns the tracks of the edited animations and an image of 4 frames; one undo step in Blockbench. model_render with "animation" and "time" shows any pose; model_convert bedrock_animation exports.'
+    ].join(" "),
+    inputSchema: AnimationEditInput,
+    outputSchema: AnimationEditOutput,
+    annotations: { title: "Edit animations", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    modes: { headless: "full", desktop: "full" }
+  }),
+  def({
     name: "model_render",
     title: "Render model",
-    description: 'Render a Blockbench model to an image: views front/back/left/right/top/bottom/iso/iso_back, combined into ONE labeled contact sheet by default (front, right, top, iso). Options: ortho/perspective, block grid, axes, bounds, labels, highlight nodes, silhouette, UV view of a texture, reference image side by side, compare with the previous revision. Read-only: never writes files (export a PNG with model_convert format "png").',
+    description: 'Render a Blockbench model to an image: views front/back/left/right/top/bottom/iso/iso_back, combined into ONE labeled contact sheet by default (front, right, top, iso). Options: ortho/perspective, block grid, axes, bounds, labels, highlight nodes, silhouette, UV view of a texture, reference image side by side, compare with the previous revision, animation poses. Read-only: never writes files (export a PNG with model_convert format "png").',
     inputSchema: ModelRenderInput,
     outputSchema: ModelRenderOutput,
     annotations: { title: "Render model", ...ro },
@@ -11739,17 +11914,18 @@ var TOOL_NAMES = TOOLS.map((t) => t.name);
 
 // packages/core/dist/contract/instructions.js
 function serverInstructions(mode) {
-  const target2 = mode === "headless" ? 'Models are .bbmodel files under the server root: pass "file" (path relative to the root) to every model_* tool.' : 'Tools act on the project open in Blockbench (or "project" from model_list). Each model_edit call is one undo step (Ctrl+Z).';
+  const target3 = mode === "headless" ? 'Models are .bbmodel files under the server root: pass "file" (path relative to the root) to every model_* tool.' : 'Tools act on the project open in Blockbench (or "project" from model_list). Each model_edit call is one undo step (Ctrl+Z).';
   return `Blockbench MCP: build, texture, render, validate and export Blockbench models (Minecraft Java blocks/items, Bedrock entities, generic low-poly) with few calls.
 
-${target2}
+${target3}
 
 Efficient loop (minimize model turns):
 1. model_inspect once (outline). Ids ("#a1b2c3d4") and name paths ("body/head") are addresses; no need to re-inspect after edits.
 2. model_edit with ONE batch: add_tree builds nested groups + cubes (mirror:"x" makes the symmetric half); give created nodes "as":"name" and reference them as "$name" in later ops of the same batch. Use duplicate (count, offset, rotate_step) for repeats. The batch is atomic; an error names the failing op index and close matches, so fix that op and resend.
 3. Look at the image returned by model_edit (thumb by default). Use model_render with layout "sheet" (front/right/top/iso), silhouette or highlight for a closer review.
 4. Paint with texture_edit (palette "pixels" rows, ramp for 3-5 hue-shifted tones), then model_validate and pass its suggested_ops straight to model_edit.
-5. Export with model_convert (Java block/item JSON, Bedrock geometry, PNG; bedrock_animation exports or imports .animation.json).
+5. Animate bones (Bedrock / generic) with ONE animation_edit batch: create_animation, set_keyframes per bone (rotation degrees added to the rest pose), copy_keyframes for opposite legs (offset, mirror). model_render with "animation" and "time" shows poses.
+6. Export with model_convert (Java block/item JSON, Bedrock geometry, PNG; bedrock_animation exports or imports .animation.json).
 
 Rules:
 - Units are pixels: 16 px = 1 block. Cube "from"/"to" are absolute model coordinates (not relative to the parent group). Rotations are degrees around "origin" (the pivot).
@@ -12030,11 +12206,11 @@ function pivotOfRotation(m, t, near) {
   if (residual.some((v) => Math.abs(v) > 1e-4))
     return null;
   const rows = [[0, 1], [1, 2], [2, 0]].map(([p, q]) => cross(a.slice(p * 3, p * 3 + 3), a.slice(q * 3, q * 3 + 3)));
-  const axis = rows.sort((x, y) => norm(y) - norm(x))[0];
-  const len = norm(axis);
+  const axis2 = rows.sort((x, y) => norm(y) - norm(x))[0];
+  const len = norm(axis2);
   if (len < 1e-9)
     return o;
-  const u = [axis[0] / len, axis[1] / len, axis[2] / len];
+  const u = [axis2[0] / len, axis2[1] / len, axis2[2] / len];
   const s = (near[0] - o[0]) * u[0] + (near[1] - o[1]) * u[1] + (near[2] - o[2]) * u[2];
   return [o[0] + u[0] * s, o[1] + u[1] * s, o[2] + u[2] * s];
 }
@@ -12160,10 +12336,10 @@ function mergeDataPoint(channel, raw, into) {
   const dp = into ?? defaultDataPoint(channel);
   const src = isRecord(raw["values"]) ? { ...raw, ...raw["values"] } : raw;
   if (TRANSFORM.has(channel)) {
-    for (const axis of ["x", "y", "z"]) {
-      const m = mergeMolang(src[axis]);
+    for (const axis2 of ["x", "y", "z"]) {
+      const m = mergeMolang(src[axis2]);
       if (m !== void 0)
-        dp[axis] = m;
+        dp[axis2] = m;
     }
     return dp;
   }
@@ -12257,8 +12433,8 @@ function loadAnimation(doc, raw, index, legacy = usesLegacyKeyframes(doc)) {
     loop_delay: molang("loop_delay"),
     animators: []
   };
-  const animators = isRecord(raw["animators"]) ? raw["animators"] : isRecord(raw["bones"]) ? raw["bones"] : {};
-  for (const [key, value] of Object.entries(animators)) {
+  const animators2 = isRecord(raw["animators"]) ? raw["animators"] : isRecord(raw["bones"]) ? raw["bones"] : {};
+  for (const [key, value] of Object.entries(animators2)) {
     const blueprint = Array.isArray(value) ? { keyframes: value } : isRecord(value) ? value : {};
     const declared = typeof blueprint["type"] === "string" ? blueprint["type"] : void 0;
     const type = key === "effects" ? "effect" : declared && declared !== "bone" ? declared : "bone";
@@ -12268,6 +12444,7 @@ function loadAnimation(doc, raw, index, legacy = usesLegacyKeyframes(doc)) {
       name: typeof blueprint["name"] === "string" ? blueprint["name"] : void 0,
       group: type === "bone" ? resolveBoneKey(doc, key) : void 0,
       rotation_global: type === "bone" && !!blueprint["rotation_global"],
+      quaternion_interpolation: !!blueprint["quaternion_interpolation"],
       channels: /* @__PURE__ */ new Map(),
       droppedChannels: []
     };
@@ -12302,18 +12479,64 @@ function loadAnimations(doc) {
 function animatorKeyframes(a) {
   return [...a.channels.values()].flat();
 }
-function keyframeGet(kf, axis, dataPoint = 0) {
-  const i = dataPoint ? bbClamp(dataPoint, 0, kf.data_points.length - 1) : 0;
+function keyframeGet(kf, axis2, dataPoint2 = 0) {
+  const i = dataPoint2 ? bbClamp(dataPoint2, 0, kf.data_points.length - 1) : 0;
   const dp = kf.data_points[i];
-  if (!dp || !dp[axis])
+  if (!dp || !dp[axis2])
     return kf.transform ? 0 : "";
-  return exportMolang(dp[axis]);
+  return exportMolang(dp[axis2]);
 }
-function keyframeArray(kf, dataPoint = 0) {
+function keyframeArray(kf, dataPoint2 = 0) {
   return ["x", "y", "z"].map((a) => {
-    const v = keyframeGet(kf, a, dataPoint);
+    const v = keyframeGet(kf, a, dataPoint2);
     return typeof v === "string" ? v.replace(/\n/g, "") : v;
   });
+}
+var cubicBezier = (t, p0, p1, p2, p3) => {
+  const k = 1 - t;
+  return k * k * k * p0 + 3 * k * k * t * p1 + 3 * (1 - t) * t * t * p2 + t * t * t * p3;
+};
+function bezierLerpWith(before, after, axis2, alpha, calc) {
+  const handle = (kf, v) => kf.interpolation !== "bezier" ? 0 : v[axis2] || 0;
+  const vb = calc(before, axis2, 1);
+  const va = calc(after, axis2, 0);
+  const gap = after.time - before.time;
+  const thb = bbClamp(handle(before, before.bezier_right_time), 0, gap);
+  const tha = bbClamp(handle(after, after.bezier_left_time), -gap, 0);
+  const p = [
+    [before.time, vb],
+    [before.time + thb, vb + handle(before, before.bezier_right_value)],
+    [after.time + tha, va + handle(after, after.bezier_left_value)],
+    [after.time, va]
+  ];
+  const time3 = before.time + (after.time - before.time) * alpha;
+  const pts = [];
+  for (let d = 0; d <= 200; d++) {
+    const t = d / 200;
+    pts.push({ x: cubicBezier(t, p[0][0], p[1][0], p[2][0], p[3][0]), y: cubicBezier(t, p[0][1], p[1][1], p[2][1], p[3][1]) });
+  }
+  let closest = pts[0];
+  let diffMin = Infinity;
+  for (const q of pts) {
+    const diff = Math.abs(q.x - time3);
+    if (diff < diffMin) {
+      diffMin = diff;
+      closest = q;
+    }
+  }
+  let second = pts[0];
+  diffMin = Infinity;
+  for (const q of pts) {
+    if (q === closest)
+      continue;
+    const diff = Math.abs(q.x - time3);
+    if (diff < diffMin) {
+      diffMin = diff;
+      second = q;
+    }
+  }
+  const m = bbClamp((time3 - closest.x) / (second.x - closest.x), 0, 1);
+  return closest.y + (second.y - closest.y) * m;
 }
 function summarizeAnimations(doc) {
   return loadAnimations(doc).map((a) => {
@@ -12347,8 +12570,8 @@ function nonFiniteFields(raw) {
   for (const k of ["anim_time_update", "blend_weight", "start_delay", "loop_delay"])
     if (nonFiniteLiteral(raw[k]))
       out.push(k);
-  const animators = isRecord(raw["animators"]) ? raw["animators"] : {};
-  for (const [key, value] of Object.entries(animators)) {
+  const animators2 = isRecord(raw["animators"]) ? raw["animators"] : {};
+  for (const [key, value] of Object.entries(animators2)) {
     const a = Array.isArray(value) ? { keyframes: value } : isRecord(value) ? value : {};
     const name = typeof a["name"] === "string" ? a["name"] : key;
     const kfs = Array.isArray(a["keyframes"]) ? a["keyframes"] : [];
@@ -12362,9 +12585,9 @@ function nonFiniteFields(raw) {
       points.forEach((p, j) => {
         if (!isRecord(p))
           return;
-        for (const axis of ["x", "y", "z"])
-          if (nonFiniteLiteral(p[axis]))
-            out.push(`${where2}.data_points[${j}].${axis}`);
+        for (const axis2 of ["x", "y", "z"])
+          if (nonFiniteLiteral(p[axis2]))
+            out.push(`${where2}.data_points[${j}].${axis2}`);
       });
       for (const h of ["bezier_left_time", "bezier_left_value", "bezier_right_time", "bezier_right_value"]) {
         const vec3 = k[h];
@@ -12375,13 +12598,13 @@ function nonFiniteFields(raw) {
   }
   return out;
 }
-function checkAnimations(r) {
+function checkAnimations(r, only) {
   const raws = rawAnimations(r.doc);
   if (!raws.length)
     return;
   const legacy = usesLegacyKeyframes(r.doc);
   raws.forEach((raw, index) => {
-    if (!isRecord(raw))
+    if (!isRecord(raw) || only && !only.has(index))
       return;
     const anim = loadAnimation(r.doc, raw, index, legacy);
     const name = label(anim);
@@ -12409,7 +12632,7 @@ function checkAnimations(r) {
         const out = kfs.filter((k) => Number.isFinite(k.time) && (k.time < -TIME_EPSILON || k.time > anim.length + TIME_EPSILON));
         if (out.length) {
           const times = out.slice(0, 6).map((k) => `${k.channel} @ ${k.time}`).join(", ");
-          report("lint.anim_keyframe_time", `Animation ${name}, ${animatorName}: keyframes outside 0..${anim.length} s (${times}); they are cut off or never reached.`);
+          report("lint.anim_keyframe_time", `Animation ${name}, ${animatorName}: keyframes outside 0..${anim.length} s (${times}); they are cut off or never reached. Fix: animation_edit update_animation set.length, or remove_keyframes.`);
         }
       }
       for (const [channel, list] of a.channels) {
@@ -12422,12 +12645,12 @@ function checkAnimations(r) {
         }
         const dups = [...seen].filter(([, c]) => c > 1).map(([tc, c]) => `${tc} s (${c}x)`);
         if (dups.length) {
-          report("lint.anim_duplicate_keyframe", `Animation ${name}, ${animatorName}.${channel}: several keyframes at ${dups.slice(0, 6).join(", ")} (snapping ${anim.snapping} fps); only the last one is exported.`);
+          report("lint.anim_duplicate_keyframe", `Animation ${name}, ${animatorName}.${channel}: several keyframes at ${dups.slice(0, 6).join(", ")} (snapping ${anim.snapping} fps); only the last one is exported. Fix: animation_edit remove_keyframes with those times, then set_keyframes once.`);
         }
       }
     }
     if (!total && !anim.animators.some((a) => a.rotation_global)) {
-      r.model("lint.anim_empty", `Animation ${name} has no keyframes; it exports as an empty animation.`);
+      r.model("lint.anim_empty", `Animation ${name} has no keyframes; it exports as an empty animation. Fix: animation_edit set_keyframes, or delete_animation.`);
     }
   });
 }
@@ -12441,9 +12664,9 @@ function javaRotationRules(version2) {
   const v = version2.trim().toLowerCase();
   if (v === "latest" || v === "")
     return MULTI_AXIS;
-  const snap = /^(\d{2})w(\d{2})[a-z]$/.exec(v);
-  if (snap) {
-    const key = Number(snap[1]) * 100 + Number(snap[2]);
+  const snap2 = /^(\d{2})w(\d{2})[a-z]$/.exec(v);
+  if (snap2) {
+    const key = Number(snap2[1]) * 100 + Number(snap2[2]);
     return key >= 2546 ? MULTI_AXIS : key >= 2516 ? ANY_ANGLE : OLD;
   }
   const rel = /^(\d+)\.(\d+)(?:\.(\d+))?(?:[-+].*)?$/.exec(v);
@@ -12592,8 +12815,8 @@ function checkJavaRotation(r, n, c) {
   }
   if (rules.multiAxis)
     return;
-  const axis = axes[0];
-  const angle = rot[axis];
+  const axis2 = axes[0];
+  const angle = rot[axis2];
   const abs = Math.abs(angle);
   const stepOk = rules.angleStep === null || Math.abs(abs / rules.angleStep - Math.round(abs / rules.angleStep)) < 1e-6;
   const rangeOk = rules.maxAngle === null || abs <= rules.maxAngle + EPS;
@@ -12603,8 +12826,8 @@ function checkJavaRotation(r, n, c) {
   if (rules.maxAngle !== null)
     fixed = Math.min(fixed, rules.maxAngle);
   const set = [0, 0, 0];
-  set[axis] = round4(Math.sign(angle) * fixed);
-  r.node("java.rotation_angle", n.uuid, `Cube "${n.name}" rotates ${angle} deg around ${AXIS_NAMES[axis]}; allowed: ${describeJavaRotation(rules)}.`, {
+  set[axis2] = round4(Math.sign(angle) * fixed);
+  r.node("java.rotation_angle", n.uuid, `Cube "${n.name}" rotates ${angle} deg around ${AXIS_NAMES[axis2]}; allowed: ${describeJavaRotation(rules)}.`, {
     ops: [{ op: "update", target: n.id, set: { rotation: set } }]
   });
 }
@@ -12867,23 +13090,23 @@ function checkZFighting(r, targets) {
     for (const c of cubes) {
       if (!targets.has(c.uuid))
         continue;
-      for (const [f, axis, max] of FACE_PLANES)
+      for (const [f, axis2, max] of FACE_PLANES)
         if (c.faces.includes(f))
-          wanted.add(planeKey(f, (max ? c.hi : c.lo)[axis]));
+          wanted.add(planeKey(f, (max ? c.hi : c.lo)[axis2]));
     }
     if (!wanted.size)
       return;
   }
   const buckets = /* @__PURE__ */ new Map();
   for (const c of cubes) {
-    for (const [f, axis, max] of FACE_PLANES) {
+    for (const [f, axis2, max] of FACE_PLANES) {
       if (!c.faces.includes(f))
         continue;
-      const key = planeKey(f, (max ? c.hi : c.lo)[axis]);
+      const key = planeKey(f, (max ? c.hi : c.lo)[axis2]);
       if (wanted && !wanted.has(key))
         continue;
-      const a = (axis + 1) % 3;
-      const b = (axis + 2) % 3;
+      const a = (axis2 + 1) % 3;
+      const b = (axis2 + 2) % 3;
       const rect = { uuid: c.uuid, u0: c.lo[a], u1: c.hi[a], v0: c.lo[b], v1: c.hi[b] };
       if (rect.u1 - rect.u0 < 1e-6 || rect.v1 - rect.v0 < 1e-6)
         continue;
@@ -13271,7 +13494,7 @@ function isMirrorImage(a, b) {
   for (let i = 0; i < 3; i++)
     if (Math.abs(size(a, i) - size(b, i)) > 0.01)
       return false;
-  return [0, 2].some((axis) => [0, 1, 2].filter((i) => i !== axis).every((i) => Math.abs(center(a, i) - center(b, i)) <= 0.01));
+  return [0, 2].some((axis2) => [0, 1, 2].filter((i) => i !== axis2).every((i) => Math.abs(center(a, i) - center(b, i)) <= 0.01));
 }
 
 // packages/core/dist/validate/rules.js
@@ -13512,6 +13735,11 @@ function validateModel(doc, options = {}) {
     out.truncated = true;
   return out;
 }
+function lintAnimations(doc, indices) {
+  const r = new Reporter(doc, resolveRuleSet(doc), rotationRulesFor(doc, void 0, false), null, null);
+  checkAnimations(r, indices ? new Set(indices) : void 0);
+  return r.sorted().filter((i) => i.severity !== "info");
+}
 function lintNodes(doc, uuids) {
   const targets = withDescendants(doc, uuids);
   if (!targets.size)
@@ -13659,8 +13887,8 @@ var BatchContext = class {
     return this.work.resolve(a, this.labels);
   }
   /** Resolves one ref or a list, dropping duplicates (order kept). */
-  resolveMany(refs) {
-    const list = typeof refs === "string" ? [refs] : refs;
+  resolveMany(refs2) {
+    const list = typeof refs2 === "string" ? [refs2] : refs2;
     return [...new Set(list.map((r) => this.resolve(r)))];
   }
   /** Resolves a parent reference: undefined/null = root; must be a group. */
@@ -14219,31 +14447,31 @@ var FACE_PAIR = {
   y: ["up", "down"],
   z: ["north", "south"]
 };
-function flipsU(axis, face) {
-  if (axis === "x")
+function flipsU(axis2, face) {
+  if (axis2 === "x")
     return true;
-  if (axis === "z")
+  if (axis2 === "z")
     return face !== "up" && face !== "down";
   return false;
 }
-function swapFaceName(axis, f) {
-  const [a, b] = FACE_PAIR[axis];
+function swapFaceName(axis2, f) {
+  const [a, b] = FACE_PAIR[axis2];
   return f === a ? b : f === b ? a : f;
 }
-function mirrorFaces(axis, faces) {
+function mirrorFaces(axis2, faces) {
   const out = {};
   for (const [name, face] of Object.entries(faces)) {
     if (!face)
       continue;
-    const target2 = swapFaceName(axis, name);
+    const target3 = swapFaceName(axis2, name);
     const f = { ...face };
     if (Array.isArray(face.uv)) {
       const [u1, v1, u2, v2] = face.uv;
-      f.uv = flipsU(axis, target2) ? [u2, v1, u1, v2] : [u1, v2, u2, v1];
+      f.uv = flipsU(axis2, target3) ? [u2, v1, u1, v2] : [u1, v2, u2, v1];
     }
     if (typeof f.cullface === "string" && f.cullface)
-      f.cullface = swapFaceName(axis, f.cullface);
-    out[target2] = f;
+      f.cullface = swapFaceName(axis2, f.cullface);
+    out[target3] = f;
   }
   const ordered = {};
   for (const k of Object.keys(faces))
@@ -14259,8 +14487,8 @@ var reflect = (v, i, plane) => {
 function reflectRotation(r, i) {
   return [i === 0 ? r[0] : -r[0], i === 1 ? r[1] : -r[1], i === 2 ? r[2] : -r[2]].map((n) => n === 0 ? 0 : n);
 }
-function mirrorNode(kind, data, axis, plane, boxUvMode) {
-  const i = AXIS_INDEX[axis];
+function mirrorNode(kind, data, axis2, plane, boxUvMode) {
+  const i = AXIS_INDEX[axis2];
   if (Array.isArray(data.rotation))
     data.rotation = reflectRotation(data.rotation, i);
   if (kind === "mesh") {
@@ -14287,12 +14515,12 @@ function mirrorNode(kind, data, axis, plane, boxUvMode) {
   c.from[i] = lo;
   c.to[i] = hi;
   if (boxUvMode) {
-    if (axis === "x") {
+    if (axis2 === "x") {
       c.mirror_uv = !c.mirror_uv;
       applyBoxUv(c);
     }
   } else if (c.faces) {
-    c.faces = mirrorFaces(axis, c.faces);
+    c.faces = mirrorFaces(axis2, c.faces);
   }
 }
 function rotateRootAround(kind, data, r, pivot) {
@@ -14603,18 +14831,18 @@ function copySubtree(ctx, root, parent, index, transform2, rename2) {
 function isBoxCube(ctx, kind, data) {
   return kind === "cube" && (data.box_uv ?? ctx.work.boxUv) === true;
 }
-function mirrorCopy(ctx, uuid2, axis, plane, rename2) {
+function mirrorCopy(ctx, uuid2, axis2, plane, rename2) {
   const parent = ctx.parentOf(uuid2);
   const index = ctx.indexInParent(uuid2) + 1;
-  return copySubtree(ctx, uuid2, parent, index, (kind, data) => mirrorNode(kind, data, axis, plane, isBoxCube(ctx, kind, data)), (name) => rename2 ? mirroredName(name) : name);
+  return copySubtree(ctx, uuid2, parent, index, (kind, data) => mirrorNode(kind, data, axis2, plane, isBoxCube(ctx, kind, data)), (name) => rename2 ? mirroredName(name) : name);
 }
 function opDuplicate(ctx, op, i) {
-  const target2 = ctx.resolve(op.target);
+  const target3 = ctx.resolve(op.target);
   const count = op.count ?? 1;
-  const ownParent = ctx.parentOf(target2);
+  const ownParent = ctx.parentOf(target3);
   const parent = op.parent !== void 0 ? ctx.resolveParent(op.parent) : ownParent;
-  const base = parent === ownParent ? ctx.indexInParent(target2) + 1 : void 0;
-  const targetData = ctx.dataOf(target2);
+  const base = parent === ownParent ? ctx.indexInParent(target3) + 1 : void 0;
+  const targetData = ctx.dataOf(target3);
   const pivot = op.pivot ?? (targetData.origin ?? [0, 0, 0]);
   const copies = [];
   const taken = new Set(ctx.work.children(parent).map((u) => ctx.nameOf(u)));
@@ -14630,7 +14858,7 @@ function opDuplicate(ctx, op, i) {
     const rot = op.rotate_step ? scale3(op.rotate_step, k) : void 0;
     const off = op.offset ? scale3(op.offset, k) : [0, 0, 0];
     let shift = off;
-    const map = copySubtree(ctx, target2, parent, base !== void 0 ? base + k - 1 : void 0, (kind, data, isRoot) => {
+    const map = copySubtree(ctx, target3, parent, base !== void 0 ? base + k - 1 : void 0, (kind, data, isRoot) => {
       if (isRoot) {
         const delta = rot && !isZero3(rot) ? rotateRootAround(kind, data, rot, pivot) : [0, 0, 0];
         translateNode(kind, data, off);
@@ -14639,13 +14867,13 @@ function opDuplicate(ctx, op, i) {
         translateNode(kind, data, shift);
       }
     }, (name2, isRoot) => isRoot ? op.name !== void 0 ? op.name.replaceAll("{i}", String(k)) : defaultName(name2) : name2);
-    copies.push(map.get(target2));
+    copies.push(map.get(target3));
   }
   if (op.as) {
     ctx.defineLabel(op.as, copies[0]);
     copies.forEach((u, k) => ctx.defineLabel(`${op.as}_${k + 1}`, u));
   }
-  const name = ctx.nameOf(target2);
+  const name = ctx.nameOf(target3);
   const parts = [op.offset ? `offset ${fmtVec(op.offset)}` : "", op.rotate_step ? `rotate_step ${fmtVec(op.rotate_step)} around ${fmtVec(pivot)}` : ""].filter(Boolean).join(", ");
   ctx.change(i, op.op, (f) => `duplicate "${name}" \xD7${count}${parts ? ` (${parts})` : ""}: ${copies.map((u) => "#" + f.id(u)).join(" ")}`);
 }
@@ -14653,15 +14881,15 @@ function opMirror(ctx, op, i) {
   const resolved = ctx.resolveMany(op.target);
   const set = new Set(resolved);
   const roots = resolved.filter((u) => !ctx.work.ancestors(u).some((a) => set.has(a)));
-  const axis = op.axis ?? "x";
+  const axis2 = op.axis ?? "x";
   const plane = op.plane ?? ctx.defaultMirrorPlane;
-  const copies = roots.map((u) => mirrorCopy(ctx, u, axis, plane, op.rename ?? true).get(u));
+  const copies = roots.map((u) => mirrorCopy(ctx, u, axis2, plane, op.rename ?? true).get(u));
   if (op.as) {
     ctx.defineLabel(op.as, copies[0]);
     if (copies.length > 1)
       copies.forEach((u, k) => ctx.defineLabel(`${op.as}_${k + 1}`, u));
   }
-  ctx.change(i, op.op, (f) => `mirror ${axis}=${plane}: ${copies.map((u) => `"${ctx.nameOf(u)}" #${f.id(u)}`).join(", ")}`);
+  ctx.change(i, op.op, (f) => `mirror ${axis2}=${plane}: ${copies.map((u) => `"${ctx.nameOf(u)}" #${f.id(u)}`).join(", ")}`);
 }
 
 // packages/core/dist/ops/create.js
@@ -14965,8 +15193,8 @@ function faceList(sel) {
     return [...FACE_NAMES];
   return typeof sel === "string" ? [sel] : [...new Set(sel)];
 }
-function targetElements(ctx, target2) {
-  return target2 === "all" ? ctx.allElements() : ctx.elementsUnder(ctx.resolveMany(target2));
+function targetElements(ctx, target3) {
+  return target3 === "all" ? ctx.allElements() : ctx.elementsUnder(ctx.resolveMany(target3));
 }
 function textureName(ctx, index) {
   return ctx.work.model.textures[index]?.name ?? "project resolution";
@@ -15233,7 +15461,7 @@ function applyOps(doc, ops, options = {}) {
   }
   if (ctx.notices.length)
     warnings = [...ctx.notices.map((n) => ({ rule: n.rule, severity: "warning", message: n.message })), ...warnings];
-  const fmt = { id: (u) => work.has(u) ? work.shortId(u) : u.replace(/-/g, "").slice(0, 8) };
+  const fmt3 = { id: (u) => work.has(u) ? work.shortId(u) : u.replace(/-/g, "").slice(0, 8) };
   return {
     doc: work,
     previousRevision: previousRevision2,
@@ -15243,7 +15471,7 @@ function applyOps(doc, ops, options = {}) {
     created: ctx.created.filter(exists),
     touched,
     removed: ctx.removed,
-    changes: ctx.changes.map((c) => ({ index: c.index, op: c.op, summary: c.render(fmt) })),
+    changes: ctx.changes.map((c) => ({ index: c.index, op: c.op, summary: c.render(fmt3) })),
     warnings,
     lints
   };
@@ -15470,12 +15698,12 @@ function exportRotation(rot, origin, rescale, rules, path, lossy) {
     out["y"] = round4(rot[1]);
     out["z"] = round4(rot[2]);
   } else {
-    let axis = axes[0];
+    let axis2 = axes[0];
     if (axes.length > 1) {
-      axis = axes.reduce((best, i) => Math.abs(rot[i]) > Math.abs(rot[best]) ? i : best, axes[0]);
+      axis2 = axes.reduce((best, i) => Math.abs(rot[i]) > Math.abs(rot[best]) ? i : best, axes[0]);
       lossy.note("rotation_multi_axis", "this Java version allows one rotation axis; only the dominant axis was kept (1.21.11+ supports several)", `"${path}" [${rot.join(", ")}]`);
     }
-    let angle = rot[axis];
+    let angle = rot[axis2];
     if (!rules.multiAxis) {
       let fixed = rules.angleStep === null ? Math.abs(angle) : Math.round(Math.abs(angle) / rules.angleStep) * rules.angleStep;
       if (rules.maxAngle !== null)
@@ -15487,7 +15715,7 @@ function exportRotation(rot, origin, rescale, rules, path, lossy) {
       }
     }
     out["angle"] = round4(angle);
-    out["axis"] = AXES[axis];
+    out["axis"] = AXES[axis2];
   }
   out["origin"] = origin.map(round4);
   if (rescale)
@@ -15712,8 +15940,8 @@ function importTextures(doc, raw, files, resW, resH, lossy) {
     const link = links2.get(key);
     if (!link.startsWith("#"))
       continue;
-    const target2 = resolve3(key);
-    const idx = byLink.get(target2) ?? index.get(target2.replace(/^#/, ""));
+    const target3 = resolve3(key);
+    const idx = byLink.get(target3) ?? index.get(target3.replace(/^#/, ""));
     if (idx !== void 0)
       index.set(key, idx);
   }
@@ -15751,10 +15979,10 @@ function importElement(raw, i, resW, resH, refToIndex) {
     if (rot["rescale"] === true)
       spec.rescale = true;
     if (typeof rot["axis"] === "string" && typeof rot["angle"] === "number") {
-      const axis = AXES.indexOf(rot["axis"]);
-      if (axis >= 0) {
+      const axis2 = AXES.indexOf(rot["axis"]);
+      if (axis2 >= 0) {
         const r = [0, 0, 0];
-        r[axis] = rot["angle"];
+        r[axis2] = rot["angle"];
         spec.rotation = r;
       }
     } else if (typeof rot["axis"] !== "string" && (rot["x"] || rot["y"] || rot["z"])) {
@@ -15797,7 +16025,7 @@ function exportBedrock(doc, opts) {
   const raw = opts.identifier ?? (modelId || doc.name || "unknown");
   const identifier = /^geometry\./.test(raw) ? raw : "geometry." + (opts.identifier ? raw : raw.replace(/[^\w.\-]/g, "_"));
   const taken = /* @__PURE__ */ new Set();
-  const nameOf = /* @__PURE__ */ new Map();
+  const nameOf2 = /* @__PURE__ */ new Map();
   const unique = (name, uuid2) => {
     let out = name;
     for (let i = 2; taken.has(out.toLowerCase()); i++)
@@ -15805,7 +16033,7 @@ function exportBedrock(doc, opts) {
     taken.add(out.toLowerCase());
     if (out !== name)
       lossy.note("bone_renamed", "bone names must be unique; duplicates were renamed", `"${name}" -> "${out}"`);
-    nameOf.set(uuid2, out);
+    nameOf2.set(uuid2, out);
     return out;
   };
   const looseRoots = doc.roots().map((u) => doc.getNode(u)).filter((n) => n.kind !== "group");
@@ -15859,7 +16087,7 @@ function exportBedrock(doc, opts) {
     const gd = g.data;
     const name = unique(g.name, g.uuid);
     const bone = { name };
-    const parent = g.parent ? nameOf.get(g.parent) : void 0;
+    const parent = g.parent ? nameOf2.get(g.parent) : void 0;
     if (parent)
       bone["parent"] = parent;
     bone["pivot"] = [neg(gd.origin[0]), gd.origin[1], gd.origin[2]].map(round4);
@@ -16319,9 +16547,9 @@ function compileKeyframe(kf, list) {
   }
   return points.length <= 1 ? points[0] : points;
 }
-function calcNumeric(kf, axis, dataPoint, onMolang) {
-  const i = dataPoint ? bbClamp(dataPoint, 0, kf.data_points.length - 1) : 0;
-  const raw = kf.data_points[i]?.[["x", "y", "z"][axis]];
+function calcNumeric(kf, axis2, dataPoint2, onMolang) {
+  const i = dataPoint2 ? bbClamp(dataPoint2, 0, kf.data_points.length - 1) : 0;
+  const raw = kf.data_points[i]?.[["x", "y", "z"][axis2]];
   if (raw === void 0 || raw.trim() === "")
     return 0;
   const n = Number(raw);
@@ -16330,51 +16558,8 @@ function calcNumeric(kf, axis, dataPoint, onMolang) {
   onMolang();
   return 0;
 }
-var bez = (t, p0, p1, p2, p3) => {
-  const k = 1 - t;
-  return k * k * k * p0 + 3 * k * k * t * p1 + 3 * (1 - t) * t * t * p2 + t * t * t * p3;
-};
-function bezierLerp(before, after, axis, alpha, onMolang) {
-  const handle = (kf, v) => kf.interpolation !== "bezier" ? 0 : v[axis] || 0;
-  const vb = calcNumeric(before, axis, 1, onMolang);
-  const va = calcNumeric(after, axis, 0, onMolang);
-  const gap = after.time - before.time;
-  const thb = bbClamp(handle(before, before.bezier_right_time), 0, gap);
-  const tha = bbClamp(handle(after, after.bezier_left_time), -gap, 0);
-  const p = [
-    [before.time, vb],
-    [before.time + thb, vb + handle(before, before.bezier_right_value)],
-    [after.time + tha, va + handle(after, after.bezier_left_value)],
-    [after.time, va]
-  ];
-  const time3 = before.time + (after.time - before.time) * alpha;
-  const pts = [];
-  for (let d = 0; d <= 200; d++) {
-    const t = d / 200;
-    pts.push({ x: bez(t, p[0][0], p[1][0], p[2][0], p[3][0]), y: bez(t, p[0][1], p[1][1], p[2][1], p[3][1]) });
-  }
-  let closest = pts[0];
-  let diffMin = Infinity;
-  for (const q of pts) {
-    const diff = Math.abs(q.x - time3);
-    if (diff < diffMin) {
-      diffMin = diff;
-      closest = q;
-    }
-  }
-  let second = pts[0];
-  diffMin = Infinity;
-  for (const q of pts) {
-    if (q === closest)
-      continue;
-    const diff = Math.abs(q.x - time3);
-    if (diff < diffMin) {
-      diffMin = diff;
-      second = q;
-    }
-  }
-  const m = bbClamp((time3 - closest.x) / (second.x - closest.x), 0, 1);
-  return closest.y + (second.y - closest.y) * m;
+function bezierLerp(before, after, axis2, alpha, onMolang) {
+  return bezierLerpWith(before, after, axis2, alpha, (kf, ax, dp) => calcNumeric(kf, ax, dp, onMolang));
 }
 function bakeBezier(anim, channel, kf, next, channelTag, timecode, onMolang) {
   const interval = 1 / anim.snapping;
@@ -16382,7 +16567,7 @@ function bakeBezier(anim, channel, kf, next, channelTag, timecode, onMolang) {
   for (let time3 = kf.time + interval; time3 < next.time + interval / 2; time3 += interval) {
     const itc = timecodeString(time3, anim.snapping);
     const lerp = (time3 - kf.time) / (next.time - kf.time);
-    const value = [0, 1, 2].map((axis) => bezierLerp(kf, next, axis, lerp, onMolang));
+    const value = [0, 1, 2].map((axis2) => bezierLerp(kf, next, axis2, lerp, onMolang));
     if (channel === "position" || channel === "rotation")
       value[0] = -value[0];
     if (channel === "rotation")
@@ -16400,9 +16585,9 @@ function bakeBezier(anim, channel, kf, next, channelTag, timecode, onMolang) {
       return;
     let maxDiff = 0;
     let irrelevant = true;
-    for (let axis = 0; axis < value.length; axis++) {
-      const val = value[axis];
-      const diff = Math.abs(Number(last[axis]) - val - (val - nextValue[axis]));
+    for (let axis2 = 0; axis2 < value.length; axis2++) {
+      const val = value[axis2];
+      const diff = Math.abs(Number(last[axis2]) - val - (val - nextValue[axis2]));
       maxDiff = Math.max(maxDiff, diff);
       if (!(diff < threshold)) {
         irrelevant = false;
@@ -16475,8 +16660,8 @@ function compileAnimation(doc, anim, lossy) {
         const list = a.channels.get(channel);
         list.sort((x, y) => x.time - y.time);
         for (const kf of list) {
-          const target2 = tag[out] ??= {};
-          target2[timecodeString(kf.time, anim.snapping)] = compileKeyframe(kf, list);
+          const target3 = tag[out] ??= {};
+          target3[timecodeString(kf.time, anim.snapping)] = compileKeyframe(kf, list);
         }
       }
       continue;
@@ -16511,9 +16696,9 @@ function compileAnimation(doc, anim, lossy) {
       sorted.forEach((kf, i) => {
         const timecode = timecodeString(kf.time, anim.snapping);
         channelTag[timecode] = compileKeyframe(kf, stored);
-        const compiled = channelTag[timecode];
-        if (a.rotation_global && channel === "rotation" && Array.isArray(compiled) && compiled.every((v) => v === 0))
-          compiled[2] = 0.01;
+        const compiled2 = channelTag[timecode];
+        if (a.rotation_global && channel === "rotation" && Array.isArray(compiled2) && compiled2.every((v) => v === 0))
+          compiled2[2] = 0.01;
         const next = sorted[i + 1];
         if (next && (kf.interpolation === "bezier" || next.interpolation === "bezier")) {
           bakeBezier(anim, channel, kf, next, channelTag, timecode, onMolang(name, channel));
@@ -16696,7 +16881,7 @@ function readAnimation(doc, key, a, opts, lossy, legacy) {
     if (!Number.isNaN(n))
       length = typeof a["animation_length"] === "number" ? bbClamp(n, 0, 1e4) : n;
   }
-  const animators = {};
+  const animators2 = {};
   const times = [];
   if (isRecord(a["bones"])) {
     for (const [boneName, b] of Object.entries(a["bones"])) {
@@ -16705,7 +16890,7 @@ function readAnimation(doc, key, a, opts, lossy, legacy) {
       if (!group)
         lossy.note("bone_not_in_model", "bones missing from the model keep their keyframes under a new animator (as in Blockbench) and do not play until a group with that name exists", `${where2} "${boneName}"`);
       const uuid2 = group ? group.uuid : newUuid();
-      const channels = /* @__PURE__ */ new Map();
+      const channels2 = /* @__PURE__ */ new Map();
       let rotationGlobal = false;
       if (isRecord(b)) {
         for (const [channel, value] of Object.entries(b)) {
@@ -16714,8 +16899,8 @@ function readAnimation(doc, key, a, opts, lossy, legacy) {
               lossy.note("unsupported_channel", "bone entries other than rotation, position, scale and relative_to are ignored", `${where2} ${boneName}.${channel}`);
             continue;
           }
-          const list = channels.get(channel) ?? [];
-          channels.set(channel, list);
+          const list = channels2.get(channel) ?? [];
+          channels2.set(channel, list);
           if (typeof value === "string" || typeof value === "number" || Array.isArray(value)) {
             list.push(makeKeyframe(channel, 0, void 0, !Array.isArray(value), keyframeDataPoints(value, channel)));
           } else if (isRecord(value) && value["post"]) {
@@ -16738,16 +16923,16 @@ function readAnimation(doc, key, a, opts, lossy, legacy) {
       }
       const keyframes = [];
       for (const channel of BONE_CHANNELS)
-        for (const kf of channels.get(channel) ?? []) {
+        for (const kf of channels2.get(channel) ?? []) {
           times.push(kf.time);
           keyframes.push(keyframeJson(kf, legacy));
         }
       const animator = { name: boneName, type: "bone", rotation_global: rotationGlobal };
       if (keyframes.length)
         animator["keyframes"] = keyframes;
-      if (animators[uuid2])
+      if (animators2[uuid2])
         lossy.note("bone_name_collision", "bone names match groups case-insensitively; a later entry replaced an earlier one", `${where2} "${boneName}"`);
-      animators[uuid2] = animator;
+      animators2[uuid2] = animator;
     }
   }
   const effectLists = new Map(EFFECT_CHANNELS.map((c) => [c, []]));
@@ -16777,7 +16962,7 @@ function readAnimation(doc, key, a, opts, lossy, legacy) {
   }
   const effects = EFFECT_CHANNELS.flatMap((c) => effectLists.get(c).map((kf) => keyframeJson(kf, false)));
   if (effects.length)
-    animators["effects"] = { name: "Effects", type: "effect", keyframes: effects };
+    animators2["effects"] = { name: "Effects", type: "effect", keyframes: effects };
   for (const k of Object.keys(a)) {
     if (!KNOWN_ANIMATION_KEYS.has(k))
       lossy.note("animation_field_ignored", "animation fields Blockbench does not read are dropped", `${where2} "${k}"`);
@@ -16801,8 +16986,8 @@ function readAnimation(doc, key, a, opts, lossy, legacy) {
     start_delay: molang(a["start_delay"]),
     loop_delay: molang(a["loop_delay"])
   };
-  if (Object.keys(animators).length)
-    out["animators"] = animators;
+  if (Object.keys(animators2).length)
+    out["animators"] = animators2;
   return out;
 }
 var KNOWN_ANIMATION_KEYS = /* @__PURE__ */ new Set([
@@ -16872,19 +17057,1195 @@ function importBedrockAnimation(json, doc, opts = {}) {
   return { doc: out, lossy: lossy.steps(), animations: names, replaced };
 }
 
+// packages/core/dist/animate/molang-eval.js
+var TOKEN = /\s*(?:(\d+\.?\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?)f?|([a-z_][a-z0-9_.]*)|(&&|\|\||==|!=|<=|>=|\?\?|[-+*/<>!?:(),;=])|('[^']*'))/iy;
+var ParseError = class extends Error {
+};
+function tokenize(src) {
+  const out = [];
+  TOKEN.lastIndex = 0;
+  let pos = 0;
+  while (pos < src.length) {
+    if (/^\s*$/.test(src.slice(pos)))
+      break;
+    TOKEN.lastIndex = pos;
+    const m = TOKEN.exec(src);
+    if (!m)
+      throw new ParseError(`unexpected "${src.slice(pos).trim().slice(0, 12)}"`);
+    out.push(m[1] !== void 0 ? `#${m[1]}` : m[2] !== void 0 ? m[2].toLowerCase() : m[3] ?? m[4]);
+    pos = TOKEN.lastIndex;
+  }
+  return out;
+}
+var Parser = class _Parser {
+  t;
+  i = 0;
+  constructor(t) {
+    this.t = t;
+  }
+  program() {
+    const out = [];
+    while (this.i < this.t.length) {
+      if (this.eat(";"))
+        continue;
+      if (this.peek() === "return") {
+        this.i++;
+        out.push({ k: "ret", e: this.expr() });
+      } else if (this.isIdent(this.peek()) && this.t[this.i + 1] === "=") {
+        const name = this.t[this.i];
+        this.i += 2;
+        out.push({ k: "set", name: alias(name), e: this.expr() });
+      } else
+        out.push({ k: "expr", e: this.expr() });
+      if (this.i < this.t.length && !this.eat(";"))
+        throw new ParseError(`unexpected "${this.peek()}"`);
+    }
+    return out;
+  }
+  peek() {
+    return this.t[this.i];
+  }
+  eat(tok) {
+    if (this.t[this.i] === tok) {
+      this.i++;
+      return true;
+    }
+    return false;
+  }
+  isIdent(tok) {
+    return tok !== void 0 && /^[a-z_]/.test(tok);
+  }
+  expr() {
+    const c = this.binary(0);
+    if (this.eat("?")) {
+      const a = this.expr();
+      const b = this.eat(":") ? this.expr() : null;
+      return { k: "cond", c, a, b };
+    }
+    return c;
+  }
+  static LEVELS = [["??"], ["||"], ["&&"], ["==", "!="], ["<", "<=", ">", ">="], ["+", "-"], ["*", "/"]];
+  binary(level) {
+    if (level >= _Parser.LEVELS.length)
+      return this.unary();
+    let a = this.binary(level + 1);
+    for (; ; ) {
+      const op = this.peek();
+      if (op === void 0 || !_Parser.LEVELS[level].includes(op))
+        return a;
+      this.i++;
+      a = { k: "bin", op, a, b: this.binary(level + 1) };
+    }
+  }
+  unary() {
+    const op = this.peek();
+    if (op === "-" || op === "!" || op === "+") {
+      this.i++;
+      return { k: "un", op, a: this.unary() };
+    }
+    return this.primary();
+  }
+  primary() {
+    const tok = this.t[this.i++];
+    if (tok === void 0)
+      throw new ParseError("unexpected end");
+    if (tok.startsWith("#"))
+      return { k: "num", v: Number(tok.slice(1)) };
+    if (tok.startsWith("'"))
+      return { k: "num", v: 0 };
+    if (tok === "(") {
+      const e = this.expr();
+      if (!this.eat(")"))
+        throw new ParseError('missing ")"');
+      return e;
+    }
+    if (this.isIdent(tok)) {
+      if (this.eat("(")) {
+        const args = [];
+        if (!this.eat(")")) {
+          do
+            args.push(this.expr());
+          while (this.eat(","));
+          if (!this.eat(")"))
+            throw new ParseError('missing ")"');
+        }
+        return { k: "call", name: alias(tok), args };
+      }
+      return { k: "id", name: alias(tok) };
+    }
+    throw new ParseError(`unexpected "${tok}"`);
+  }
+};
+function alias(name) {
+  return name.replace(/^q\./, "query.").replace(/^v\./, "variable.").replace(/^t\./, "temp.").replace(/^c\./, "context.");
+}
+var DEG2 = Math.PI / 180;
+var MATH = {
+  "math.abs": Math.abs,
+  "math.acos": (x) => Math.acos(x) / DEG2,
+  "math.asin": (x) => Math.asin(x) / DEG2,
+  "math.atan": (x) => Math.atan(x) / DEG2,
+  "math.atan2": (y, x) => Math.atan2(y, x) / DEG2,
+  "math.ceil": Math.ceil,
+  "math.clamp": (x, lo, hi) => Math.min(Math.max(x, lo), hi),
+  "math.cos": (x) => Math.cos(x * DEG2),
+  "math.sin": (x) => Math.sin(x * DEG2),
+  "math.exp": Math.exp,
+  "math.floor": Math.floor,
+  "math.hermite_blend": (x) => 3 * x * x - 2 * x * x * x,
+  "math.lerp": (a, b, t) => a + (b - a) * t,
+  "math.lerprotate": (a, b, t) => {
+    const d = ((b - a) % 360 + 540) % 360 - 180;
+    return a + d * t;
+  },
+  "math.ln": Math.log,
+  "math.max": Math.max,
+  "math.min": Math.min,
+  "math.min_angle": (x) => ((x + 180) % 360 + 360) % 360 - 180,
+  "math.mod": (a, b) => a % b,
+  "math.pow": Math.pow,
+  "math.round": Math.round,
+  "math.sqrt": Math.sqrt,
+  "math.trunc": Math.trunc
+};
+function run(stmts, ctx, notes) {
+  const vars = /* @__PURE__ */ new Map();
+  const ev = (n) => {
+    switch (n.k) {
+      case "num":
+        return n.v;
+      case "id": {
+        const name = n.name;
+        if (name === "query.anim_time")
+          return ctx.anim_time;
+        if (name === "query.life_time")
+          return ctx.life_time;
+        if (name === "math.pi")
+          return Math.PI;
+        if (name === "true")
+          return 1;
+        if (name === "false" || name === "this")
+          return 0;
+        const v = vars.get(name);
+        if (v !== void 0)
+          return v;
+        notes?.add(name);
+        return 0;
+      }
+      case "call": {
+        const f = MATH[n.name];
+        if (!f) {
+          notes?.add(n.name + "()");
+          return 0;
+        }
+        return f(...n.args.map(ev));
+      }
+      case "un": {
+        const a = ev(n.a);
+        return n.op === "-" ? -a : n.op === "!" ? a ? 0 : 1 : a;
+      }
+      case "bin": {
+        if (n.op === "&&")
+          return ev(n.a) && ev(n.b) ? 1 : 0;
+        if (n.op === "||")
+          return ev(n.a) || ev(n.b) ? 1 : 0;
+        if (n.op === "??") {
+          const a2 = ev(n.a);
+          return a2 !== 0 ? a2 : ev(n.b);
+        }
+        const a = ev(n.a), b = ev(n.b);
+        switch (n.op) {
+          case "+":
+            return a + b;
+          case "-":
+            return a - b;
+          case "*":
+            return a * b;
+          case "/":
+            return a / b;
+          case "<":
+            return a < b ? 1 : 0;
+          case "<=":
+            return a <= b ? 1 : 0;
+          case ">":
+            return a > b ? 1 : 0;
+          case ">=":
+            return a >= b ? 1 : 0;
+          case "==":
+            return a === b ? 1 : 0;
+          default:
+            return a !== b ? 1 : 0;
+        }
+      }
+      case "cond":
+        return ev(n.c) ? ev(n.a) : n.b ? ev(n.b) : 0;
+    }
+  };
+  if (stmts.length === 1 && stmts[0].k === "expr")
+    return ev(stmts[0].e);
+  for (const s of stmts) {
+    if (s.k === "ret")
+      return ev(s.e);
+    if (s.k === "set")
+      vars.set(s.name, ev(s.e));
+    else
+      ev(s.e);
+  }
+  return 0;
+}
+var compiled = /* @__PURE__ */ new Map();
+var MAX_CACHE = 2e3;
+var MAX_SCRIPT = 4e3;
+function checkMolang(src) {
+  const c = compile2(src);
+  return c instanceof ParseError ? c.message : null;
+}
+function compile2(src) {
+  let c = compiled.get(src);
+  if (c)
+    return c;
+  try {
+    c = new Parser(tokenize(src)).program();
+  } catch (e) {
+    c = e instanceof ParseError ? e : new ParseError(e instanceof Error ? e.message : String(e));
+  }
+  if (compiled.size >= MAX_CACHE)
+    compiled.clear();
+  compiled.set(src, c);
+  return c;
+}
+function evalMolang(src, ctx, notes) {
+  if (src === void 0)
+    return 0;
+  const s = src.trim();
+  if (!s)
+    return 0;
+  const n = Number(s);
+  if (Number.isFinite(n))
+    return n;
+  const short = s.length > 40 ? s.slice(0, 37) + "..." : s;
+  if (s.length > MAX_SCRIPT) {
+    notes?.add(`too long "${short}"`);
+    return 0;
+  }
+  const c = compile2(s.replace(/\r?\n/g, " "));
+  if (c instanceof ParseError) {
+    notes?.add(`unparsable "${short}"`);
+    return 0;
+  }
+  let v;
+  try {
+    v = run(c, ctx, notes);
+  } catch {
+    notes?.add(`too deep "${short}"`);
+    return 0;
+  }
+  return Number.isFinite(v) ? v : 0;
+}
+
+// packages/core/dist/animate/pose.js
+var EPSILON = 1 / 1200;
+var AXES2 = ["x", "y", "z"];
+function animationId(uuid2) {
+  return typeof uuid2 === "string" ? "#" + uuid2.replace(/-/g, "").slice(0, 8).toLowerCase() : "#?";
+}
+function shortName(name) {
+  const i = name.lastIndexOf(".");
+  return i >= 0 ? name.slice(i + 1) : name;
+}
+function findAnimationIndex(raws, ref) {
+  const entries = raws.map((r, i) => ({ i, rec: isRecord(r) ? r : null })).filter((e) => e.rec !== null);
+  const nameOf2 = (rec) => typeof rec["name"] === "string" ? rec["name"] : "";
+  const pick2 = (hits, what) => {
+    if (hits.length === 1)
+      return hits[0].i;
+    if (hits.length > 1) {
+      throw new BbmcpError("AMBIGUOUS", `${hits.length} animations ${what}.`, {
+        hint: "Address one by its id.",
+        candidates: hits.map((h) => `${animationId(h.rec["uuid"])} (${nameOf2(h.rec)})`)
+      });
+    }
+    return void 0;
+  };
+  const a = ref.trim();
+  const exact = pick2(entries.filter((e) => nameOf2(e.rec) === a), `are named "${a}"`);
+  if (exact !== void 0)
+    return exact;
+  if (!a.startsWith("#")) {
+    const bySuffix = pick2(entries.filter((e) => shortName(nameOf2(e.rec)) === a), `end with ".${a}"`);
+    if (bySuffix !== void 0)
+      return bySuffix;
+  }
+  const key = a.replace(/^#/, "").replace(/-/g, "").toLowerCase();
+  if (key.length >= 8 && /^[0-9a-f]+$/.test(key)) {
+    const byId = pick2(entries.filter((e) => typeof e.rec["uuid"] === "string" && e.rec["uuid"].replace(/-/g, "").toLowerCase().startsWith(key)), `have the id "${a}"`);
+    if (byId !== void 0)
+      return byId;
+  }
+  const names = entries.map((e) => nameOf2(e.rec));
+  throw new BbmcpError("NOT_FOUND", `No animation "${a}" in the model.`, {
+    hint: names.length ? `Animations: ${names.slice(0, 20).join(", ")}.` : 'The model has no animations; create one with animation_edit {op:"create_animation"}.',
+    candidates: nearestNames(a, [...names, ...names.map(shortName)])
+  });
+}
+function resolveAnimation(doc, ref) {
+  const raws = rawAnimations(doc);
+  const i = findAnimationIndex(raws, ref);
+  return loadAnimation(doc, raws[i], i, usesLegacyKeyframes(doc));
+}
+function getLerp(a, b, axis2, amount, calc) {
+  const thisDp = a.data_points.length > 1 && a.time < b.time ? 1 : 0;
+  const otherDp = b.data_points.length > 1 && a.time > b.time ? 1 : 0;
+  const v = calc(a, axis2, thisDp);
+  return v + (calc(b, axis2, otherDp) - v) * amount;
+}
+function catmullRom(t, p0, p1, p2, p3) {
+  const v0 = (p2 - p0) * 0.5;
+  const v1 = (p3 - p1) * 0.5;
+  const t2 = t * t;
+  const t3 = t * t2;
+  return (2 * p1 - 2 * p2 + v0 + v1) * t3 + (-3 * p1 + 3 * p2 - 2 * v0 - v1) * t2 + v0 * t + p1;
+}
+function splineY(ys, t) {
+  const n = ys.length;
+  const p = (n - 1) * t;
+  const i = Math.floor(p);
+  const w = p - i;
+  const at = (k) => ys[Math.max(0, Math.min(n - 1, k))];
+  return catmullRom(w, at(i === 0 ? i : i - 1), at(i), at(i > n - 2 ? n - 1 : i + 1), at(i > n - 3 ? n - 1 : i + 2));
+}
+function catmullromLerp(bp, b, a, ap, axis2, alpha, calc) {
+  const ys = [];
+  if (bp && b.data_points.length === 1)
+    ys.push(calc(bp, axis2, 1));
+  ys.push(calc(b, axis2, 1));
+  ys.push(calc(a, axis2, 0));
+  if (ap && a.data_points.length === 1)
+    ys.push(calc(ap, axis2, 0));
+  return splineY(ys, (alpha + (bp ? 1 : 0)) / (ys.length - 1));
+}
+function interpolateChannel(list, t, loop, calc) {
+  let before;
+  let after;
+  for (const kf2 of list) {
+    if (kf2.time < t) {
+      if (!before || kf2.time > before.time)
+        before = kf2;
+    } else if (!after || kf2.time < after.time)
+      after = kf2;
+  }
+  let result3;
+  if (before && Math.abs(before.time - t) < EPSILON)
+    result3 = before;
+  else if (after && Math.abs(after.time - t) < EPSILON)
+    result3 = after;
+  else if (before && before.interpolation === "step")
+    result3 = before;
+  else if (before && !after)
+    result3 = before;
+  else if (after && !before)
+    result3 = after;
+  else if (before && after) {
+    const alpha = (t - before.time) / (after.time - before.time);
+    const b = before, a = after;
+    if (b.interpolation === "linear" && (a.interpolation === "linear" || a.interpolation === "step")) {
+      return [0, 1, 2].map((axis2) => getLerp(b, a, axis2, alpha, calc));
+    }
+    if (b.interpolation === "catmullrom" || a.interpolation === "catmullrom") {
+      const sorted = list.slice().sort((x, y) => x.time - y.time);
+      const i = sorted.indexOf(b);
+      let bp = sorted[i - 1];
+      let ap = sorted[i + 2];
+      if (loop === "loop" && sorted.length >= 3) {
+        bp ??= sorted[sorted.length - 2];
+        ap ??= sorted[1];
+      }
+      return [0, 1, 2].map((axis2) => catmullromLerp(bp, b, a, ap, axis2, alpha, calc));
+    }
+    if (b.interpolation === "bezier" || a.interpolation === "bezier") {
+      return [0, 1, 2].map((axis2) => bezierLerpWith(b, a, axis2, alpha, calc));
+    }
+    return null;
+  }
+  if (!result3)
+    return null;
+  const kf = result3;
+  const dp = kf.time > t || Math.abs(kf.time - t) < EPSILON ? 0 : kf.data_points.length - 1;
+  return [0, 1, 2].map((axis2) => calc(kf, axis2, dp));
+}
+function animationTime(anim, T) {
+  if (!anim.length || anim.loop === "once")
+    return T;
+  if (anim.loop === "loop")
+    return (T - 1e-3) % anim.length + 1e-3;
+  return Math.min(T, anim.length);
+}
+function evaluatePose(doc, anim, T) {
+  const notes = /* @__PURE__ */ new Set();
+  const out = { pose: /* @__PURE__ */ new Map(), animTime: animationTime(anim, T), ended: false, notes: [] };
+  if (anim.loop === "once" && T > anim.length && anim.length) {
+    out.ended = true;
+    out.notes.push(`"${anim.name}" plays once and is over at ${round(T)} s: rest pose`);
+    return out;
+  }
+  const molang = /* @__PURE__ */ new Set();
+  const ctx = { anim_time: out.animTime, life_time: T };
+  const calc = (kf, axis2, dataPoint2) => {
+    const i = dataPoint2 ? Math.max(0, Math.min(dataPoint2, kf.data_points.length - 1)) : 0;
+    return evalMolang(kf.data_points[i]?.[AXES2[axis2]], ctx, molang);
+  };
+  const weight = anim.blend_weight ? Math.max(0, evalMolang(anim.blend_weight, ctx, molang)) : 1;
+  let skipped = 0;
+  let quaternion = 0;
+  for (const a of anim.animators) {
+    if (a.type !== "bone") {
+      if (a.type !== "effect" && [...a.channels.values()].some((l) => l.length))
+        skipped++;
+      continue;
+    }
+    if (!a.group || !doc.has(a.group))
+      continue;
+    const rot = interpolateChannel(a.channels.get("rotation") ?? [], out.animTime, anim.loop, calc);
+    const pos = interpolateChannel(a.channels.get("position") ?? [], out.animTime, anim.loop, calc);
+    const scl = interpolateChannel(a.channels.get("scale") ?? [], out.animTime, anim.loop, calc);
+    if (!rot && !pos && !scl && !a.rotation_global)
+      continue;
+    if (rot && a.quaternion_interpolation && doc.format === "free")
+      quaternion++;
+    out.pose.set(a.group, {
+      rotation: rot ? [rot[0] * weight, rot[1] * weight, rot[2] * weight] : [0, 0, 0],
+      position: pos ? [pos[0] * weight, pos[1] * weight, pos[2] * weight] : [0, 0, 0],
+      scale: scl ? scl.map((v) => 1 + (v - 1) * weight || 1e-5) : [1, 1, 1],
+      global: a.rotation_global
+    });
+  }
+  if (!doc.boneRig)
+    notes.add(`${doc.format} has no bone rig: groups are not posed`);
+  if (skipped)
+    notes.add(`${skipped} animator(s) of null objects, locators or armature bones are not previewed`);
+  if (quaternion)
+    notes.add(`${quaternion} bone(s) use quaternion interpolation; previewed with Euler interpolation`);
+  if (molang.size)
+    notes.add(`Molang evaluated as 0: ${[...molang].slice(0, 5).join(", ")}${molang.size > 5 ? ", ..." : ""}`);
+  out.notes = [...notes];
+  return out;
+}
+function poseFrames(doc, animation, times) {
+  const anim = resolveAnimation(doc, animation);
+  const notes = /* @__PURE__ */ new Set();
+  const frames = times.map((time3) => {
+    const r = evaluatePose(doc, anim, time3);
+    for (const n of r.notes)
+      notes.add(n);
+    return { time: time3, doc: doc.posed(r.pose), pose: r.pose, label: `${round(time3)}s` };
+  });
+  return { animation: anim, frames, notes: [...notes] };
+}
+function previewTimes(anim, count = 4) {
+  const L = anim.length;
+  if (!(L > 0))
+    return [0];
+  const out = [];
+  const steps = anim.loop === "loop" ? count : count - 1;
+  for (let i = 0; i < count; i++)
+    out.push(round(L * i / steps));
+  return out;
+}
+function round(n) {
+  const r = Math.round(n * 1e4) / 1e4;
+  return Object.is(r, -0) ? 0 : r;
+}
+
+// packages/core/dist/animate/tracks.js
+var MAX_TRACKS_CHARS = 2e4;
+function shownName(name) {
+  return name.length > 80 ? `${name.slice(0, 77)}...` : name;
+}
+function fmt(n) {
+  const r = Math.round(n * 1e4) / 1e4;
+  return String(Object.is(r, -0) ? 0 : r);
+}
+function axis(v) {
+  if (v === void 0 || v.trim() === "")
+    return "0";
+  const n = Number(v);
+  return Number.isFinite(n) ? fmt(n) : JSON.stringify(v.length > 120 ? v.slice(0, 117) + "..." : v);
+}
+function point(p, uniform) {
+  const x = axis(p?.x), y = axis(p?.y), z = axis(p?.z);
+  return uniform && x === y && x === z ? x : `[${x},${y},${z}]`;
+}
+function keyframeText(kf, showInterp) {
+  const uniform = kf.channel === "scale" && kf.uniform === true;
+  const value = kf.data_points.map((p) => point(p, uniform)).join(">");
+  return `${fmt(kf.time)} ${value}${showInterp && kf.interpolation !== "linear" ? ` ${kf.interpolation}` : ""}`;
+}
+function formatTracks(doc, anim) {
+  const lines = [];
+  for (const a of anim.animators) {
+    if (a.type !== "bone") {
+      const n = animatorKeyframes(a).length;
+      if (n)
+        lines.push(`${a.type === "effect" ? "effects" : `${a.type} ${shownName(a.name ?? a.key)}`}: ${n} keyframe(s)`);
+      continue;
+    }
+    const label2 = a.group && doc.has(a.group) ? shownName(doc.getNode(a.group).name) : `${shownName(a.name ?? a.key)} (not in the model)`;
+    for (const [channel, list] of a.channels) {
+      if (!list.length)
+        continue;
+      const sorted = list.slice().sort((x, y) => x.time - y.time);
+      const kinds = new Set(sorted.map((k) => k.interpolation));
+      const shared = kinds.size === 1 ? [...kinds][0] : void 0;
+      const head = `${label2} ${channel}${shared && shared !== "linear" ? ` ${shared}` : ""}${a.rotation_global && channel === "rotation" ? " (global)" : ""}`;
+      lines.push(`${head}: ${sorted.map((k) => keyframeText(k, shared === void 0)).join(", ")}`);
+    }
+  }
+  return lines;
+}
+function tracksText(doc, anim) {
+  const lines = formatTracks(doc, anim);
+  let size = 0;
+  const out = [];
+  for (const [i, l] of lines.entries()) {
+    size += l.length + 1;
+    if (out.length && size > MAX_TRACKS_CHARS) {
+      out.push(`(+${lines.length - i} more channels)`);
+      break;
+    }
+    out.push(l);
+  }
+  return out.join("\n");
+}
+function infoOf(doc, anim, withTracks) {
+  let keyframes = 0;
+  let bones = 0;
+  for (const a of anim.animators) {
+    const n = animatorKeyframes(a).length;
+    keyframes += n;
+    if (a.type === "bone" && n > 0)
+      bones++;
+  }
+  const info = { name: anim.name, loop: anim.loop, length: Math.round(anim.length * 1e4) / 1e4, keyframes, bones };
+  if (withTracks)
+    info.tracks = tracksText(doc, anim);
+  return info;
+}
+function animationInfos(doc, withTracks, max = Infinity) {
+  const legacy = usesLegacyKeyframes(doc);
+  const out = [];
+  for (const [i, raw] of rawAnimations(doc).entries()) {
+    if (out.length >= max)
+      break;
+    if (isRecord(raw))
+      out.push(infoOf(doc, loadAnimation(doc, raw, i, legacy), withTracks));
+  }
+  return out;
+}
+function animationInfo(doc, uuid2, withTracks) {
+  const raws = rawAnimations(doc);
+  const i = raws.findIndex((r) => isRecord(r) && r["uuid"] === uuid2);
+  return infoOf(doc, loadAnimation(doc, raws[i], i, usesLegacyKeyframes(doc)), withTracks);
+}
+
+// packages/core/dist/animate/ops.js
+var SAME_TIME = 1e-4;
+var NO_ANIMATION_FORMATS = /* @__PURE__ */ new Set(["java_block", "bedrock_block", "image"]);
+function notice(ctx, message) {
+  ctx.notices.push({ rule: "anim.adjusted", severity: "warning", message });
+}
+function recordAt(ctx, i) {
+  return ctx.list[i];
+}
+function nameOf(rec) {
+  return typeof rec["name"] === "string" ? rec["name"] : "";
+}
+function uuidOf(rec) {
+  if (typeof rec["uuid"] !== "string" || !rec["uuid"])
+    rec["uuid"] = newUuid();
+  return rec["uuid"];
+}
+function target(ctx, ref) {
+  const wanted = ref ?? ctx.defaultRef;
+  if (wanted !== void 0)
+    return recordAt(ctx, findAnimationIndex(ctx.list, wanted));
+  if (ctx.lastCreated) {
+    const rec = ctx.list.find((r) => isRecord(r) && r["uuid"] === ctx.lastCreated);
+    if (rec)
+      return rec;
+  }
+  const recs = ctx.list.filter(isRecord);
+  if (recs.length === 1)
+    return recs[0];
+  throw new BbmcpError("INVALID_OP", 'Which animation? Pass "animation".', {
+    hint: recs.length ? `Animations: ${recs.map((r) => nameOf(r)).slice(0, 20).join(", ")}.` : 'Create one first with {op:"create_animation", name}.'
+  });
+}
+function snappingOf(rec) {
+  const s = typeof rec["snapping"] === "number" && Number.isFinite(rec["snapping"]) ? rec["snapping"] : DEFAULT_SNAPPING;
+  return Math.max(10, Math.min(500, s));
+}
+function snap(rec, time3) {
+  return snapTime(time3, snappingOf(rec));
+}
+function fmt2(n) {
+  const r = Math.round(n * 1e4) / 1e4;
+  return String(Object.is(r, -0) ? 0 : r);
+}
+function animators(rec) {
+  if (!isRecord(rec["animators"]))
+    rec["animators"] = {};
+  return rec["animators"];
+}
+function keyframesOf(animator) {
+  if (!Array.isArray(animator["keyframes"]))
+    animator["keyframes"] = [];
+  return animator["keyframes"];
+}
+function boneUuid(ctx, ref) {
+  let u;
+  try {
+    u = ctx.work.resolve(ref);
+  } catch (e) {
+    if (!(e instanceof BbmcpError) || e.code !== "AMBIGUOUS" || !e.candidates)
+      throw e;
+    const groups = e.candidates.map((c) => ctx.work.tryResolve(c)).filter((c) => c !== void 0 && ctx.work.getNode(c).kind === "group");
+    if (groups.length !== 1)
+      throw e;
+    u = groups[0];
+  }
+  const n = ctx.work.getNode(u);
+  if (n.kind !== "group") {
+    const parent = n.parent ? ctx.work.getNode(n.parent) : void 0;
+    throw new BbmcpError("INVALID_OP", `"${n.path}" is a ${n.type}, not a bone: animations move groups.`, {
+      hint: parent ? `Animate its group "${parent.path}".` : "Put it in a group (model_edit add_group + reparent) and animate the group.",
+      ...parent ? { candidates: [parent.path] } : {}
+    });
+  }
+  return u;
+}
+function findAnimatorKey(ctx, rec, group) {
+  const all = animators(rec);
+  let found;
+  for (const [key, value] of Object.entries(all)) {
+    const type = isRecord(value) && typeof value["type"] === "string" ? value["type"] : "bone";
+    if (key === "effects" || type !== "bone")
+      continue;
+    if (resolveBoneKey(ctx.work, key) === group)
+      found = key;
+  }
+  return found;
+}
+function ensureAnimator(ctx, rec, group) {
+  const all = animators(rec);
+  const key = findAnimatorKey(ctx, rec, group);
+  if (key !== void 0) {
+    const a = all[key];
+    if (isRecord(a))
+      return a;
+    const upgraded = { name: ctx.work.getNode(group).name, type: "bone", rotation_global: false, keyframes: Array.isArray(a) ? a : [] };
+    all[key] = upgraded;
+    return upgraded;
+  }
+  const created = { name: ctx.work.getNode(group).name, type: "bone", rotation_global: false, keyframes: [] };
+  all[group] = created;
+  return created;
+}
+function axisString(v, where2, ctx) {
+  if (typeof v === "number")
+    return mergeMolang(v);
+  const s = v.trim();
+  const n = Number(s);
+  if (s && Number.isFinite(n))
+    return s;
+  const err = checkMolang(s);
+  if (err)
+    notice(ctx, `${where2}: Molang "${s.length > 40 ? s.slice(0, 37) + "..." : s}" does not parse (${err}); previews use 0 and Blockbench may reject it.`);
+  return s;
+}
+function dataPoint(value, channel, where2, ctx) {
+  if (Array.isArray(value)) {
+    return { x: axisString(value[0], where2, ctx), y: axisString(value[1], where2, ctx), z: axisString(value[2], where2, ctx) };
+  }
+  if (channel !== "scale" && typeof value === "number" && value !== 0) {
+    notice(ctx, `${where2}: one value ${value} was applied to x, y and z.`);
+  }
+  const s = axisString(value, where2, ctx);
+  return { x: s, y: s, z: s };
+}
+function keyframeJson2(channel, time3, points, interpolation, uniform, uuid2) {
+  const out = { channel, data_points: points, uuid: uuid2 ?? newUuid(), time: time3, color: -1 };
+  if (channel === "scale")
+    out["uniform"] = uniform;
+  out["interpolation"] = interpolation;
+  return out;
+}
+function regroup(list) {
+  return ANIMATION_CHANNELS.flatMap((c) => list.filter((k) => k["channel"] === c)).concat(list.filter((k) => !ANIMATION_CHANNELS.includes(k["channel"])));
+}
+function pruneAnimators(rec) {
+  const all = animators(rec);
+  for (const [key, a] of Object.entries(all)) {
+    if (isRecord(a) && Array.isArray(a["keyframes"]) && a["keyframes"].length === 0 && !a["rotation_global"] && key !== "effects")
+      delete all[key];
+  }
+}
+function latestTime(rec) {
+  let max = 0;
+  for (const a of Object.values(animators(rec))) {
+    if (!isRecord(a) || !Array.isArray(a["keyframes"]))
+      continue;
+    for (const k of a["keyframes"])
+      if (isRecord(k) && typeof k["time"] === "number" && Number.isFinite(k["time"]))
+        max = Math.max(max, k["time"]);
+  }
+  return max;
+}
+function channels(sel) {
+  if (sel === void 0)
+    return [...ANIMATION_CHANNELS];
+  return Array.isArray(sel) ? [...new Set(sel)] : [sel];
+}
+function refs(r) {
+  return Array.isArray(r) ? r : [r];
+}
+function checkUniqueName(ctx, name, except) {
+  const clash = ctx.list.find((r) => isRecord(r) && r !== except && nameOf(r) === name);
+  if (clash) {
+    throw new BbmcpError("INVALID_OP", `An animation named "${name}" already exists.`, {
+      hint: "Edit it (ops without create_animation address it), pick another name, or delete it first."
+    });
+  }
+}
+var createAnimation = (ctx, op) => {
+  checkUniqueName(ctx, op.name);
+  let rec;
+  if (op.copy_from !== void 0) {
+    rec = JSON.parse(JSON.stringify(recordAt(ctx, findAnimationIndex(ctx.list, op.copy_from))));
+    for (const a of Object.values(animators(rec))) {
+      if (isRecord(a) && Array.isArray(a["keyframes"])) {
+        for (const k of a["keyframes"])
+          if (isRecord(k))
+            k["uuid"] = newUuid();
+      }
+    }
+    rec["selected"] = false;
+    rec["saved"] = false;
+    rec["path"] = "";
+  } else {
+    rec = {
+      uuid: "",
+      name: op.name,
+      loop: op.loop ?? "loop",
+      override: false,
+      length: 0,
+      snapping: DEFAULT_SNAPPING,
+      selected: false,
+      saved: false,
+      path: "",
+      scope: 0,
+      anim_time_update: "",
+      blend_weight: "",
+      start_delay: "",
+      loop_delay: "",
+      animators: {}
+    };
+  }
+  rec["uuid"] = newUuid();
+  rec["name"] = op.name;
+  if (op.loop !== void 0)
+    rec["loop"] = op.loop;
+  else if (rec["loop"] !== "once" && rec["loop"] !== "hold")
+    rec["loop"] = "loop";
+  if (op.length !== void 0)
+    rec["length"] = op.length;
+  if (op.snapping !== void 0)
+    rec["snapping"] = op.snapping;
+  if (op.override !== void 0)
+    rec["override"] = op.override;
+  ctx.list.push(rec);
+  const u = uuidOf(rec);
+  ctx.lastCreated = u;
+  ctx.touched.add(u);
+  if (op.length !== void 0)
+    ctx.explicitLength.add(u);
+  return `create_animation "${op.name}" (${String(rec["loop"])}${op.length !== void 0 ? `, ${fmt2(op.length)} s` : ""}, ${snappingOf(rec)} fps)${op.copy_from ? ` from "${op.copy_from}"` : ""}`;
+};
+var updateAnimation = (ctx, op) => {
+  const rec = target(ctx, op.animation);
+  const old = nameOf(rec);
+  const s = op.set;
+  const parts = [];
+  if (s.name !== void 0 && s.name !== old) {
+    checkUniqueName(ctx, s.name, rec);
+    rec["name"] = s.name;
+    parts.push(`name "${s.name}"`);
+  }
+  if (s.loop !== void 0) {
+    rec["loop"] = s.loop;
+    parts.push(`loop ${s.loop}`);
+  }
+  if (s.length !== void 0) {
+    rec["length"] = s.length;
+    ctx.explicitLength.add(uuidOf(rec));
+    parts.push(`length ${fmt2(s.length)} s`);
+  }
+  if (s.snapping !== void 0) {
+    rec["snapping"] = s.snapping;
+    parts.push(`${s.snapping} fps`);
+  }
+  if (s.override !== void 0) {
+    rec["override"] = s.override;
+    parts.push(`override ${s.override}`);
+  }
+  ctx.touched.add(uuidOf(rec));
+  return `update_animation "${old}": ${parts.length ? parts.join(", ") : "nothing to change"}`;
+};
+var deleteAnimation = (ctx, op) => {
+  const i = findAnimationIndex(ctx.list, op.animation);
+  const rec = recordAt(ctx, i);
+  const u = uuidOf(rec);
+  ctx.list.splice(i, 1);
+  ctx.touched.delete(u);
+  if (ctx.lastCreated === u)
+    ctx.lastCreated = void 0;
+  if (ctx.existedBefore.has(u))
+    ctx.removed.push(nameOf(rec));
+  return `delete_animation "${nameOf(rec)}"`;
+};
+var setKeyframes = (ctx, op) => {
+  const rec = target(ctx, op.animation);
+  const group = boneUuid(ctx, op.bone);
+  const boneName = ctx.work.getNode(group).name;
+  const animator = ensureAnimator(ctx, rec, group);
+  let list = keyframesOf(animator).filter(isRecord);
+  const parts = [];
+  const snapped = [];
+  for (const channel of ANIMATION_CHANNELS) {
+    const track = op[channel];
+    if (!track)
+      continue;
+    if (op.replace)
+      list = list.filter((k) => k["channel"] !== channel);
+    const seen = /* @__PURE__ */ new Set();
+    for (const spec of track) {
+      const time3 = snap(rec, spec.time);
+      if (Math.abs(time3 - spec.time) > 1e-9)
+        snapped.push(`${fmt2(spec.time)}\u2192${fmt2(time3)}`);
+      const where2 = `${boneName}.${channel} @ ${fmt2(time3)} s`;
+      if ([...seen].some((t) => Math.abs(t - time3) < SAME_TIME))
+        notice(ctx, `${where2}: several keyframes of the op fall on this time; the last one is kept.`);
+      seen.add(time3);
+      const points = [dataPoint(spec.value, channel, where2, ctx), ...spec.post !== void 0 ? [dataPoint(spec.post, channel, where2, ctx)] : []];
+      const scalar = !Array.isArray(spec.value) && (spec.post === void 0 || !Array.isArray(spec.post));
+      const uniform = channel === "scale" && scalar && points.every((p) => p.x === p.y && p.x === p.z);
+      const interpolation = spec.interpolation ?? op.interpolation;
+      const at = list.findIndex((k) => k["channel"] === channel && typeof k["time"] === "number" && Math.abs(k["time"] - time3) < SAME_TIME);
+      if (at >= 0) {
+        const old = list[at];
+        list[at] = keyframeJson2(channel, time3, points, interpolation, uniform, typeof old["uuid"] === "string" ? old["uuid"] : void 0);
+      } else
+        list.push(keyframeJson2(channel, time3, points, interpolation, uniform));
+    }
+    parts.push(`${channel} ${track.length}`);
+  }
+  animator["keyframes"] = regroup(list);
+  if (snapped.length) {
+    notice(ctx, `${nameOf(rec)}: ${boneName} keyframe times snapped to the ${snappingOf(rec)} fps grid: ${snapped.slice(0, 6).join(", ")}${snapped.length > 6 ? ", ..." : ""} (create_animation snapping: 20 gives 0.05 s steps).`);
+  }
+  ctx.touched.add(uuidOf(rec));
+  return `set_keyframes "${nameOf(rec)}" ${boneName}: ${parts.join(", ")} keyframe(s) (${op.interpolation}${op.replace ? ", replaced" : ""})`;
+};
+var removeKeyframes = (ctx, op) => {
+  const rec = target(ctx, op.animation);
+  const chans = channels(op.channel);
+  const all = animators(rec);
+  const groups = op.bone !== void 0 ? new Set(refs(op.bone).map((r) => boneUuid(ctx, r))) : null;
+  const times = op.times?.map((t) => snap(rec, t));
+  let count = 0;
+  for (const [key, a] of Object.entries(all)) {
+    if (!isRecord(a) || key === "effects")
+      continue;
+    const type = typeof a["type"] === "string" ? a["type"] : "bone";
+    if (type !== "bone")
+      continue;
+    if (groups) {
+      const g = resolveBoneKey(ctx.work, key);
+      if (!g || !groups.has(g))
+        continue;
+    }
+    const list = keyframesOf(a).filter(isRecord);
+    const kept = list.filter((k) => {
+      const hit = chans.includes(k["channel"]) && (!times || typeof k["time"] === "number" && times.some((t) => Math.abs(t - k["time"]) < SAME_TIME));
+      return !hit;
+    });
+    count += list.length - kept.length;
+    a["keyframes"] = kept;
+  }
+  pruneAnimators(rec);
+  if (!count)
+    notice(ctx, `remove_keyframes on "${nameOf(rec)}" matched no keyframe.`);
+  ctx.touched.add(uuidOf(rec));
+  return `remove_keyframes "${nameOf(rec)}": ${count} keyframe(s)`;
+};
+function copiedKeyframe(k, time3, mirror) {
+  const c = JSON.parse(JSON.stringify(k));
+  c["uuid"] = newUuid();
+  c["time"] = time3;
+  if (mirror) {
+    const channel = c["channel"];
+    const flip = channel === "rotation" ? ["y", "z"] : channel === "position" ? ["x"] : [];
+    const flipIdx = channel === "rotation" ? [1, 2] : channel === "position" ? [0] : [];
+    if (Array.isArray(c["data_points"])) {
+      for (const p of c["data_points"]) {
+        if (!isRecord(p))
+          continue;
+        for (const axis2 of flip) {
+          const v = p[axis2];
+          if (typeof v === "string" || typeof v === "number")
+            p[axis2] = String(invertMolang(typeof v === "number" ? String(v) : v));
+        }
+      }
+    }
+    for (const h of ["bezier_left_value", "bezier_right_value"]) {
+      const vec3 = c[h];
+      if (Array.isArray(vec3)) {
+        for (const i of flipIdx)
+          if (typeof vec3[i] === "number")
+            vec3[i] = -vec3[i];
+      }
+    }
+  }
+  return c;
+}
+function valueAt(ctx, rec, list, t) {
+  const loaded = loadAnimation(ctx.work, { ...rec, animators: { k: { type: "bone", keyframes: list } } }, 0, false);
+  const kfs = [...loaded.animators[0]?.channels.values() ?? []].flat();
+  const v = interpolateChannel(kfs, t, "loop", (kf, axis2, dp) => {
+    const i = dp ? Math.max(0, Math.min(dp, kf.data_points.length - 1)) : 0;
+    const n = Number(kf.data_points[i]?.[["x", "y", "z"][axis2]]);
+    return Number.isFinite(n) ? n : 0;
+  }) ?? [0, 0, 0];
+  const s = (n) => mergeMolang(Math.round(n * 1e4) / 1e4);
+  return { x: s(v[0]), y: s(v[1]), z: s(v[2]) };
+}
+var copyKeyframes = (ctx, op) => {
+  const rec = target(ctx, op.animation);
+  const srcRec = op.from_animation !== void 0 ? recordAt(ctx, findAnimationIndex(ctx.list, op.from_animation)) : rec;
+  const from = boneUuid(ctx, op.from);
+  const fromName = ctx.work.getNode(from).name;
+  const srcKey = findAnimatorKey(ctx, srcRec, from);
+  const srcAnimator = srcKey !== void 0 ? animators(srcRec)[srcKey] : void 0;
+  const srcList = isRecord(srcAnimator) ? keyframesOf(srcAnimator).filter(isRecord) : [];
+  const chans = channels(op.channel).filter((c) => srcList.some((k) => k["channel"] === c));
+  if (!chans.length) {
+    throw new BbmcpError("INVALID_OP", `"${fromName}" has no ${channels(op.channel).join("/")} keyframes in "${nameOf(srcRec)}".`, {
+      hint: "Set keyframes on the source bone first (set_keyframes), or pick the bone that has them."
+    });
+  }
+  const targets = refs(op.to).map((r) => boneUuid(ctx, r));
+  if (targets.includes(from) && srcRec === rec && op.offset === 0 && !op.mirror) {
+    throw new BbmcpError("INVALID_OP", `Copying "${fromName}" onto itself changes nothing.`, { hint: 'Pass another bone in "to", an offset or mirror: true.' });
+  }
+  const loopLength = rec["loop"] === "loop" ? typeof rec["length"] === "number" && rec["length"] > 0 ? rec["length"] : latestTime(srcRec) : 0;
+  const dropped = [];
+  const perChannel = /* @__PURE__ */ new Map();
+  for (const channel of chans) {
+    const src = srcList.filter((k) => k["channel"] === channel && typeof k["time"] === "number").sort((a, b) => a["time"] - b["time"]);
+    const out = [];
+    const put = (k) => {
+      const i = out.findIndex((o) => Math.abs(o["time"] - k["time"]) < SAME_TIME);
+      if (i >= 0)
+        out[i] = k;
+      else
+        out.push(k);
+    };
+    if (loopLength > 0 && op.offset !== 0) {
+      const L = loopLength;
+      const near = (a, b) => Math.abs(a - b) < SAME_TIME;
+      const closed = src.some((k) => near(k["time"], 0)) && src.some((k) => near(k["time"], L));
+      const base = closed ? src.filter((k) => !near(k["time"], L)) : src;
+      for (const k of base) {
+        let t = ((k["time"] + op.offset) % L + L) % L;
+        t = snap(rec, t);
+        if (near(t, L))
+          t = 0;
+        put(copiedKeyframe(k, t, op.mirror));
+      }
+      if (closed) {
+        if (!out.some((k) => near(k["time"], 0))) {
+          const at = ((0 - op.offset) % L + L) % L;
+          const first = copiedKeyframe(src[0], 0, false);
+          first["data_points"] = [valueAt(ctx, srcRec, src, at)];
+          const mirrored = copiedKeyframe(first, 0, op.mirror);
+          put(mirrored);
+        }
+        const zero = out.find((k) => near(k["time"], 0));
+        put(copiedKeyframe(zero, L, false));
+      }
+    } else {
+      for (const k of src) {
+        const t = snap(rec, k["time"] + op.offset);
+        if (k["time"] + op.offset < -SAME_TIME) {
+          dropped.push(`${channel} @ ${fmt2(k["time"])}`);
+          continue;
+        }
+        put(copiedKeyframe(k, t, op.mirror));
+      }
+    }
+    out.sort((a, b) => a["time"] - b["time"]);
+    perChannel.set(channel, out);
+  }
+  const names = [];
+  for (const g of targets) {
+    const animator = ensureAnimator(ctx, rec, g);
+    let list = keyframesOf(animator).filter(isRecord).filter((k) => !chans.includes(k["channel"]));
+    for (const c of chans)
+      list = list.concat(perChannel.get(c).map((k) => ({ ...JSON.parse(JSON.stringify(k)), uuid: newUuid() })));
+    animator["keyframes"] = regroup(list);
+    names.push(ctx.work.getNode(g).name);
+  }
+  if (dropped.length)
+    notice(ctx, `copy_keyframes: keyframes shifted before 0 s were dropped (${dropped.slice(0, 6).join(", ")}).`);
+  ctx.touched.add(uuidOf(rec));
+  const how = [op.offset ? `offset ${fmt2(op.offset)} s${loopLength > 0 ? ` (wrapped at ${fmt2(loopLength)} s)` : ""}` : "", op.mirror ? "mirrored" : ""].filter(Boolean).join(", ");
+  return `copy_keyframes "${nameOf(rec)}" ${fromName} \u2192 ${names.join(", ")}: ${chans.join(", ")}${how ? ` (${how})` : ""}`;
+};
+var HANDLERS2 = {
+  create_animation: createAnimation,
+  update_animation: updateAnimation,
+  delete_animation: deleteAnimation,
+  set_keyframes: setKeyframes,
+  remove_keyframes: removeKeyframes,
+  copy_keyframes: copyKeyframes
+};
+function checkOp2(raw) {
+  const r = AnimationOp.safeParse(raw);
+  if (r.success)
+    return r.data;
+  const name = raw?.op;
+  if (typeof name !== "string" || !ANIMATION_OP_NAMES.includes(name)) {
+    throw new BbmcpError("INVALID_OP", `Unknown animation op ${JSON.stringify(name)}.`, {
+      hint: `Valid ops: ${ANIMATION_OP_NAMES.join(", ")}.`,
+      candidates: typeof name === "string" ? nearestNames(name, ANIMATION_OP_NAMES) : []
+    });
+  }
+  const issue2 = r.error.issues[0];
+  const at = issue2.path.length ? `"${issue2.path.join(".")}"` : "op";
+  throw new BbmcpError("INVALID_OP", `${name}: ${at}: ${issue2.message}`, { hint: "Fix this field; see the animation_edit schema for the op." });
+}
+function asOpError2(e, index, op) {
+  if (e instanceof BbmcpError) {
+    const code = e.code === "INVALID_ARGUMENT" ? "INVALID_OP" : e.code;
+    const message = e.message.startsWith(op) ? e.message : `${op}: ${e.message}`;
+    return new BbmcpError(code, message, {
+      ...e.hint !== void 0 ? { hint: e.hint } : {},
+      ...e.candidates !== void 0 ? { candidates: e.candidates } : {},
+      opIndex: index
+    });
+  }
+  return new BbmcpError("INTERNAL", `${op}: ${e instanceof Error ? e.message : String(e)}`, { opIndex: index });
+}
+function applyAnimationOps(doc, ops, options = {}) {
+  const previousRevision2 = doc.revision();
+  if (options.ifRevision !== void 0 && options.ifRevision !== previousRevision2)
+    throw revisionMismatch(previousRevision2, options.ifRevision);
+  if (NO_ANIMATION_FORMATS.has(doc.format)) {
+    throw new BbmcpError("UNSUPPORTED", `${doc.format} models have no animations in Blockbench (no Animate mode).`, {
+      hint: "Animate a Bedrock entity or a generic model (model_create template bedrock_entity or generic)."
+    });
+  }
+  const work = doc.clone();
+  const hadKey = Array.isArray(work.model.animations);
+  const list = hadKey ? work.model.animations : [];
+  const ctx = {
+    work,
+    list,
+    defaultRef: options.defaultAnimation,
+    lastCreated: void 0,
+    touched: /* @__PURE__ */ new Set(),
+    explicitLength: /* @__PURE__ */ new Set(),
+    existedBefore: new Set(list.filter(isRecord).map((r) => r["uuid"]).filter((u) => typeof u === "string")),
+    removed: [],
+    changes: [],
+    notices: [],
+    legacy: usesLegacyKeyframes(work)
+  };
+  if (ctx.legacy) {
+    throw new BbmcpError("UNSUPPORTED", `This model was saved by Blockbench before bbmodel 5.0 (format_version ${String(work.model.meta.format_version)}); its keyframes use the old axis convention.`, {
+      hint: "Open and save it once in Blockbench 5, then edit its animations."
+    });
+  }
+  ops.forEach((raw, index) => {
+    const tag = typeof raw === "object" && raw !== null ? raw.op : void 0;
+    const name = typeof tag === "string" ? tag : "op";
+    try {
+      const op = checkOp2(raw);
+      ctx.changes.push(HANDLERS2[op.op](ctx, op));
+    } catch (e) {
+      throw asOpError2(e, index, name);
+    }
+  });
+  const touched = [];
+  const indices = [];
+  list.forEach((r, i) => {
+    if (!isRecord(r) || typeof r["uuid"] !== "string" || !ctx.touched.has(r["uuid"]))
+      return;
+    pruneAnimators(r);
+    if (!Object.keys(animators(r)).length)
+      delete r["animators"];
+    const last = latestTime(r);
+    const length = typeof r["length"] === "number" && Number.isFinite(r["length"]) ? r["length"] : 0;
+    if (last > length + 1e-9) {
+      r["length"] = last;
+      if (ctx.explicitLength.has(r["uuid"]))
+        notice(ctx, `"${nameOf(r)}": length ${fmt2(length)} s raised to ${fmt2(last)} s, the time of its last keyframe (as Blockbench does).`);
+    }
+    touched.push(r["uuid"]);
+    indices.push(i);
+  });
+  if (hadKey || list.length)
+    work.model.animations = list;
+  work.touch();
+  const warnings = [...ctx.notices, ...lintAnimations(work, indices)];
+  return {
+    doc: work,
+    previousRevision: previousRevision2,
+    revision: work.revision(),
+    applied: ops.length,
+    touched,
+    removed: ctx.removed,
+    changes: ctx.changes,
+    warnings
+  };
+}
+var MAX_WARNINGS = 50;
+function buildAnimationEditOutput(result3, opts) {
+  const animations = result3.touched.map((u) => animationInfo(result3.doc, u, true));
+  return {
+    revision: opts.dryRun ? result3.previousRevision : result3.revision,
+    previous_revision: result3.previousRevision,
+    dry_run: opts.dryRun,
+    applied: result3.applied,
+    animations,
+    ...result3.removed.length ? { removed: result3.removed } : {},
+    changes: result3.changes,
+    warnings: result3.warnings.slice(0, MAX_WARNINGS)
+  };
+}
+
 // packages/core/dist/inspect/index.js
 var MAX_LISTED_ANIMATIONS = 100;
 var DEFAULT_LIMIT = 300;
 var PAGE_CHAR_BUDGET = 6e4;
 var MAX_SHOWN_NAME = 80;
-function shownName(name) {
+function shownName2(name) {
   return name.length > MAX_SHOWN_NAME ? `${name.slice(0, MAX_SHOWN_NAME - 3)}...` : name;
 }
 var num2 = (n) => String(round4(n));
 var vec2 = (v) => v.map(num2).join(",");
 var isZero = (v) => !v || v[0] === 0 && v[1] === 0 && v[2] === 0;
 function textureNames(doc) {
-  return doc.model.textures.map((t) => shownName(t.name.replace(/\.png$/i, "")));
+  return doc.model.textures.map((t) => shownName2(t.name.replace(/\.png$/i, "")));
 }
 function texToken(names, faces) {
   const used = /* @__PURE__ */ new Set();
@@ -16895,7 +18256,7 @@ function texToken(names, faces) {
   return used.size ? `t:${[...used].join(",")}` : "t-";
 }
 function outlineLine(n, texNames) {
-  const head = `${shownName(n.name)}${n.kind === "group" ? "/" : ""} #${n.id}`;
+  const head = `${shownName2(n.name)}${n.kind === "group" ? "/" : ""} #${n.id}`;
   const d = n.data;
   const origin = d.origin ?? [0, 0, 0];
   const rot = d.rotation;
@@ -16976,10 +18337,24 @@ function inspectModel(doc, req) {
     })() : null,
     textures: doc.textures().map((t) => ({ id: t.id, name: t.name, width: t.width, height: t.height, uv_width: t.uvWidth, uv_height: t.uvHeight }))
   };
+  const detail = req.detail ?? "outline";
+  if (detail === "animations") {
+    const list = [];
+    let size = 0;
+    for (const info of animationInfos(doc, true, MAX_LISTED_ANIMATIONS)) {
+      size += (info.tracks?.length ?? 0) + 1;
+      if (list.length && size > PAGE_CHAR_BUDGET) {
+        info.tracks = "(not listed: the page is full; animation_edit results show the tracks of what they edit)";
+      }
+      list.push(info);
+    }
+    if (list.length)
+      out.animations = list;
+    return out;
+  }
   const animations = summarizeAnimations(doc);
   if (animations.length)
     out.animations = animations.slice(0, MAX_LISTED_ANIMATIONS);
-  const detail = req.detail ?? "outline";
   if (detail === "summary")
     return out;
   const path = req.path?.trim() ?? "";
@@ -17024,10 +18399,19 @@ function inspectModel(doc, req) {
     out.next_cursor = encodeCursor({ r: revision, o: offset + taken, p: path });
   return out;
 }
+function animationTracksText(list) {
+  if (!list?.length)
+    return "No animations.";
+  return list.map((a) => {
+    const head = `${shownName2(a.name)} (${a.loop}, ${a.length} s, ${a.keyframes} keyframes, ${a.bones} bones)`;
+    const tracks = a.tracks ? a.tracks.split("\n").map((l) => `  ${l}`) : [];
+    return [head, ...tracks].join("\n");
+  }).join("\n");
+}
 function animationLine(list) {
   if (!list?.length)
     return "";
-  const shown = list.slice(0, 20).map((a) => `${shownName(a.name)} (${a.loop}, ${a.length} s, ${a.keyframes} keyframes, ${a.bones} bones)`);
+  const shown = list.slice(0, 20).map((a) => `${shownName2(a.name)} (${a.loop}, ${a.length} s, ${a.keyframes} keyframes, ${a.bones} bones)`);
   return `Animations (${list.length}): ${shown.join(", ")}${list.length > 20 ? ", ..." : ""}`;
 }
 
@@ -17083,8 +18467,8 @@ function oklchToRgb(L, C, hueDeg) {
   const to8 = (c) => Math.round(Math.min(1, Math.max(0, linearToSrgb(Math.min(1, Math.max(0, c))))) * 255);
   return [to8(lin[0]), to8(lin[1]), to8(lin[2])];
 }
-function rotateToward(hue, target2, maxDeg) {
-  const diff = (target2 - hue + 540) % 360 - 180;
+function rotateToward(hue, target3, maxDeg) {
+  const diff = (target3 - hue + 540) % 360 - 180;
   return hue + Math.sign(diff) * Math.min(Math.abs(diff), maxDeg);
 }
 function makeRamp(base, tones, hueShift, contrast) {
@@ -17216,7 +18600,7 @@ function applyOne(ctx, op) {
       return opRamp(ctx, op);
   }
 }
-function target(ctx, ref) {
+function target2(ctx, ref) {
   const { doc } = ctx;
   const chosen = ref ?? ctx.options.defaultTexture;
   let uuid2;
@@ -17368,7 +18752,7 @@ function opSet(ctx, op) {
   return `set "${t.name}": ${parts.join(", ")}`;
 }
 function opResize(ctx, op) {
-  const t = target(ctx, op.texture);
+  const t = target2(ctx, op.texture);
   checkSide("Texture", op.width, op.height);
   const before = `${t.img.width}x${t.img.height}`;
   let next;
@@ -17425,14 +18809,14 @@ function region2(img, r) {
 }
 var regionText = (r) => `[${r.x},${r.y} ${r.w}x${r.h}]`;
 function opFill(ctx, op) {
-  const t = target(ctx, op.texture);
+  const t = target2(ctx, op.texture);
   const r = region2(t.img, op);
   fillRect(t.img, r.x, r.y, r.w, r.h, color(ctx, op.color));
   markTouched(ctx, t.uuid);
   return `filled ${regionText(r)} of "${t.name}" with ${op.color}`;
 }
 function opRect(ctx, op) {
-  const t = target(ctx, op.texture);
+  const t = target2(ctx, op.texture);
   const r = region2(t.img, op);
   const c = color(ctx, op.color);
   if (op.filled)
@@ -17448,7 +18832,7 @@ function opRect(ctx, op) {
   return `${op.filled ? "filled" : "outlined"} rect ${regionText(r)} on "${t.name}" with ${op.color}`;
 }
 function opLine(ctx, op) {
-  const t = target(ctx, op.texture);
+  const t = target2(ctx, op.texture);
   const c = color(ctx, op.color);
   let [x, y] = op.from;
   const [x1, y1] = op.to;
@@ -17482,7 +18866,7 @@ function opLine(ctx, op) {
   return `line ${op.from[0]},${op.from[1]} -> ${op.to[0]},${op.to[1]} on "${t.name}" with ${op.color}`;
 }
 function opOutline(ctx, op) {
-  const t = target(ctx, op.texture);
+  const t = target2(ctx, op.texture);
   const r = region2(t.img, op);
   const c = color(ctx, op.color);
   const src = cloneImage(t.img);
@@ -17506,7 +18890,7 @@ function opOutline(ctx, op) {
 }
 var TRANSPARENT_KEYS = /* @__PURE__ */ new Set([".", " "]);
 function opPixels(ctx, op) {
-  const t = target(ctx, op.texture);
+  const t = target2(ctx, op.texture);
   const palette = /* @__PURE__ */ new Map();
   for (const [key, value] of Object.entries(op.palette)) {
     if ([...key].length !== 1)
@@ -17549,7 +18933,7 @@ function lerpColor(a, b, t) {
   return [ch(0), ch(1), ch(2), Math.round(alpha)];
 }
 function opGradient(ctx, op) {
-  const t = target(ctx, op.texture);
+  const t = target2(ctx, op.texture);
   const r = region2(t.img, op);
   const from = color(ctx, op.from), to = color(ctx, op.to);
   const span = (n) => Math.max(1, n - 1);
@@ -18383,8 +19767,8 @@ function drawBounds(frame, cam, scene) {
       box(el.bounds, HIGHLIGHT_LINE);
   box(scene.bounds, BOUNDS_COLOR);
   const b = scene.bounds;
-  const fmt = (n) => String(Math.round(n * 100) / 100);
-  const text = `${fmt(b.max[0] - b.min[0])}x${fmt(b.max[1] - b.min[1])}x${fmt(b.max[2] - b.min[2])} px`;
+  const fmt3 = (n) => String(Math.round(n * 100) / 100);
+  const text = `${fmt3(b.max[0] - b.min[0])}x${fmt3(b.max[1] - b.min[1])}x${fmt3(b.max[2] - b.min[2])} px`;
   const scale = textScaleFor(Math.min(frame.width, frame.height));
   const m = measureText(text, scale);
   const pad = 3 * scale;
@@ -18587,12 +19971,12 @@ var SINGLE_TEXTURE_FORMATS = /* @__PURE__ */ new Set(["bedrock", "bedrock_old", 
 var PER_TEXTURE_UV_FORMATS = /* @__PURE__ */ new Set(["free", "optifine_entity"]);
 var FRONT_SIDE_FORMATS = /* @__PURE__ */ new Set(["java_block"]);
 function formatFlags(doc) {
-  const fmt = doc.format;
+  const fmt3 = doc.format;
   const multiFile = Boolean(doc.model.multi_file_ruleset);
   return {
-    singleTexture: SINGLE_TEXTURE_FORMATS.has(fmt) && !(fmt === "bedrock" && multiFile),
-    perTextureUvSize: PER_TEXTURE_UV_FORMATS.has(fmt) || fmt === "bedrock" && multiFile,
-    cullByDefault: FRONT_SIDE_FORMATS.has(fmt),
+    singleTexture: SINGLE_TEXTURE_FORMATS.has(fmt3) && !(fmt3 === "bedrock" && multiFile),
+    perTextureUvSize: PER_TEXTURE_UV_FORMATS.has(fmt3) || fmt3 === "bedrock" && multiFile,
+    cullByDefault: FRONT_SIDE_FORMATS.has(fmt3),
     boxUvDefault: doc.boxUv
   };
 }
@@ -18895,22 +20279,65 @@ function fitImage(img, cell) {
 }
 
 // packages/core/dist/render/index.js
+var MAX_RENDER_TILES = 24;
+function renderPoses(doc, req) {
+  if (req.animation === void 0) {
+    if (req.time !== void 0)
+      throw new BbmcpError("INVALID_ARGUMENT", '"time" needs "animation".', { hint: 'Pass the animation to pose the model with, e.g. animation: "walk".' });
+    return null;
+  }
+  const times = req.time === void 0 ? [0] : Array.isArray(req.time) ? req.time : [req.time];
+  if (!times.length || times.length > LIMITS.maxPoseTimes || times.some((t) => !Number.isFinite(t) || t < 0)) {
+    throw new BbmcpError("INVALID_ARGUMENT", `"time" must be 1 to ${LIMITS.maxPoseTimes} numbers of seconds >= 0.`);
+  }
+  const r = poseFrames(doc, req.animation, times);
+  return { animation: r.animation.name, frames: r.frames, notes: r.notes };
+}
+function defaultRenderViews(req) {
+  if (req.views)
+    return req.views;
+  return Array.isArray(req.time) && req.time.length > 1 ? ["iso"] : [...RENDER_DEFAULTS.sheetViews];
+}
+function poseSummary(p) {
+  const times = p.frames.map((f) => f.label.replace(/s$/, ""));
+  return `animation "${p.animation}" at ${times.join(", ")} s${p.notes.length ? ` (${p.notes.join("; ")})` : ""}`;
+}
 function renderModel(doc, req = {}) {
   const s = settingsOf(req);
+  const poses = renderPoses(doc, req);
   const highlight = new Set(req.highlightUuids ?? resolveRefs(doc, req.highlight));
   const onlyList = req.onlyUuids ?? (req.only !== void 0 ? resolveRefs(doc, req.only) : void 0);
   const only = onlyList ? new Set(onlyList) : null;
   if (req.uvTexture !== void 0 && !doc.texture(req.uvTexture)) {
     throw new BbmcpError("NOT_FOUND", `No texture with uuid ${req.uvTexture}.`, { hint: "Pass the uuid of one of the model textures." });
   }
+  if (poses && poses.frames.length > 1 && req.previous) {
+    throw new BbmcpError("INVALID_ARGUMENT", 'compare:"previous" poses one time only.', { hint: 'Pass one "time" with compare, or drop compare.' });
+  }
   const cache = new TextureCache(req.textures);
-  const scene = buildScene(doc, { only, highlight, textures: req.textures, cache });
-  const before = req.previous ? buildScene(req.previous, { only, highlight, textures: req.textures }) : null;
-  const fit = fitInput(doc, before ? [scene, before] : [scene]);
+  const frames = poses ? poses.frames.map((f) => ({ label: f.label, scene: buildScene(f.doc, { only, highlight, textures: req.textures, cache }) })) : [{ label: "", scene: buildScene(doc, { only, highlight, textures: req.textures, cache }) }];
+  const scene = frames[0].scene;
+  let beforeDoc = req.previous;
+  if (beforeDoc && poses) {
+    try {
+      beforeDoc = poseFrames(beforeDoc, poses.animation, [poses.frames[0].time]).frames[0].doc;
+    } catch (e) {
+      if (!(e instanceof BbmcpError) || e.code !== "NOT_FOUND")
+        throw e;
+    }
+  }
+  const before = beforeDoc ? buildScene(beforeDoc, { only, highlight, textures: req.textures }) : null;
+  const fit = fitInput(doc, [...frames.map((f) => f.scene), ...before ? [before] : []]);
   const extras = (req.uvTexture !== void 0 ? 1 : 0) + (req.reference ? 1 : 0);
   const viewBlock = gridShape(s.views.length);
-  const tileCount = s.views.length * (before ? 2 : 1) + extras;
+  const tileCount = s.views.length * (before ? 2 : frames.length) + extras;
+  if (tileCount > MAX_RENDER_TILES) {
+    throw new BbmcpError("INVALID_ARGUMENT", `${tileCount} tiles requested; at most ${MAX_RENDER_TILES} fit in one image.`, {
+      hint: "Pass fewer views or times (several times default to the iso view alone)."
+    });
+  }
   const layout = s.layout ?? (tileCount > 1 ? "sheet" : "single");
+  const tag = (view, frameLabel) => frameLabel ? `${view} ${frameLabel}` : view;
   if (layout === "single" && tileCount > 1) {
     throw new BbmcpError("INVALID_ARGUMENT", `layout "single" renders one view, but ${tileCount} tiles were requested.`, {
       hint: 'Use layout "sheet", or request one view without uv/reference/compare.'
@@ -18919,9 +20346,9 @@ function renderModel(doc, req = {}) {
   if (layout === "single") {
     const size = Math.min(s.size, s.maxEdge);
     const image2 = renderView(scene, s.views[0], size, fit, s);
-    return result(image2, [s.views[0]], scene, s, req);
+    return result(image2, [tag(s.views[0], frames[0].label)], scene, s, req, poses);
   }
-  const columns = before ? viewBlock.cols * 2 : void 0;
+  const columns = before ? viewBlock.cols * 2 : frames.length > 1 && s.views.length > 1 ? s.views.length : void 0;
   const cells = [];
   const labels = [];
   let tile;
@@ -18936,18 +20363,21 @@ function renderModel(doc, req = {}) {
             cells.push(null);
             continue;
           }
-          const label2 = `${side}: ${view}`;
+          const label2 = `${side}: ${tag(view, frames[0].label)}`;
           cells.push({ label: label2, image: renderView(sideScene, view, tile, fit, s) });
           labels.push(label2);
         }
       }
     }
   } else {
-    const { cols, rows } = gridShape(tileCount);
+    const { cols, rows } = gridShape(tileCount, columns);
     tile = cellSize(s.size, cols, rows, s.maxEdge);
-    for (const view of s.views) {
-      cells.push({ label: view, image: renderView(scene, view, tile, fit, s) });
-      labels.push(view);
+    for (const f of frames) {
+      for (const view of s.views) {
+        const label2 = tag(view, f.label);
+        cells.push({ label: label2, image: renderView(f.scene, view, tile, fit, s) });
+        labels.push(label2);
+      }
     }
   }
   if (req.uvTexture !== void 0) {
@@ -18961,7 +20391,7 @@ function renderModel(doc, req = {}) {
   }
   const sheetBackground = s.background === "transparent" ? "transparent" : s.backgroundColor;
   const image = composeSheet(cells, { maxEdge: s.maxEdge, background: sheetBackground, columns });
-  return result(image, labels, scene, s, req);
+  return result(image, labels, scene, s, req, poses);
 }
 function editHighlight(doc, touched) {
   const elements = doc.elements().length;
@@ -18985,7 +20415,7 @@ function renderThumb(doc, opts = {}) {
   });
 }
 function settingsOf(req) {
-  const views = req.views ?? [...RENDER_DEFAULTS.sheetViews];
+  const views = defaultRenderViews(req);
   if (!views.length)
     throw new BbmcpError("INVALID_ARGUMENT", "views must not be empty.", { hint: `Views: ${VIEW_NAMES.join(", ")}.` });
   for (const v of views) {
@@ -19019,10 +20449,10 @@ function checkInt(name, value, min, max) {
     throw new BbmcpError("INVALID_ARGUMENT", `${name} must be an integer in [${min}, ${max}], got ${value}.`);
   }
 }
-function resolveRefs(doc, refs) {
-  if (refs === void 0)
+function resolveRefs(doc, refs2) {
+  if (refs2 === void 0)
     return [];
-  return (Array.isArray(refs) ? refs : [refs]).map((r) => doc.resolve(r));
+  return (Array.isArray(refs2) ? refs2 : [refs2]).map((r) => doc.resolve(r));
 }
 function fitInput(doc, scenes) {
   let bounds = null;
@@ -19063,7 +20493,7 @@ function renderView(scene, view, size, fit, s) {
     drawAxisGizmo(frame, cam);
   return { width: size, height: size, data: frame.color };
 }
-function result(image, views, scene, s, req) {
+function result(image, views, scene, s, req, poses) {
   const parts = [`${views.length} ${views.length === 1 ? "view" : "views"} ${image.width}x${image.height}`];
   parts.push(`${scene.elements.length} ${scene.elements.length === 1 ? "element" : "elements"}`);
   const b = scene.bounds;
@@ -19075,6 +20505,8 @@ function result(image, views, scene, s, req) {
     parts.push("silhouette");
   if (req.previous)
     parts.push("compared with previous revision");
+  if (poses)
+    parts.push(poseSummary(poses));
   if (scene.missingTextures.length)
     parts.push(`missing textures shown as checker: ${scene.missingTextures.join(", ")}`);
   return { image, width: image.width, height: image.height, views, summary: parts.join(", ") };
@@ -19089,17 +20521,17 @@ var __getProtoOf2 = Object.getPrototypeOf;
 var __hasOwnProp2 = Object.prototype.hasOwnProperty;
 var __commonJSMin = (cb, mod) => () => (mod || cb((mod = { exports: {} }).exports, mod), mod.exports);
 var __exportAll = (all, symbols) => {
-  let target2 = {};
+  let target3 = {};
   for (var name in all) {
-    __defProp2(target2, name, {
+    __defProp2(target3, name, {
       get: all[name],
       enumerable: true
     });
   }
   if (symbols) {
-    __defProp2(target2, Symbol.toStringTag, { value: "Module" });
+    __defProp2(target3, Symbol.toStringTag, { value: "Module" });
   }
-  return target2;
+  return target3;
 };
 var __copyProps2 = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
@@ -19115,10 +20547,10 @@ var __copyProps2 = (to, from, except, desc) => {
   }
   return to;
 };
-var __toESM2 = (mod, isNodeMode, target2) => (target2 = mod != null ? __create2(__getProtoOf2(mod)) : {}, __copyProps2(isNodeMode || !mod || !mod.__esModule ? __defProp2(target2, "default", {
+var __toESM2 = (mod, isNodeMode, target3) => (target3 = mod != null ? __create2(__getProtoOf2(mod)) : {}, __copyProps2(isNodeMode || !mod || !mod.__esModule ? __defProp2(target3, "default", {
   value: mod,
   enumerable: true
-}) : target2, mod));
+}) : target3, mod));
 
 // node_modules/@modelcontextprotocol/server/dist/dialects-CDpMbily.mjs
 var DRAFT_2020_12_URIS = /* @__PURE__ */ new Set(["https://json-schema.org/draft/2020-12/schema", "http://json-schema.org/draft/2020-12/schema"]);
@@ -28263,49 +29695,49 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     return serialize(resolved, schemelessOptions);
   }
   function resolveComponent(base, relative2, options, skipNormalization) {
-    const target2 = {};
+    const target3 = {};
     if (!skipNormalization) {
       base = parse3(serialize(base, options), options);
       relative2 = parse3(serialize(relative2, options), options);
     }
     options = options || {};
     if (!options.tolerant && relative2.scheme) {
-      target2.scheme = relative2.scheme;
-      target2.userinfo = relative2.userinfo;
-      target2.host = relative2.host;
-      target2.port = relative2.port;
-      target2.path = removeDotSegments(relative2.path || "");
-      target2.query = relative2.query;
+      target3.scheme = relative2.scheme;
+      target3.userinfo = relative2.userinfo;
+      target3.host = relative2.host;
+      target3.port = relative2.port;
+      target3.path = removeDotSegments(relative2.path || "");
+      target3.query = relative2.query;
     } else {
       if (relative2.userinfo !== void 0 || relative2.host !== void 0 || relative2.port !== void 0) {
-        target2.userinfo = relative2.userinfo;
-        target2.host = relative2.host;
-        target2.port = relative2.port;
-        target2.path = removeDotSegments(relative2.path || "");
-        target2.query = relative2.query;
+        target3.userinfo = relative2.userinfo;
+        target3.host = relative2.host;
+        target3.port = relative2.port;
+        target3.path = removeDotSegments(relative2.path || "");
+        target3.query = relative2.query;
       } else {
         if (!relative2.path) {
-          target2.path = base.path;
-          if (relative2.query !== void 0) target2.query = relative2.query;
-          else target2.query = base.query;
+          target3.path = base.path;
+          if (relative2.query !== void 0) target3.query = relative2.query;
+          else target3.query = base.query;
         } else {
-          if (relative2.path[0] === "/") target2.path = removeDotSegments(relative2.path);
+          if (relative2.path[0] === "/") target3.path = removeDotSegments(relative2.path);
           else {
-            if ((base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0) && !base.path) target2.path = "/" + relative2.path;
-            else if (!base.path) target2.path = relative2.path;
-            else target2.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative2.path;
-            target2.path = removeDotSegments(target2.path);
+            if ((base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0) && !base.path) target3.path = "/" + relative2.path;
+            else if (!base.path) target3.path = relative2.path;
+            else target3.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative2.path;
+            target3.path = removeDotSegments(target3.path);
           }
-          target2.query = relative2.query;
+          target3.query = relative2.query;
         }
-        target2.userinfo = base.userinfo;
-        target2.host = base.host;
-        target2.port = base.port;
+        target3.userinfo = base.userinfo;
+        target3.host = base.host;
+        target3.port = base.port;
       }
-      target2.scheme = base.scheme;
+      target3.scheme = base.scheme;
     }
-    target2.fragment = relative2.fragment;
-    return target2;
+    target3.fragment = relative2.fragment;
+    return target3;
   }
   function equal(uriA, uriB, options) {
     const normalizedA = normalizeComparableURI(uriA, options);
@@ -30447,7 +31879,7 @@ var require_format$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
         }
         function getFormat(fmtDef) {
           const code = fmtDef instanceof RegExp ? (0, codegen_1.regexpCode)(fmtDef) : opts.code.formats ? (0, codegen_1._)`${opts.code.formats}${(0, codegen_1.getProperty)(schema)}` : void 0;
-          const fmt = gen.scopeValue("formats", {
+          const fmt3 = gen.scopeValue("formats", {
             key: schema,
             ref: fmtDef,
             code
@@ -30455,12 +31887,12 @@ var require_format$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
           if (typeof fmtDef == "object" && !(fmtDef instanceof RegExp)) return [
             fmtDef.type || "string",
             fmtDef.validate,
-            (0, codegen_1._)`${fmt}.validate`
+            (0, codegen_1._)`${fmt3}.validate`
           ];
           return [
             "string",
             fmtDef,
-            fmt
+            fmt3
           ];
         }
         function validCondition() {
@@ -32184,23 +33616,23 @@ var require_limit = /* @__PURE__ */ __commonJSMin(((exports) => {
           ref: self.formats,
           code: opts.code.formats
         });
-        const fmt = gen.const("fmt", (0, codegen_1._)`${fmts}[${fCxt.schemaCode}]`);
-        cxt.fail$data((0, codegen_1.or)((0, codegen_1._)`typeof ${fmt} != "object"`, (0, codegen_1._)`${fmt} instanceof RegExp`, (0, codegen_1._)`typeof ${fmt}.compare != "function"`, compareCode(fmt)));
+        const fmt3 = gen.const("fmt", (0, codegen_1._)`${fmts}[${fCxt.schemaCode}]`);
+        cxt.fail$data((0, codegen_1.or)((0, codegen_1._)`typeof ${fmt3} != "object"`, (0, codegen_1._)`${fmt3} instanceof RegExp`, (0, codegen_1._)`typeof ${fmt3}.compare != "function"`, compareCode(fmt3)));
       }
       function validateFormat() {
         const format = fCxt.schema;
         const fmtDef = self.formats[format];
         if (!fmtDef || fmtDef === true) return;
         if (typeof fmtDef != "object" || fmtDef instanceof RegExp || typeof fmtDef.compare != "function") throw new Error(`"${keyword}": format "${format}" does not define "compare" function`);
-        const fmt = gen.scopeValue("formats", {
+        const fmt3 = gen.scopeValue("formats", {
           key: format,
           ref: fmtDef,
           code: opts.code.formats ? (0, codegen_1._)`${opts.code.formats}${(0, codegen_1.getProperty)(format)}` : void 0
         });
-        cxt.fail$data(compareCode(fmt));
+        cxt.fail$data(compareCode(fmt3));
       }
-      function compareCode(fmt) {
-        return (0, codegen_1._)`${fmt}.compare(${data}, ${schemaCode}) ${KWDs[keyword].fail} 0`;
+      function compareCode(fmt3) {
+        return (0, codegen_1._)`${fmt3}.compare(${data}, ${schemaCode}) ${KWDs[keyword].fail} 0`;
       }
     },
     dependencies: ["format"]
@@ -32609,10 +34041,10 @@ var LegacyInputRequiredShim = class {
     const { maxRounds, roundTimeoutMs } = this._host;
     const outerSignal = ctx.mcpReq.signal;
     let current = firstResult;
-    let round = 0;
+    let round2 = 0;
     while (true) {
-      round += 1;
-      if (round > maxRounds) return legacyShimFailure(method, inputRequiredRoundsExceededMessage(method, maxRounds));
+      round2 += 1;
+      if (round2 > maxRounds) return legacyShimFailure(method, inputRequiredRoundsExceededMessage(method, maxRounds));
       const inputRequests = current.inputRequests;
       const hasInputRequests = inputRequests != null && Object.keys(inputRequests).length > 0;
       const requestState = typeof current.requestState === "string" ? current.requestState : void 0;
@@ -35667,7 +37099,7 @@ function createModelStore(guard, opts = {}) {
           throw guard.unknownRoot(name, glob);
         pattern = cut < 0 ? "" : pattern.slice(cut + 1);
       }
-      const compiled = compileGlob(pattern, guard.caseInsensitive);
+      const compiled2 = compileGlob(pattern, guard.caseInsensitive);
       const searched = only ? [only] : guard.roots;
       const pageSize = Math.max(1, Math.min(MAX_LIST_PAGE, Number.isFinite(limit) ? Math.floor(limit) : 100));
       const after = cursor === void 0 ? void 0 : decodeCursor2(cursor, guard);
@@ -35677,11 +37109,11 @@ function createModelStore(guard, opts = {}) {
       for (const root of searched) {
         const idx = guard.roots.indexOf(root);
         let startAbs = root.root;
-        if (compiled.prefix.length) {
-          if (compiled.prefix.some(skipped))
+        if (compiled2.prefix.length) {
+          if (compiled2.prefix.some(skipped))
             continue;
           try {
-            startAbs = await guard.resolveReadIn(root, compiled.prefix.join("/"));
+            startAbs = await guard.resolveReadIn(root, compiled2.prefix.join("/"));
           } catch (e) {
             if (e instanceof BbmcpError) {
               if (e.code === "FILE_NOT_FOUND")
@@ -35716,7 +37148,7 @@ function createModelStore(guard, opts = {}) {
               pending.push(child);
             } else if (ent.isFile()) {
               const rel = guard.locate(join3(dir, ent.name)).rel;
-              if (!compiled.test(rel))
+              if (!compiled2.test(rel))
                 continue;
               if (after !== void 0 && !(idx > after.idx || idx === after.idx && rel > after.rel))
                 continue;
@@ -36007,6 +37439,7 @@ function createHeadlessHandlers(ctx) {
     model_inspect: (input) => modelInspect(ctx, input),
     model_edit: (input) => queued(input, () => modelEdit(ctx, input)),
     texture_edit: (input) => queued(input, () => textureEdit(ctx, input)),
+    animation_edit: (input) => queued(input, () => animationEdit(ctx, input)),
     model_render: (input) => modelRender(ctx, input),
     model_validate: (input) => modelValidate(ctx, input),
     // Importing animations rewrites the target model: queued like the other read-modify-write tools.
@@ -36017,15 +37450,15 @@ function createHeadlessHandlers(ctx) {
 }
 function fileQueue(ctx) {
   const tails = /* @__PURE__ */ new Map();
-  return async (input, run) => {
+  return async (input, run2) => {
     let key;
     try {
       key = await ctx.guard.resolveRead(requireFile(input));
     } catch {
-      return run();
+      return run2();
     }
     const previous = tails.get(key) ?? Promise.resolve();
-    const mine = previous.then(run, run).catch((e) => {
+    const mine = previous.then(run2, run2).catch((e) => {
       if (e instanceof BbmcpError && e.code === "REVISION_MISMATCH" && !input.if_revision) {
         throw new BbmcpError("REVISION_MISMATCH", `${e.message} The file was changed by someone else during this call.`, {
           hint: "Retry the same call unchanged."
@@ -36129,6 +37562,8 @@ async function modelInspect(ctx, input) {
   const c = out.counts;
   const head = `${out.name} (${out.format}) ${loaded.rel} revision ${out.revision}: ${c.groups} groups, ${c.cubes} cubes, ${c.meshes} meshes, ${c.textures} textures${out.next_cursor ? `; more nodes: pass cursor "${out.next_cursor}"` : ""}`;
   const body = out.outline ?? (out.nodes ? JSON.stringify(out.nodes) : "");
+  if (input.detail === "animations")
+    return result2([head, animationTracksText(out.animations)].join("\n"), out);
   const anims = animationLine(out.animations);
   return result2([head, ...anims ? [anims] : [], ...body ? [body] : []].join("\n"), out);
 }
@@ -36190,6 +37625,40 @@ async function textureEdit(ctx, input) {
   }
   return { content, structuredContent: { file: loaded.rel, ...out } };
 }
+async function animationEdit(ctx, input) {
+  const loaded = await load(ctx, input);
+  const res = applyAnimationOps(loaded.doc, input.ops, {
+    ...input.if_revision ? { ifRevision: input.if_revision } : {},
+    ...input.animation ? { defaultAnimation: input.animation } : {}
+  });
+  const out = buildAnimationEditOutput(res, { dryRun: input.dry_run });
+  if (!input.dry_run) {
+    const summary = `animation_edit: ${res.changes[0] ?? `${input.ops.length} ops`}${res.changes.length > 1 ? ` (+${res.changes.length - 1} more)` : ""}`;
+    const saved = await ctx.store.save(loaded.rel, res.doc, { ifRevision: loaded.revision, summary: summary.slice(0, 200) });
+    out.revision = saved.revision;
+  }
+  const head = `${input.dry_run ? "Dry run: would apply" : "Applied"} ${out.applied} animation op(s) to ${loaded.rel}; revision ${out.revision}.`;
+  const content = [{ type: "text", text: animationEditText(head, out) }];
+  const last = res.touched[res.touched.length - 1];
+  if (input.preview && last) {
+    const textures = texturesOf(ctx, loaded);
+    const ref = animationId(last);
+    const times = previewTimes(resolveAnimation(res.doc, ref));
+    content.push({ type: "text", text: `Frames of "${out.animations[out.animations.length - 1].name}" (iso) at ${times.join(", ")} s:` });
+    content.push(...imageOrNote(() => renderModel(res.doc, { animation: ref, time: times, views: ["iso"], size: 256, max_edge: 512, axes: false, textures }).image));
+  }
+  return { content, structuredContent: { file: loaded.rel, ...out } };
+}
+function animationEditText(head, out) {
+  return [
+    head,
+    ...out.changes,
+    ...out.removed?.length ? [`Deleted: ${out.removed.join(", ")}`] : [],
+    ...out.animations.length ? [animationTracksText(out.animations)] : [],
+    ...out.warnings.slice(0, MAX_WARNING_LINES).map((w) => `${w.severity} ${w.rule}: ${w.message}`),
+    ...out.warnings.length > MAX_WARNING_LINES ? [`(+${out.warnings.length - MAX_WARNING_LINES} more warnings)`] : []
+  ].join("\n");
+}
 async function modelRender(ctx, input) {
   const loaded = await load(ctx, input);
   const doc = loaded.doc;
@@ -36229,7 +37698,7 @@ async function previousRevision(ctx, loaded) {
 }
 function renderOptions(input) {
   const req = {};
-  const keys = ["views", "layout", "projection", "size", "max_edge", "background", "background_color", "grid", "axes", "bounds", "labels", "silhouette"];
+  const keys = ["views", "layout", "projection", "size", "max_edge", "background", "background_color", "grid", "axes", "bounds", "labels", "silhouette", "animation", "time"];
   for (const k of keys)
     if (input[k] !== void 0)
       req[k] = input[k];
@@ -36271,8 +37740,8 @@ async function convertExport(ctx, input) {
         structuredContent: { ...base, written: [], lossy: [] }
       };
     }
-    const target2 = await ctx.guard.resolveWrite(input.out ?? `${stem}_render.png`);
-    const plan2 = [{ abs: target2, bytes: png, kind: "image", mimeType: "image/png" }];
+    const target3 = await ctx.guard.resolveWrite(input.out ?? `${stem}_render.png`);
+    const plan2 = [{ abs: target3, bytes: png, kind: "image", mimeType: "image/png" }];
     const written2 = await writePlanned(ctx, plan2, input.overwrite);
     return {
       content: [{ type: "text", text: `Wrote ${written2[0].path} (${r.summary}).` }, ...links(plan2, r.summary), preview(r.image)],
@@ -36639,8 +38108,8 @@ function imageOrNote(render) {
     return [{ type: "text", text: `(image unavailable: ${e instanceof Error ? e.message : String(e)})` }];
   }
 }
-function resolveRefs2(doc, refs) {
-  return (Array.isArray(refs) ? refs : [refs]).map((r) => doc.resolve(r));
+function resolveRefs2(doc, refs2) {
+  return (Array.isArray(refs2) ? refs2 : [refs2]).map((r) => doc.resolve(r));
 }
 function textureSummaries(doc) {
   return doc.textures().map((t) => ({ id: t.id, name: t.name, width: t.width, height: t.height, uv_width: t.uvWidth, uv_height: t.uvHeight }));
@@ -36692,7 +38161,7 @@ Options:
                              realpath). With several roots the first is the primary: relative paths
                              resolve against it, and another root is addressed as "@<folder name>/<path>"
                              (names are the folder basenames, made unique with -2, -3...).
-  --read-only                Refuse every write (model_edit, texture_edit, exports, history revert).
+  --read-only                Refuse every write (model_edit, texture_edit, animation_edit, exports, history revert).
   --render-default <mode>    Image returned by model_edit when the call omits "render":
                              none | thumb (default, small iso view) | sheet (4-view contact sheet).
   --history-limit <n>        Revisions kept per model in <its root>/.bbmcp/history (default 20, 0 = off).
@@ -36837,11 +38306,17 @@ root, with format_version 1.12.0 (1.16.0 with bone bindings, 1.21.0 with per-fac
 Blockbench writes it.
 
 ## Animations
+Animate bones with animation_edit: create_animation {name: "animation.<model>.walk", loop, length},
+set_keyframes {bone, rotation/position/scale: [{time, value}], interpolation}, copy_keyframes
+(offset half the length for the opposite legs, mirror for left/right), remove_keyframes,
+update_animation, delete_animation. Rotation values are degrees added to the bone's rest rotation,
+position values px offsets, scale values factors; times snap to the frame rate (24 fps default,
+snapping: 20 for ticks). model_render {animation, time: [0, 0.25, 0.5, 0.75]} shows the poses.
 model_convert {format: "bedrock_animation"} writes <name>.animation.json (format_version 1.8.0, as
 Blockbench's Export Animations). {action: "import", format: "bedrock_animation", source} adds the
 animations of a file to the model "file": bones map to groups by name (ignoring case), a
 same-named animation is replaced (animation_mode "add" keeps both). model_inspect lists the
-animations; the lint.anim_* rules check them.
+animations (detail "animations" prints every keyframe); the lint.anim_* rules check them.
 `;
 }
 function lintSheet() {
@@ -36946,7 +38421,7 @@ function registerPrompts(server) {
       format: _enum(FORMATS).optional().describe("java_block (default), java_item, bedrock_entity or generic.")
     })
   }, ({ subject, format }) => {
-    const fmt = format ?? "java_block";
+    const fmt3 = format ?? "java_block";
     const file = `${slug(subject)}.bbmodel`;
     return {
       messages: [
@@ -36954,14 +38429,14 @@ function registerPrompts(server) {
           role: "user",
           content: {
             type: "text",
-            text: `Create a ${fmt} Blockbench model of: ${subject}.
+            text: `Create a ${fmt3} Blockbench model of: ${subject}.
 
 Work in few turns (read resource bbmcp://guide/style for the art direction):
-1. model_create {file: "${file}", template: "${fmt}"} (pick a texture_size that fits the detail).
+1. model_create {file: "${file}", template: "${fmt3}"} (pick a texture_size that fits the detail).
 2. ONE model_edit batch that blocks out the whole shape: add_tree with nested groups and cubes, "as" labels and "$label" references, mirror:"x" for left/right parts, duplicate for repeats. 16 px = 1 block; cube from/to are absolute coordinates. Look at the image the result returns.
 3. ONE texture_edit batch: a ramp of 3-5 hue-shifted tones per material, then fill/rect/pixels. Use uv_overlay to see where faces land.
 4. model_render (sheet; also silhouette:true) and fix what looks wrong in one more model_edit.
-5. model_validate, apply its suggested_ops with model_edit, then export with model_convert${fmt === "bedrock_entity" ? ' {format: "bedrock_geometry"}' : fmt === "generic" ? ' {format: "png"}' : ` {format: "${fmt}"}`}.`
+5. model_validate, apply its suggested_ops with model_edit, then export with model_convert${fmt3 === "bedrock_entity" ? ' {format: "bedrock_geometry"}' : fmt3 === "generic" ? ' {format: "png"}' : ` {format: "${fmt3}"}`}.`
           }
         }
       ]
@@ -36985,6 +38460,28 @@ Then critique it with this checklist:
 - Texturing: every visible face textured, small hue-shifted palettes, no pillow shading, no stretched texels.
 - Technical: no z-fighting, no floating parts, pivots at joints, no validation errors.
 List concrete fixes as model_edit / texture_edit ops (include the validator's suggested_ops), most important first.`
+        }
+      }
+    ]
+  }));
+  server.registerPrompt("animate", {
+    title: "Animate a model",
+    description: "Create an animation of a Bedrock or generic model (bones = groups) and check its frames.",
+    argsSchema: object({
+      file: string2().describe("The .bbmodel to animate, relative to the root."),
+      motion: string2().describe('What to animate, e.g. "a looping walk cycle" or "a head-butt attack".')
+    })
+  }, ({ file, motion }) => ({
+    messages: [
+      {
+        role: "user",
+        content: {
+          type: "text",
+          text: `Animate "${file}": ${motion}.
+1. model_inspect {file: "${file}"} for the bones (groups) and their pivots (@x,y,z); pivots must sit at the joints (fix with model_edit set_pivot first).
+2. ONE animation_edit batch: create_animation (name "animation.<model>.<action>" for Bedrock, loop "loop" for cycles, a length), then set_keyframes per bone (rotation in degrees added to the rest pose, position in px, scale factors; catmullrom for smooth motion), and copy_keyframes for symmetric parts (offset: half the length for the opposite phase, mirror: true for left/right). The first and last keyframe of a loop should match.
+3. Look at the 4 frames the result returns; model_render {file: "${file}", animation, time: [...], views: ["front", "right"]} for a closer look. Fix with set_keyframes (same time = replace).
+4. model_validate (lint.anim_* rules), then model_convert {format: "bedrock_animation"} to export.`
         }
       }
     ]

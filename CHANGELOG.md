@@ -7,6 +7,22 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 Not published yet (no npm package, no plugin release URL).
 
 ### Added
+- **Animation authoring.** New tool `animation_edit` (both modes): an atomic batch of
+  `create_animation`, `update_animation`, `delete_animation`, `set_keyframes` (per bone:
+  rotation, position, scale tracks; linear, catmullrom, step; Molang values), `remove_keyframes`
+  and `copy_keyframes` (time offset that wraps around loops, left/right mirror: one op makes the
+  opposite legs of a walk cycle). Keyframes are stored the way Blockbench 5 saves them, times snap
+  to the animation frame rate, and the result lists every edited animation's tracks plus an image
+  of 4 frames. Desktop: one undo step, the Animate tab refreshed. Formats without an Animate mode
+  are refused.
+- **Posed renders.** `model_render` (and `model_convert` png) take `animation` and `time` (one time
+  or a list): one tile per time, a shared camera, Blockbench's interpolation (catmullrom, step,
+  bezier, loop/hold timing, Molang evaluated). Desktop poses the bones of Blockbench's own WebGL
+  scene for the capture and puts them back, also while the Animate tab is open.
+- `model_inspect` detail `"animations"` prints every keyframe of every animation, one line per
+  bone channel.
+- Headless prompt `animate`; the Bedrock reference sheet and the instructions describe animating;
+  the eval animates the quadruped with one call.
 - **Several roots (headless).** `--root` can be repeated. The first root is primary; another root
   is addressed as `@name/relative/path` (name = folder basename, made unique with `-2`, `-3`);
   absolute paths inside any root work. Results and `model_list` print paths in that form, so they
@@ -34,9 +50,15 @@ Not published yet (no npm package, no plugin release URL).
   reads, escapes) and for the animation round trip through `model_convert`.
 
 ### Changed
+- Eleven tools: `animation_edit` comes after `texture_edit` (it is not always loaded).
+- Desktop: picking an animation in the Animate tab no longer changes the revision; a Blockbench
+  error during an animation import is reported as `IO_ERROR` after the undo step is cancelled.
+- The animation lints name the `animation_edit` op that fixes them.
 - Tool descriptions mention `@name/` addressing and Bedrock animations; the instructions name
-  `bedrock_animation`. The upfront size of the three always-loaded tools grew by 570 characters
-  (1.9 %), and a test caps it.
+  `bedrock_animation` and the animation step. The upfront size of the three always-loaded tools
+  grew by 980 characters (29 998 to 30 978, 3.3 %: `@name/` hints, the animations list, the
+  render `renderer` field, the render pose options and the inspect detail "animations"), and a
+  test caps it at 31 000.
 - The plugin bundle binds pngjs's `process.nextTick` calls to an injected stub: no free `process`
   reference is left (Blockbench hides it from plugins).
 
@@ -92,7 +114,9 @@ Not published yet (no npm package, no plugin release URL).
   `compare: "previous"` (6.2), Animate/Display mode and Solid view fallbacks, Paint mode and
   preview scenes (6.4), billboards (6.4b), projects in other tabs (6.5), forced WebGL error, blank
   render and failed preview creation (6.6), playback in the Animate tab and reverting an import
-  through `model_history` (7.1), bezier keyframes against Blockbench's export (7.2).
+  through `model_history` (7.1), bezier keyframes against Blockbench's export (7.2), and all of
+  animation authoring and posed renders (8: `animation_edit` as one undo step, playback of the
+  written keyframes, posed WebGL renders in Edit and Animate mode).
 - Animation controllers are not supported.
 - `compare: "previous"` still uses the software renderer on desktop.
 

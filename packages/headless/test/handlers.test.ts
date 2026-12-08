@@ -208,3 +208,59 @@ describe('Bedrock export then import round trip keeps the texture (fidelity F3)'
     expect(insp.counts.textures).toBe(1);
   });
 });
+
+describe('animation_edit (headless)', () => {
+  it('animates, saves a revision with history, returns tracks and frames; renders and inspects the poses', async () => {
+    const { call } = await setup({ renderDefault: 'none' });
+    const file = 'anim/mob.bbmodel';
+    await call('model_create', { file, template: 'bedrock_entity' });
+    await call('model_edit', {
+      file,
+      ops: [{ op: 'add_tree', parent: 'root', mirror: 'x', nodes: [{ group: 'leg', origin: [2, 6, 0], children: [{ cube: 'leg', from: [1, 0, -1], to: [3, 6, 1], texture: 'mob' }] }] }],
+    });
+    const res = await call('animation_edit', {
+      file,
+      ops: [
+        { op: 'create_animation', name: 'animation.mob.walk', length: 1 },
+        { op: 'set_keyframes', bone: 'leg_l', rotation: [{ time: 0, value: [25, 0, 0] }, { time: 0.5, value: [-25, 0, 0] }, { time: 1, value: [25, 0, 0] }] },
+        { op: 'copy_keyframes', from: 'leg_l', to: 'leg_r', offset: 0.5 },
+      ],
+    });
+    expect(res.isError, textOf(res)).toBeFalsy();
+    const out = structured<{ revision: string; previous_revision: string; animations: Array<{ name: string; tracks: string }> }>(res);
+    expect(out.revision).not.toBe(out.previous_revision);
+    expect(out.animations[0]!.tracks).toBe('leg_l rotation: 0 [25,0,0], 0.5 [-25,0,0], 1 [25,0,0]\nleg_r rotation: 0 [-25,0,0], 0.5 [25,0,0], 1 [-25,0,0]');
+    expect(textOf(res)).toContain('Frames of "animation.mob.walk" (iso) at 0, 0.25, 0.5, 0.75 s:');
+    const [frames] = imagesOf(res);
+    expect(pngSize(frames!.data!)).toEqual({ width: 512, height: 512 });
+
+    const hist = await call('model_history', { file });
+    expect(textOf(hist)).toContain('animation_edit: create_animation "animation.mob.walk"');
+
+    const render = await call('model_render', { file, animation: 'walk', time: [0, 0.5], views: ['right'], size: 64 });
+    expect(render.isError, textOf(render)).toBeFalsy();
+    expect(structured<{ views: string[] }>(render).views).toEqual(['right 0s', 'right 0.5s']);
+    const insp = await call('model_inspect', { file, detail: 'animations' });
+    expect(textOf(insp)).toContain('animation.mob.walk (loop, 1 s, 6 keyframes, 2 bones)\n  leg_l rotation: 0 [25,0,0]');
+
+    // Exported as Blockbench would: X rotations negated.
+    const ex = await call('model_convert', { file, format: 'bedrock_animation', inline: true });
+    const json = structured<{ json: { animations: Record<string, { bones: Record<string, { rotation: unknown }> }> } }>(ex).json;
+    expect(json.animations['animation.mob.walk']!.bones['leg_r']!.rotation).toEqual({ '0.0': [25, 0, 0], '0.5': [-25, 0, 0], '1.0': [25, 0, 0] });
+
+    // A failing op changes nothing and names its index.
+    const bad = await call('animation_edit', { file, ops: [{ op: 'delete_animation', animation: 'walk' }, { op: 'set_keyframes', animation: 'walk', bone: 'leg_l', rotation: [{ time: 0, value: 0 }] }] });
+    expect(bad.isError).toBe(true);
+    expect(structured<{ error: { code: string; opIndex: number } }>(bad).error).toMatchObject({ code: 'NOT_FOUND', opIndex: 1 });
+    // Dry run: nothing saved, no frames for a deletion.
+    const dry = await call('animation_edit', { file, dry_run: true, ops: [{ op: 'delete_animation', animation: 'walk' }] });
+    expect(structured<{ removed: string[]; revision: string }>(dry)).toMatchObject({ removed: ['animation.mob.walk'], revision: out.revision });
+    expect(imagesOf(dry)).toHaveLength(0);
+  });
+
+  it('refuses Java blocks (no Animate mode in Blockbench)', async () => {
+    const { call } = await setup();
+    await call('model_create', { file: 'b.bbmodel', template: 'java_block' });
+    expect(code(await call('animation_edit', { file: 'b.bbmodel', ops: [{ op: 'create_animation', name: 'x' }] }))).toBe('UNSUPPORTED');
+  });
+});

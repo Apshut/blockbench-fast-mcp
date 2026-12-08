@@ -2,7 +2,8 @@
  * Headless software renderer. See ./README.md.
  * Pure TypeScript: no canvas, no WebGL, no native deps. Output is an RGBA `Image` (image/).
  */
-import { RENDER_DEFAULTS } from '../contract/common.js';
+import { poseFrames, type PoseFrame } from '../animate/index.js';
+import { LIMITS, RENDER_DEFAULTS } from '../contract/common.js';
 import { BbmcpError } from '../contract/errors.js';
 import type { RenderOptionsT } from '../contract/tools.js';
 import type { AABB } from '../doc/math.js';
@@ -43,6 +44,48 @@ export interface RenderRequest extends Partial<RenderOptionsT> {
   previous?: ModelDoc;
   /** External texture reader (root-confined). Embedded textures need nothing. */
   textures?: TextureImageOptions;
+}
+
+/** Max tiles of one render (views × animation times, plus extra tiles). */
+export const MAX_RENDER_TILES = 24;
+
+/** Animation frames of a render request (see {@link renderPoses}). */
+export interface RenderPoses {
+  /** Stored animation name. */
+  animation: string;
+  frames: PoseFrame[];
+  /** What the preview could not reproduce (Molang evaluated as 0, element animators...). */
+  notes: string[];
+}
+
+/**
+ * The poses a request asks for: null without `animation`; else one frame per `time` (default 0).
+ * @throws BbmcpError INVALID_ARGUMENT (time without animation, bad times), NOT_FOUND / AMBIGUOUS
+ *   (animation)
+ */
+export function renderPoses(doc: ModelDoc, req: Pick<RenderRequest, 'animation' | 'time'>): RenderPoses | null {
+  if (req.animation === undefined) {
+    if (req.time !== undefined) throw new BbmcpError('INVALID_ARGUMENT', '"time" needs "animation".', { hint: 'Pass the animation to pose the model with, e.g. animation: "walk".' });
+    return null;
+  }
+  const times = req.time === undefined ? [0] : Array.isArray(req.time) ? req.time : [req.time];
+  if (!times.length || times.length > LIMITS.maxPoseTimes || times.some((t) => !Number.isFinite(t) || t < 0)) {
+    throw new BbmcpError('INVALID_ARGUMENT', `"time" must be 1 to ${LIMITS.maxPoseTimes} numbers of seconds >= 0.`);
+  }
+  const r = poseFrames(doc, req.animation, times);
+  return { animation: r.animation.name, frames: r.frames, notes: r.notes };
+}
+
+/** Views of a request: `views`, else iso alone for several animation times, else the default sheet. */
+export function defaultRenderViews(req: Pick<RenderRequest, 'views' | 'time'>): ViewName[] {
+  if (req.views) return req.views as ViewName[];
+  return Array.isArray(req.time) && req.time.length > 1 ? ['iso'] : [...RENDER_DEFAULTS.sheetViews];
+}
+
+/** Summary part naming the animation and times, plus the pose notes. */
+export function poseSummary(p: RenderPoses): string {
+  const times = p.frames.map((f) => f.label.replace(/s$/, ''));
+  return `animation "${p.animation}" at ${times.join(', ')} s${p.notes.length ? ` (${p.notes.join('; ')})` : ''}`;
 }
 
 export interface RenderResult {
@@ -95,6 +138,7 @@ interface Settings {
  */
 export function renderModel(doc: ModelDoc, req: RenderRequest = {}): RenderResult {
   const s = settingsOf(req);
+  const poses = renderPoses(doc, req);
   const highlight = new Set(req.highlightUuids ?? resolveRefs(doc, req.highlight));
   const onlyList = req.onlyUuids ?? (req.only !== undefined ? resolveRefs(doc, req.only) : undefined);
   const only = onlyList ? new Set(onlyList) : null;
@@ -102,16 +146,39 @@ export function renderModel(doc: ModelDoc, req: RenderRequest = {}): RenderResul
     throw new BbmcpError('NOT_FOUND', `No texture with uuid ${req.uvTexture}.`, { hint: 'Pass the uuid of one of the model textures.' });
   }
 
+  if (poses && poses.frames.length > 1 && req.previous) {
+    throw new BbmcpError('INVALID_ARGUMENT', 'compare:"previous" poses one time only.', { hint: 'Pass one "time" with compare, or drop compare.' });
+  }
+
   const cache = new TextureCache(req.textures);
-  const scene = buildScene(doc, { only, highlight, textures: req.textures, cache });
-  const before = req.previous ? buildScene(req.previous, { only, highlight, textures: req.textures }) : null;
-  const fit = fitInput(doc, before ? [scene, before] : [scene]);
+  // One scene per animation time (one unposed scene without animation); compare poses the previous
+  // revision with the same animation when it has one.
+  const frames: Array<{ label: string; scene: Scene }> = poses
+    ? poses.frames.map((f) => ({ label: f.label, scene: buildScene(f.doc, { only, highlight, textures: req.textures, cache }) }))
+    : [{ label: '', scene: buildScene(doc, { only, highlight, textures: req.textures, cache }) }];
+  const scene = frames[0]!.scene;
+  let beforeDoc = req.previous;
+  if (beforeDoc && poses) {
+    try {
+      beforeDoc = poseFrames(beforeDoc, poses.animation, [poses.frames[0]!.time]).frames[0]!.doc;
+    } catch (e) {
+      if (!(e instanceof BbmcpError) || e.code !== 'NOT_FOUND') throw e;
+    }
+  }
+  const before = beforeDoc ? buildScene(beforeDoc, { only, highlight, textures: req.textures }) : null;
+  const fit = fitInput(doc, [...frames.map((f) => f.scene), ...(before ? [before] : [])]);
 
   // Layout: views (before block | after block for compare), then extra tiles.
   const extras = (req.uvTexture !== undefined ? 1 : 0) + (req.reference ? 1 : 0);
   const viewBlock = gridShape(s.views.length);
-  const tileCount = s.views.length * (before ? 2 : 1) + extras;
+  const tileCount = s.views.length * (before ? 2 : frames.length) + extras;
+  if (tileCount > MAX_RENDER_TILES) {
+    throw new BbmcpError('INVALID_ARGUMENT', `${tileCount} tiles requested; at most ${MAX_RENDER_TILES} fit in one image.`, {
+      hint: 'Pass fewer views or times (several times default to the iso view alone).',
+    });
+  }
   const layout = s.layout ?? (tileCount > 1 ? 'sheet' : 'single');
+  const tag = (view: string, frameLabel: string) => (frameLabel ? `${view} ${frameLabel}` : view);
   if (layout === 'single' && tileCount > 1) {
     throw new BbmcpError('INVALID_ARGUMENT', `layout "single" renders one view, but ${tileCount} tiles were requested.`, {
       hint: 'Use layout "sheet", or request one view without uv/reference/compare.',
@@ -121,10 +188,10 @@ export function renderModel(doc: ModelDoc, req: RenderRequest = {}): RenderResul
   if (layout === 'single') {
     const size = Math.min(s.size, s.maxEdge);
     const image = renderView(scene, s.views[0]!, size, fit, s);
-    return result(image, [s.views[0]!], scene, s, req);
+    return result(image, [tag(s.views[0]!, frames[0]!.label)], scene, s, req, poses);
   }
 
-  const columns = before ? viewBlock.cols * 2 : undefined;
+  const columns = before ? viewBlock.cols * 2 : frames.length > 1 && s.views.length > 1 ? s.views.length : undefined;
   const cells: Array<SheetTile | null> = [];
   const labels: string[] = [];
   let tile: number;
@@ -139,18 +206,21 @@ export function renderModel(doc: ModelDoc, req: RenderRequest = {}): RenderResul
             cells.push(null);
             continue;
           }
-          const label = `${side}: ${view}`;
+          const label = `${side}: ${tag(view, frames[0]!.label)}`;
           cells.push({ label, image: renderView(sideScene, view, tile, fit, s) });
           labels.push(label);
         }
       }
     }
   } else {
-    const { cols, rows } = gridShape(tileCount);
+    const { cols, rows } = gridShape(tileCount, columns);
     tile = cellSize(s.size, cols, rows, s.maxEdge);
-    for (const view of s.views) {
-      cells.push({ label: view, image: renderView(scene, view, tile, fit, s) });
-      labels.push(view);
+    for (const f of frames) {
+      for (const view of s.views) {
+        const label = tag(view, f.label);
+        cells.push({ label, image: renderView(f.scene, view, tile, fit, s) });
+        labels.push(label);
+      }
     }
   }
   if (req.uvTexture !== undefined) {
@@ -165,7 +235,7 @@ export function renderModel(doc: ModelDoc, req: RenderRequest = {}): RenderResul
   }
   const sheetBackground = s.background === 'transparent' ? 'transparent' : s.backgroundColor;
   const image = composeSheet(cells, { maxEdge: s.maxEdge, background: sheetBackground, columns });
-  return result(image, labels, scene, s, req);
+  return result(image, labels, scene, s, req, poses);
 }
 
 /**
@@ -200,7 +270,7 @@ export function renderThumb(doc: ModelDoc, opts: { highlightUuids?: string[]; te
 // ------------------------------------------------------------------ internals
 
 function settingsOf(req: RenderRequest): Settings {
-  const views = (req.views ?? [...RENDER_DEFAULTS.sheetViews]) as ViewName[];
+  const views = defaultRenderViews(req);
   if (!views.length) throw new BbmcpError('INVALID_ARGUMENT', 'views must not be empty.', { hint: `Views: ${VIEW_NAMES.join(', ')}.` });
   for (const v of views) {
     if (!VIEW_NAMES.includes(v)) {
@@ -277,7 +347,7 @@ function renderView(scene: Scene, view: ViewName, size: number, fit: FitInput, s
   return { width: size, height: size, data: frame.color };
 }
 
-function result(image: Image, views: string[], scene: Scene, s: Settings, req: RenderRequest): RenderResult {
+function result(image: Image, views: string[], scene: Scene, s: Settings, req: RenderRequest, poses: RenderPoses | null): RenderResult {
   const parts = [`${views.length} ${views.length === 1 ? 'view' : 'views'} ${image.width}x${image.height}`];
   parts.push(`${scene.elements.length} ${scene.elements.length === 1 ? 'element' : 'elements'}`);
   const b = scene.bounds;
@@ -286,6 +356,7 @@ function result(image: Image, views: string[], scene: Scene, s: Settings, req: R
   if (s.projection === 'perspective') parts.push('perspective');
   if (s.silhouette) parts.push('silhouette');
   if (req.previous) parts.push('compared with previous revision');
+  if (poses) parts.push(poseSummary(poses));
   if (scene.missingTextures.length) parts.push(`missing textures shown as checker: ${scene.missingTextures.join(', ')}`);
   return { image, width: image.width, height: image.height, views, summary: parts.join(', ') };
 }
