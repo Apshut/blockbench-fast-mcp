@@ -1462,3 +1462,58 @@ checked with `lstat`: a real symlink or junction is still left out, anything els
 walked like the guard sees it. Checked on Windows 11 on 2026-12-08 with a read-only server on a
 OneDrive root: a top-level file was listed by the new build and not by the previous one. The test
 simulates the listing (`test/node/list-reparse.test.ts`), since CI has no cloud files.
+
+## Audit fix: texture decode budget (2026-12-08)
+
+**D-FIX-TEXTURE-BUDGET — one call decodes a bounded number of texture pixels (foundation change in
+`image/`).** Each texture was capped at 4096 px per side (D-LIMITS) and a model at 256 textures,
+but nothing bounded them together. A single-colour 4096x4096 PNG is under 100 KB as a data URL and
+64 MiB decoded, so a 2.2 MiB file with 24 of them took one `model_render` to a 1.8 GB peak in 8.7 s
+(256 of them, about 21 MiB of file, would need about 16 GB), and `model_validate` kept up to 16
+decoded images of any size between calls (about 1 GiB, plus their source strings). Changes:
+- `image/texture-source.ts`: `decodeTextureImage` takes `maxPixels`. It reads the size from the PNG
+  header first (the first 44 base64 characters after `;base64,`, whitespace skipped as the decoder
+  skips it, or the external file's header) and returns `{image: null, reason: 'budget'}` instead of
+  inflating a larger image. With a budget, a size it cannot read is refused (`invalid`, fail
+  closed); a side above 4096 px still throws LIMIT_EXCEEDED, as without a budget; an image that
+  decodes larger than allowed is dropped. `TEXTURE_DECODE_BUDGET` = 64 megapixels (256 MiB of
+  RGBA: four 4096x4096 textures, sixteen 2048x2048). `TextureDecoder` holds one call's results,
+  keyed by the embedded source (a picture shared by several texture records is decoded once) or
+  by record for external files, spends the budget and names the textures it skipped.
+- `image/png.ts`: the per-side cap, the interlace bound and the budget all read the first IHDR,
+  while pngjs sizes the image from the last one: a second IHDR (1x1, then 4096x4096, 8192x2048 or
+  an interlaced 16x16 bomb) passed all three. A PNG whose first chunk is not IHDR or that has
+  another IHDR is now refused before inflating (the PNG specification allows exactly one, first).
+- render: `TextureCache` wraps a `TextureDecoder`, shared by every view and pose tile of a call and
+  now also by the `compare: "previous"` scene (it had its own cache, so a second budget). Skipped
+  textures are drawn as the missing-texture checker and listed in `Scene.overBudgetTextures`,
+  apart from `missingTextures` by their decode result (not by name); the summary says "not decoded
+  (one call decodes at most 64 megapixels of textures), shown as checker: ..." (8 names, then a
+  count).
+- validate: each run decodes through its `Reporter`'s `TextureDecoder` (same budget; a texture
+  past it is not checked by `lint.face_transparent`, silently). Pictures kept between runs
+  (`model_edit` lints after every batch) count their RGBA pixels and their source string, which
+  the cache keeps alive after the model is gone: at most 128 MiB (a 4096x4096 texture, 64 MiB,
+  fits with a source under 64 MiB, which the default 32 MiB file cap ensures) and 16 entries, least recently used dropped first; results refused for the budget are
+  not kept.
+- convert: one Java or Bedrock export decodes and re-encodes each picture once (`TexturePngMemo`,
+  keyed by embedded source), not once per texture record. Exports are not budgeted: they must
+  write every texture. Decoded pixels stay at one texture at a time; the encoded PNG of every
+  texture to write is held until the files are written, as before; time grows with the number of
+  distinct pictures (about 1.3 s per 4096x4096 picture here).
+- Measured with the headless CLI on 2026-12-08 (single-colour 4096x4096 textures, one cube each;
+  "peak" is the server process's peak working set, about 65 MiB idle):
+  - 24 copies of one picture: `model_render` 0.4 s, 326 MiB (was 8.7 s, 1.8 GB); `model_edit` with
+    its thumb 0.4 s, 393 MiB (was 8.3 s, 1.87 GB); Bedrock export 1.6 s, 390 MiB (was 34 s).
+  - 24 distinct pictures: render 1.4 s, 520 MiB; edit 1.8 s, 654 MiB. 48 distinct: render 1.4 s,
+    528 MiB; edit 1.8 s, 659 MiB (it grew by about 75 MiB per texture before).
+  - 12 distinct pictures with 40 spaces after `;base64,`: render 1.4 s, 518 MiB (before the
+    whitespace fix: 4.2 s, 1.1 GB, no budget note).
+  - `model_validate` on 20 distinct pictures: process working set 326 MiB after the call (was
+    1095 MiB). Validating 12 or 30 models with a 20 MB texture source each, one after another:
+    121 MiB kept either way (was 241 MiB and 602 MiB, growing).
+  - Two-IHDR PNGs (8192x2048, interlace bomb): refused, no memory growth (was 374 and 971 MiB).
+- Not bounded here (from reading the code, not measured): `texture_edit` keeps the textures one
+  batch edits (one op per texture is needed, not a file alone). Embedded textures of another type
+  than image/png skip the budget: they are refused as unsupported before any decoding. The desktop WebGL renderer uses Blockbench's own textures; its software
+  fallback goes through `TextureCache`.

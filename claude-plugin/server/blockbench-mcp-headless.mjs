@@ -3950,6 +3950,7 @@ var pngjsCodec = {
   },
   decode(bytes) {
     const header = readPngSize(bytes);
+    assertSingleIhdr(bytes);
     if (header.width > MAX_IMAGE_SIDE || header.height > MAX_IMAGE_SIDE) {
       throw new BbmcpError("LIMIT_EXCEEDED", `PNG is ${header.width}x${header.height}; max ${MAX_IMAGE_SIDE} px per side.`);
     }
@@ -3967,6 +3968,22 @@ var pngjsCodec = {
     };
   }
 };
+function assertSingleIhdr(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const type = (at2) => String.fromCharCode(bytes[at2], bytes[at2 + 1], bytes[at2 + 2], bytes[at2 + 3]);
+  let at = 8;
+  let first = true;
+  while (at + 8 <= bytes.length) {
+    const kind = type(at + 4);
+    if (first !== (kind === "IHDR")) {
+      throw new BbmcpError("PARSE_ERROR", first ? "Invalid PNG: the first chunk is not IHDR." : "Invalid PNG: more than one IHDR chunk.");
+    }
+    if (kind === "IEND")
+      return;
+    first = false;
+    at += 12 + dv.getUint32(at);
+  }
+}
 function bitsPerPixel(colorType, depth) {
   const channels2 = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[colorType];
   return channels2 ? channels2 * depth : 0;
@@ -4083,10 +4100,53 @@ function dataUrlToImage(url2) {
 }
 
 // packages/core/dist/image/texture-source.js
+var TEXTURE_DECODE_BUDGET = 64 * 1024 * 1024;
+function embeddedPngSize(source2) {
+  const at = source2.indexOf(";base64,");
+  if (at < 0)
+    return void 0;
+  let head = "";
+  for (let i = at + 8; i < source2.length && head.length < 44; i++) {
+    const ch = source2[i];
+    if (!/\s/.test(ch))
+      head += ch;
+  }
+  try {
+    return readPngSize(base64ToBytes(head));
+  } catch {
+    return void 0;
+  }
+}
+function overBudget(tex, size) {
+  return {
+    image: null,
+    reason: "budget",
+    message: `Texture "${tex.name}" (${size.width}x${size.height}) was not decoded: one call decodes at most ${TEXTURE_DECODE_BUDGET / (1024 * 1024)} megapixels of textures.`
+  };
+}
+function budgetCheck(tex, size, max) {
+  if (max === void 0)
+    return void 0;
+  if (!size)
+    return { image: null, reason: "invalid", message: `Texture "${tex.name}" is not a readable PNG.` };
+  if (size.width > MAX_IMAGE_SIDE || size.height > MAX_IMAGE_SIDE || size.width * size.height <= max)
+    return void 0;
+  return overBudget(tex, size);
+}
+function withinBudget(tex, image, from, max) {
+  if (max !== void 0 && image.width * image.height > max)
+    return overBudget(tex, image);
+  return { image, from };
+}
 function decodeTextureImage(tex, opts = {}) {
+  const max = opts.maxPixels;
   if (typeof tex.source === "string" && tex.source.startsWith("data:")) {
+    const png = tex.source.startsWith("data:image/png;");
+    const refused = png ? budgetCheck(tex, max === void 0 ? void 0 : embeddedPngSize(tex.source), max) : void 0;
+    if (refused)
+      return refused;
     try {
-      return { image: dataUrlToImage(tex.source), from: "embedded" };
+      return withinBudget(tex, dataUrlToImage(tex.source), "embedded", max);
     } catch (e) {
       if (e instanceof BbmcpError && e.code === "LIMIT_EXCEEDED")
         throw e;
@@ -4096,8 +4156,17 @@ function decodeTextureImage(tex, opts = {}) {
   }
   const bytes = opts.readExternal?.(tex);
   if (bytes) {
+    let size;
     try {
-      return { image: decodePng(bytes), from: "external" };
+      size = max === void 0 ? void 0 : readPngSize(bytes);
+    } catch {
+      size = void 0;
+    }
+    const refused = budgetCheck(tex, size, max);
+    if (refused)
+      return refused;
+    try {
+      return withinBudget(tex, decodePng(bytes), "external", max);
     } catch (e) {
       if (e instanceof BbmcpError && e.code === "LIMIT_EXCEEDED")
         throw e;
@@ -4106,6 +4175,30 @@ function decodeTextureImage(tex, opts = {}) {
   }
   return { image: null, reason: "missing", message: `Texture "${tex.name}" has no embedded image and no readable file.` };
 }
+var TextureDecoder = class {
+  opts;
+  results = /* @__PURE__ */ new Map();
+  remaining;
+  /** Names of the textures left undecoded because the budget was spent. */
+  overBudget = /* @__PURE__ */ new Set();
+  constructor(opts = {}, budget = TEXTURE_DECODE_BUDGET) {
+    this.opts = opts;
+    this.remaining = budget;
+  }
+  get(tex) {
+    const key = typeof tex.source === "string" && tex.source.startsWith("data:") ? tex.source : tex;
+    let result3 = this.results.get(key);
+    if (!result3) {
+      result3 = decodeTextureImage(tex, { ...this.opts, maxPixels: this.remaining });
+      if (result3.image)
+        this.remaining = Math.max(0, this.remaining - result3.image.width * result3.image.height);
+      this.results.set(key, result3);
+    }
+    if (!result3.image && result3.reason === "budget")
+      this.overBudget.add(tex.name);
+    return result3;
+  }
+};
 function textureSourcePatch(img) {
   return {
     width: img.width,
@@ -12290,8 +12383,15 @@ function texturePngBytes(tex, opts) {
     return { problem: r.message };
   return { png: encodePng(r.image) };
 }
-function exportTextureFile(tex, ref, taken, opts, lossy) {
-  const { png, problem } = texturePngBytes(tex, opts);
+function exportTextureFile(tex, ref, taken, opts, lossy, memo3) {
+  const key = typeof tex.source === "string" && tex.source.startsWith("data:") ? tex.source : void 0;
+  let bytes = key === void 0 ? void 0 : memo3?.get(key);
+  if (!bytes) {
+    bytes = texturePngBytes(tex, opts);
+    if (key !== void 0)
+      memo3?.set(key, bytes);
+  }
+  const { png, problem } = bytes;
   if (!png) {
     lossy.note("texture_missing", "texture pixels unavailable, PNG not written", `"${tex.name}" (${problem ?? "no image"})`);
     return null;
@@ -13000,19 +13100,38 @@ function checkFaceTextures(r, n, c, java) {
   const ops = pick2 ? [{ op: "assign_texture", target: n.id, texture: doc.shortId(pick2), faces: missing }] : [];
   r.node("lint.face_without_texture", n.uuid, `Cube "${n.name}": faces ${missing.join(", ")} have no texture (rendered as missing).`, { ops });
 }
-var imageCache = /* @__PURE__ */ new Map();
-function textureImageOf(tex) {
+var keptImages = /* @__PURE__ */ new Map();
+var KEPT_BYTES = 128 * 1024 * 1024;
+var KEPT_ENTRIES = 16;
+var keptBytes = 0;
+var costOf = (key, img) => key.length + (img ? img.width * img.height * 4 : 0);
+function keep(key, img) {
+  const cost = costOf(key, img);
+  if (cost > KEPT_BYTES)
+    return;
+  for (const [old, oldImg] of keptImages) {
+    if (keptBytes + cost <= KEPT_BYTES && keptImages.size < KEPT_ENTRIES)
+      break;
+    keptImages.delete(old);
+    keptBytes -= costOf(old, oldImg);
+  }
+  keptImages.set(key, img);
+  keptBytes += cost;
+}
+function textureImageOf(r, tex) {
   const key = typeof tex.data.source === "string" ? tex.data.source : "";
   if (!key.startsWith("data:"))
     return null;
-  let img = imageCache.get(key);
-  if (img === void 0) {
-    img = decodeTextureImage(tex.data).image ?? null;
-    if (imageCache.size >= 16)
-      imageCache.delete(imageCache.keys().next().value);
-    imageCache.set(key, img);
+  const kept = keptImages.get(key);
+  if (kept !== void 0) {
+    keptImages.delete(key);
+    keptImages.set(key, kept);
+    return kept;
   }
-  return img;
+  const decoded = r.textureImages.get(tex.data);
+  if (decoded.image || decoded.reason !== "budget")
+    keep(key, decoded.image);
+  return decoded.image;
 }
 function rectTransparent(img, uv, uvW, uvH) {
   const sx = img.width / uvW, sy = img.height / uvH;
@@ -13039,7 +13158,7 @@ function checkTransparentFaces(r, n, c) {
     if (ref.kind !== "ok" || !Array.isArray(f.uv))
       continue;
     visible++;
-    const img = textureImageOf(ref.tex);
+    const img = textureImageOf(r, ref.tex);
     if (img && rectTransparent(img, f.uv, ref.tex.uvWidth, ref.tex.uvHeight))
       clear.push(name);
   }
@@ -13602,6 +13721,8 @@ var Reporter = class {
   scope;
   /** Texture infos in model order (index = face texture value). */
   textures;
+  /** Texture pixels this run decodes, within the per-call budget (D-FIX-TEXTURE-BUDGET). */
+  textureImages = new TextureDecoder();
   found = [];
   orderOf = /* @__PURE__ */ new Map();
   ruleIndex = /* @__PURE__ */ new Map();
@@ -15607,6 +15728,7 @@ function exportJava(doc, opts) {
   const files = [];
   const takenFiles = /* @__PURE__ */ new Set();
   const model = doc.model;
+  const pngs = /* @__PURE__ */ new Map();
   infos.forEach((t, i) => {
     const link = javaTextureLink(t.name, t.data.folder, t.data.namespace);
     const particle = t.data.particle === true;
@@ -15617,7 +15739,7 @@ function exportJava(doc, opts) {
       return;
     if (used)
       textures[texKey[i]] = link;
-    const file = exportTextureFile(t.data, link, takenFiles, opts.textures, lossy);
+    const file = exportTextureFile(t.data, link, takenFiles, opts.textures, lossy, pngs);
     if (file)
       files.push(file);
   });
@@ -16181,12 +16303,13 @@ function exportBedrock(doc, opts) {
   const used = usedTextureIndices(doc);
   const textures = doc.textures();
   const exportAll = used.size === 0;
+  const pngs = /* @__PURE__ */ new Map();
   textures.forEach((t, i) => {
     if (!exportAll && !used.has(i))
       return;
     const folder = typeof t.data.folder === "string" && t.data.folder ? t.data.folder.replace(/\\/g, "/") : "entity";
     const ref = `textures/${folder}/${stripExtension(t.name.split(/[\\/]/).pop() ?? t.name)}`;
-    const file = exportTextureFile(t.data, ref, takenFiles, opts.textures, lossy);
+    const file = exportTextureFile(t.data, ref, takenFiles, opts.textures, lossy, pngs);
     if (file)
       files.push(file);
   });
@@ -20003,19 +20126,21 @@ function sortQuadVertices(keys, verts) {
   return keys.slice();
 }
 var TextureCache = class {
-  opts;
-  decoded = /* @__PURE__ */ new Map();
-  constructor(opts = {}) {
-    this.opts = opts;
+  decoder;
+  constructor(opts = {}, budget = TEXTURE_DECODE_BUDGET) {
+    this.decoder = new TextureDecoder(opts, budget);
+  }
+  /** Names of the textures left undecoded because the call's budget was spent. */
+  get overBudget() {
+    return this.decoder.overBudget;
   }
   /** Decoded pixels of a texture, or null when it cannot be decoded. */
   get(info) {
-    const known = this.decoded.get(info.data);
-    if (known !== void 0)
-      return known;
-    const value = decodeTextureImage(info.data, this.opts).image;
-    this.decoded.set(info.data, value);
-    return value;
+    return this.decoder.get(info.data).image;
+  }
+  /** The decode result of a texture, with the reason when there are no pixels. */
+  result(info) {
+    return this.decoder.get(info.data);
   }
 };
 var SINGLE_TEXTURE_FORMATS = /* @__PURE__ */ new Set(["bedrock", "bedrock_old", "skin", "modded_entity"]);
@@ -20037,6 +20162,7 @@ function buildScene(doc, opts) {
   const textures = doc.textures();
   const materials = /* @__PURE__ */ new Map();
   const missing = /* @__PURE__ */ new Set();
+  const overBudget2 = /* @__PURE__ */ new Set();
   const defaultTex = textures.find((t) => t.data.use_as_default) ?? textures[0];
   const material = (index) => {
     const key = index ?? -1;
@@ -20048,12 +20174,12 @@ function buildScene(doc, opts) {
     if (info) {
       const sides = info.data.render_sides;
       const cull = sides === "front" ? true : sides === "double" ? false : flags.cullByDefault;
-      m = { tex: sceneTexture(info, cache, flags, doc, missing), cull };
+      m = { tex: sceneTexture(info, cache, flags, doc, missing, overBudget2), cull };
     }
     materials.set(key, m);
     return m;
   };
-  const scene = { triangles: [], elements: [], bounds: null, points: [], missingTextures: [] };
+  const scene = { triangles: [], elements: [], bounds: null, points: [], missingTextures: [], overBudgetTextures: [] };
   const box = emptyAABB();
   const visit = (uuid2, inOnly, highlighted) => {
     const node2 = doc.getNode(uuid2);
@@ -20085,14 +20211,16 @@ function buildScene(doc, opts) {
     visit(root, false, false);
   scene.bounds = isEmptyAABB(box) ? null : box;
   scene.missingTextures = [...missing].sort();
+  scene.overBudgetTextures = [...overBudget2].sort();
   return scene;
 }
-function sceneTexture(info, cache, flags, doc, missing) {
+function sceneTexture(info, cache, flags, doc, missing, overBudget2) {
   const uvW = flags.perTextureUvSize ? info.uvWidth : doc.resolution.width;
   const uvH = flags.perTextureUvSize ? info.uvHeight : doc.resolution.height;
-  const img = cache.get(info);
+  const decoded = cache.result(info);
+  const img = decoded.image;
   if (!img) {
-    missing.add(info.name);
+    (decoded.reason === "budget" ? overBudget2 : missing).add(info.name);
     return missingChecker(uvW, uvH);
   }
   const ratio = img.width / img.height;
@@ -20377,7 +20505,7 @@ function renderModel(doc, req = {}) {
         throw e;
     }
   }
-  const before = beforeDoc ? buildScene(beforeDoc, { only, highlight, textures: req.textures }) : null;
+  const before = beforeDoc ? buildScene(beforeDoc, { only, highlight, textures: req.textures, cache }) : null;
   const fit = fitInput(doc, [...frames.map((f) => f.scene), ...before ? [before] : []]);
   const extras = (req.uvTexture !== void 0 ? 1 : 0) + (req.reference ? 1 : 0);
   const viewBlock = gridShape(s.views.length);
@@ -20560,6 +20688,11 @@ function result(image, views, scene, s, req, poses) {
     parts.push(poseSummary(poses));
   if (scene.missingTextures.length)
     parts.push(`missing textures shown as checker: ${scene.missingTextures.join(", ")}`);
+  const skipped = scene.overBudgetTextures;
+  if (skipped.length) {
+    const named = skipped.length > 8 ? `${skipped.slice(0, 8).join(", ")} and ${skipped.length - 8} more` : skipped.join(", ");
+    parts.push(`not decoded (one call decodes at most ${TEXTURE_DECODE_BUDGET / (1024 * 1024)} megapixels of textures), shown as checker: ${named}`);
+  }
   return { image, width: image.width, height: image.height, views, summary: parts.join(", ") };
 }
 

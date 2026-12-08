@@ -142,6 +142,9 @@ export function texturePngBytes(tex: BbTexture, opts: TextureImageOptions | unde
   return { png: encodePng(r.image) };
 }
 
+/** One export's PNG bytes, keyed by embedded source: a picture used by several textures is decoded once. */
+export type TexturePngMemo = Map<string, { png?: Uint8Array; problem?: string }>;
+
 /**
  * Builds the exported PNG list entry for a texture; `ref` is what the JSON points at. Unreadable
  * pixels are reported through `lossy` and the texture is skipped.
@@ -152,8 +155,15 @@ export function exportTextureFile(
   taken: Set<string>,
   opts: TextureImageOptions | undefined,
   lossy: LossyLog,
+  memo?: TexturePngMemo,
 ): ExportedTexture | null {
-  const { png, problem } = texturePngBytes(tex, opts);
+  const key = typeof tex.source === 'string' && tex.source.startsWith('data:') ? tex.source : undefined;
+  let bytes = key === undefined ? undefined : memo?.get(key);
+  if (!bytes) {
+    bytes = texturePngBytes(tex, opts);
+    if (key !== undefined) memo?.set(key, bytes);
+  }
+  const { png, problem } = bytes;
   if (!png) {
     lossy.note('texture_missing', 'texture pixels unavailable, PNG not written', `"${tex.name}" (${problem ?? 'no image'})`);
     return null;

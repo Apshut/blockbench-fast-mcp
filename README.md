@@ -355,8 +355,10 @@ by the scripts of [`examples/WALKTHROUGH.md`](examples/WALKTHROUGH.md)).
 - Paths are compared exactly after `realpath` (a sibling folder that differs only in case is outside).
   The history folder `<root>/.bbmcp` refuses links anywhere inside it.
 - Saves are atomic, history snapshots keep the previous revisions, files above `--max-file-mb` are refused.
-- PNG decoding is bounded (dimension cap, and interlaced data may not inflate past its declared
-  size); texture coordinates and names are bounded in the tool schemas.
+- PNG decoding is bounded (dimension cap, a single IHDR chunk, and interlaced data may not inflate
+  past its declared size), and one call decodes at most 64 megapixels of textures in all (a
+  picture shared by several textures once); texture coordinates and names are bounded in the tool
+  schemas.
 - Calls that change the same file run one after another, so parallel edits do not conflict.
 - stdout carries the MCP protocol only; diagnostics go to stderr.
 - `--allow-scripts` is refused: sandboxed scripting is a phase-2 feature.

@@ -52,7 +52,10 @@ All Blockbench facts below were read from `JannisX11/blockbench` at commit
   pastel (Blockbench overlays a faint `missing.png` pattern we do not have). Single-texture formats
   (`bedrock`, `bedrock_old`, `skin`, `modded_entity`) draw every face with the default texture
   (`use_as_default`, else the first), like `Format.single_texture`. A texture that cannot be
-  decoded is drawn as a magenta/black checker and named in the summary.
+  decoded is drawn as a magenta/black checker and named in the summary. One render call (all its
+  views, tiles and the compared revision) decodes each embedded picture once and at most
+  `TEXTURE_DECODE_BUDGET` (64 megapixels) in all; textures past it get the checker too, named
+  apart in the summary (D-FIX-TEXTURE-BUDGET).
 - **Meshes**: faces with < 3 vertices skipped; triangles kept in stored order; quads reordered by
   `MeshFace.getSortedVertices` and split (0,1,2)(0,2,3) (`Mesh.preview_controller.updateGeometry`).
   Flat normal = `getNormal` of the sorted loop; `shading: "smooth"` uses averaged vertex normals

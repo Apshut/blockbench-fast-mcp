@@ -13,7 +13,7 @@ import type { BbCube, BbCubeFace, BbElement, BbMesh, FaceName, Vec2, Vec3 } from
 import { applyAffine, applyLinear, emptyAABB, expandAABB, isEmptyAABB, type AABB, type Affine } from '../doc/math.js';
 import type { ModelDoc, TextureInfo } from '../doc/model-doc.js';
 import type { Image } from '../image/image.js';
-import { decodeTextureImage, type TextureImageOptions } from '../image/texture-source.js';
+import { TEXTURE_DECODE_BUDGET, TextureDecoder, type TextureImageOptions, type TextureImageResult } from '../image/texture-source.js';
 
 /** RGB triple, 0..255 per channel. */
 export type RGB = [number, number, number];
@@ -66,6 +66,8 @@ export interface Scene {
   points: number[];
   /** Names of textures that are referenced but could not be decoded (drawn as a checker). */
   missingTextures: string[];
+  /** Names of textures left undecoded because the call's decode budget was spent (drawn as a checker). */
+  overBudgetTextures: string[];
 }
 
 export interface SceneOptions {
@@ -195,19 +197,31 @@ export function sortQuadVertices(keys: readonly string[], verts: Readonly<Record
   return keys.slice();
 }
 
-/** Decoded textures, keyed by the texture record (one decode per render call). */
+/**
+ * Decoded textures of one render call (shared by its views and tiles): one decode per picture, all
+ * of them within {@link TEXTURE_DECODE_BUDGET} (D-FIX-TEXTURE-BUDGET). A texture past the budget is
+ * drawn as the missing-texture checker and named in `overBudget`.
+ */
 export class TextureCache {
-  private readonly decoded = new Map<object, Image | null>();
+  private readonly decoder: TextureDecoder;
 
-  constructor(private readonly opts: TextureImageOptions = {}) {}
+  constructor(opts: TextureImageOptions = {}, budget: number = TEXTURE_DECODE_BUDGET) {
+    this.decoder = new TextureDecoder(opts, budget);
+  }
+
+  /** Names of the textures left undecoded because the call's budget was spent. */
+  get overBudget(): ReadonlySet<string> {
+    return this.decoder.overBudget;
+  }
 
   /** Decoded pixels of a texture, or null when it cannot be decoded. */
   get(info: TextureInfo): Image | null {
-    const known = this.decoded.get(info.data);
-    if (known !== undefined) return known;
-    const value = decodeTextureImage(info.data, this.opts).image;
-    this.decoded.set(info.data, value);
-    return value;
+    return this.decoder.get(info.data).image;
+  }
+
+  /** The decode result of a texture, with the reason when there are no pixels. */
+  result(info: TextureInfo): TextureImageResult {
+    return this.decoder.get(info.data);
   }
 }
 
@@ -250,6 +264,7 @@ export function buildScene(doc: ModelDoc, opts: SceneOptions): Scene {
   const textures = doc.textures();
   const materials = new Map<number, Material>();
   const missing = new Set<string>();
+  const overBudget = new Set<string>();
   const defaultTex = textures.find((t) => t.data.use_as_default) ?? textures[0];
 
   const material = (index: number | undefined): Material => {
@@ -261,13 +276,13 @@ export function buildScene(doc: ModelDoc, opts: SceneOptions): Scene {
     if (info) {
       const sides = info.data.render_sides;
       const cull = sides === 'front' ? true : sides === 'double' ? false : flags.cullByDefault;
-      m = { tex: sceneTexture(info, cache, flags, doc, missing), cull };
+      m = { tex: sceneTexture(info, cache, flags, doc, missing, overBudget), cull };
     }
     materials.set(key, m);
     return m;
   };
 
-  const scene: Scene = { triangles: [], elements: [], bounds: null, points: [], missingTextures: [] };
+  const scene: Scene = { triangles: [], elements: [], bounds: null, points: [], missingTextures: [], overBudgetTextures: [] };
   const box = emptyAABB();
   const visit = (uuid: string, inOnly: boolean, highlighted: boolean): void => {
     const node = doc.getNode(uuid);
@@ -294,6 +309,7 @@ export function buildScene(doc: ModelDoc, opts: SceneOptions): Scene {
   for (const root of doc.roots()) visit(root, false, false);
   scene.bounds = isEmptyAABB(box) ? null : box;
   scene.missingTextures = [...missing].sort();
+  scene.overBudgetTextures = [...overBudget].sort();
   return scene;
 }
 
@@ -307,12 +323,13 @@ interface ElementContext {
   box: AABB;
 }
 
-function sceneTexture(info: TextureInfo, cache: TextureCache, flags: FormatFlags, doc: ModelDoc, missing: Set<string>): SceneTexture {
+function sceneTexture(info: TextureInfo, cache: TextureCache, flags: FormatFlags, doc: ModelDoc, missing: Set<string>, overBudget: Set<string>): SceneTexture {
   const uvW = flags.perTextureUvSize ? info.uvWidth : doc.resolution.width;
   const uvH = flags.perTextureUvSize ? info.uvHeight : doc.resolution.height;
-  const img = cache.get(info);
+  const decoded = cache.result(info);
+  const img = decoded.image;
   if (!img) {
-    missing.add(info.name);
+    (decoded.reason === 'budget' ? overBudget : missing).add(info.name);
     return missingChecker(uvW, uvH);
   }
   // Animated textures (frames stacked vertically): Blockbench `Texture.frameCount`; frame 0 shown.

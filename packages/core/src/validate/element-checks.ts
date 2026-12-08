@@ -6,7 +6,6 @@ import { FACE_NAMES, type BbCube, type BbCubeFace, type BbMesh, type FaceName, t
 import type { ModelDoc, NodeInfo, TextureInfo } from '../doc/model-doc.js';
 import { round4 } from '../doc/math.js';
 import type { Image } from '../image/image.js';
-import { decodeTextureImage } from '../image/texture-source.js';
 import { describeJavaRotation } from './java-version.js';
 import type { Reporter } from './report.js';
 
@@ -303,18 +302,44 @@ function checkFaceTextures(r: Reporter, n: NodeInfo, c: BbCube, java: boolean): 
   r.node('lint.face_without_texture', n.uuid, `Cube "${n.name}": faces ${missing.join(', ')} have no texture (rendered as missing).`, { ops });
 }
 
-/** Decoded embedded textures, keyed by source (textures rarely change between edits). */
-const imageCache = new Map<string, Image | null>();
-function textureImageOf(tex: TextureInfo): Image | null {
+/**
+ * Decoded embedded textures kept between runs, keyed by source (textures rarely change between
+ * edits, and model_edit lints after every batch). At most KEPT_BYTES in all, counting the RGBA
+ * pixels AND the source string each entry keeps alive after its model is gone (128 MiB: a
+ * 4096x4096 texture, 64 MiB, fits with a source under 64 MiB), and 16 entries; the least recently used go first. It used
+ * to keep 16 images of any size, up to 1 GiB plus their sources (D-FIX-TEXTURE-BUDGET).
+ */
+const keptImages = new Map<string, Image | null>();
+const KEPT_BYTES = 128 * 1024 * 1024;
+const KEPT_ENTRIES = 16;
+let keptBytes = 0;
+const costOf = (key: string, img: Image | null) => key.length + (img ? img.width * img.height * 4 : 0);
+
+function keep(key: string, img: Image | null): void {
+  const cost = costOf(key, img);
+  if (cost > KEPT_BYTES) return;
+  for (const [old, oldImg] of keptImages) {
+    if (keptBytes + cost <= KEPT_BYTES && keptImages.size < KEPT_ENTRIES) break;
+    keptImages.delete(old);
+    keptBytes -= costOf(old, oldImg);
+  }
+  keptImages.set(key, img);
+  keptBytes += cost;
+}
+
+/** Pixels of an embedded texture: kept from an earlier run, else decoded within this run's budget. */
+function textureImageOf(r: Reporter, tex: TextureInfo): Image | null {
   const key = typeof tex.data.source === 'string' ? tex.data.source : '';
   if (!key.startsWith('data:')) return null;
-  let img = imageCache.get(key);
-  if (img === undefined) {
-    img = decodeTextureImage(tex.data).image ?? null;
-    if (imageCache.size >= 16) imageCache.delete(imageCache.keys().next().value!);
-    imageCache.set(key, img);
+  const kept = keptImages.get(key);
+  if (kept !== undefined) {
+    keptImages.delete(key); // most recently used last
+    keptImages.set(key, kept);
+    return kept;
   }
-  return img;
+  const decoded = r.textureImages.get(tex.data);
+  if (decoded.image || decoded.reason !== 'budget') keep(key, decoded.image);
+  return decoded.image;
 }
 
 /** True when every texel of the UV rectangle (in UV space uvW x uvH) is fully transparent. */
@@ -340,7 +365,7 @@ function checkTransparentFaces(r: Reporter, n: NodeInfo, c: BbCube): void {
     const ref = faceRef(r.textures, f);
     if (ref.kind !== 'ok' || !Array.isArray(f.uv)) continue;
     visible++;
-    const img = textureImageOf(ref.tex);
+    const img = textureImageOf(r, ref.tex);
     if (img && rectTransparent(img, f.uv, ref.tex.uvWidth, ref.tex.uvHeight)) clear.push(name);
   }
   if (!clear.length) return;

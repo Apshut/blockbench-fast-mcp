@@ -21,6 +21,7 @@ import { javaRotationRules, LATEST_JAVA_VERSION, type JavaRotationRules } from '
 import {
   bakeGroupRotations,
   exportTextureFile,
+  type TexturePngMemo,
   isRecord,
   LossyLog,
   parseError,
@@ -113,6 +114,7 @@ export function exportJava(
   const files: ExportedTexture[] = [];
   const takenFiles = new Set<string>();
   const model = doc.model;
+  const pngs: TexturePngMemo = new Map();
   infos.forEach((t, i) => {
     const link = javaTextureLink(t.name, t.data.folder, t.data.namespace);
     const particle = t.data.particle === true;
@@ -120,7 +122,7 @@ export function exportJava(
     if (particle) textures['particle'] = link;
     if (!used && !particle) return;
     if (used) textures[texKey[i]!] = link;
-    const file = exportTextureFile(t.data, link, takenFiles, opts.textures, lossy);
+    const file = exportTextureFile(t.data, link, takenFiles, opts.textures, lossy, pngs);
     if (file) files.push(file);
   });
 

@@ -9,7 +9,7 @@ import type { RenderOptionsT } from '../contract/tools.js';
 import type { AABB } from '../doc/math.js';
 import type { ModelDoc } from '../doc/model-doc.js';
 import { parseColor, type Image } from '../image/image.js';
-import type { TextureImageOptions } from '../image/texture-source.js';
+import { TEXTURE_DECODE_BUDGET, type TextureImageOptions } from '../image/texture-source.js';
 import { renderUvOverlay } from '../texture/index.js';
 import { makeCamera, VIEW_NAMES, type FitInput, type Projection, type ViewName } from './camera.js';
 import { drawAxisGizmo, drawBounds, drawGrid, drawHighlightOutline, drawLabels, fillBackground, type Background } from './overlays.js';
@@ -165,7 +165,8 @@ export function renderModel(doc: ModelDoc, req: RenderRequest = {}): RenderResul
       if (!(e instanceof BbmcpError) || e.code !== 'NOT_FOUND') throw e;
     }
   }
-  const before = beforeDoc ? buildScene(beforeDoc, { only, highlight, textures: req.textures }) : null;
+  // The same cache: one budget for the whole call, and unchanged textures are decoded once.
+  const before = beforeDoc ? buildScene(beforeDoc, { only, highlight, textures: req.textures, cache }) : null;
   const fit = fitInput(doc, [...frames.map((f) => f.scene), ...(before ? [before] : [])]);
 
   // Layout: views (before block | after block for compare), then extra tiles.
@@ -358,5 +359,10 @@ function result(image: Image, views: string[], scene: Scene, s: Settings, req: R
   if (req.previous) parts.push('compared with previous revision');
   if (poses) parts.push(poseSummary(poses));
   if (scene.missingTextures.length) parts.push(`missing textures shown as checker: ${scene.missingTextures.join(', ')}`);
+  const skipped = scene.overBudgetTextures;
+  if (skipped.length) {
+    const named = skipped.length > 8 ? `${skipped.slice(0, 8).join(', ')} and ${skipped.length - 8} more` : skipped.join(', ');
+    parts.push(`not decoded (one call decodes at most ${TEXTURE_DECODE_BUDGET / (1024 * 1024)} megapixels of textures), shown as checker: ${named}`);
+  }
   return { image, width: image.width, height: image.height, views, summary: parts.join(', ') };
 }

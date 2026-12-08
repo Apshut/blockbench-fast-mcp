@@ -1,5 +1,6 @@
 import type { IssueT } from '../contract/common.js';
 import type { ModelDoc, TextureInfo } from '../doc/model-doc.js';
+import { TextureDecoder } from '../image/texture-source.js';
 import { RULES, ruleInfo, type RuleSet } from './rules.js';
 import type { JavaRotationRules } from './java-version.js';
 
@@ -25,6 +26,8 @@ interface Found {
 export class Reporter {
   /** Texture infos in model order (index = face texture value). */
   readonly textures: TextureInfo[];
+  /** Texture pixels this run decodes, within the per-call budget (D-FIX-TEXTURE-BUDGET). */
+  readonly textureImages = new TextureDecoder();
   private readonly found: Found[] = [];
   private readonly orderOf = new Map<string, number>();
   private readonly ruleIndex = new Map<string, number>();

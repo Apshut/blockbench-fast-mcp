@@ -21,7 +21,7 @@ npm workspaces; TypeScript project references (`tsc -b`); one vitest config at t
 |---|---|---|
 | `bbmodel/` | `.bbmodel` types, lossless `parseBbmodel` / `serializeBbmodel`, uuid helpers, `newTextureRecord`, per-format project keys | implemented, tested |
 | `doc/` | `ModelDoc`: indexes, short ids, name paths, `resolve`, `matchPath`, traversal, mutation primitives, `clone`, `revision`, world transforms & bounds; `math.ts` (Euler ZYX, affine, AABB) | implemented, tested |
-| `image/` | RGBA `Image`, pixels/blit/scale, PNG (pngjs, swappable `PngCodec`), data URLs, `decodeTextureImage`, `textureSourcePatch` | implemented, tested |
+| `image/` | RGBA `Image`, pixels/blit/scale, PNG (pngjs, swappable `PngCodec`), data URLs, `decodeTextureImage` (with `maxPixels`), `TextureDecoder` (per-call budget), `textureSourcePatch` | implemented, tested |
 | `contract/` | zod schemas of every tool input/output, model & texture op unions, tool metadata (`TOOLS`), `serverInstructions`, `BbmcpError` + `toolErrorResult`, `registerTools` | implemented, tested (incl. against the real SDK) |
 | `templates/` | `createFromTemplate` for model_create | implemented, tested |
 | `ops/` + `inspect/` | `applyOps`, `buildEditOutput`, `diffDocs`; `inspectModel`, `formatOutline` | implemented, tested |

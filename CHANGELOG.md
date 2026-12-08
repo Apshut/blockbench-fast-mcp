@@ -92,6 +92,15 @@ Not published yet (no npm package, no plugin release URL).
   and folders as links in directory listings, so a root in a OneDrive-synced folder listed no
   model while the same paths opened fine. Such entries are now listed; real links and junctions
   are still left out. See D-FIX-LIST-REPARSE.
+- **Bounded texture memory.** One call decodes at most 64 megapixels of textures (four
+  4096x4096), and a picture shared by several textures once. A crafted model with 24 large
+  textures in 2.2 MiB took one render to 1.8 GB; with 24 or 48 distinct ones a render now peaks
+  at about 520 MiB (an edit with its image at about 655 MiB), and the textures past the budget are drawn
+  as the missing-texture checker and named in the result. PNGs with a second IHDR chunk, which got
+  past the 4096 px per-side cap and the decompression-bomb check, are refused. Validation keeps at
+  most 128 MiB of decoded textures and their sources between calls (it could keep about 1 GiB, plus up to 512 MiB of
+  source strings). An export decodes each picture once (24 copies: 1.6 s instead of 34 s). See
+  D-FIX-TEXTURE-BUDGET.
 - Desktop: previewing an animation, selecting a bone or playing in the Animate tab no longer
   changes the revision. Blockbench creates empty bone animators for that and saves them; the
   revision now leaves out animators without keyframes or options, so an `if_revision` taken

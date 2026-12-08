@@ -25,7 +25,8 @@ export const pngjsCodec: PngCodec = {
     return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
   },
   decode(bytes) {
-    const header = readPngSize(bytes);
+    const header = readPngSize(bytes); // signature first
+    assertSingleIhdr(bytes);
     if (header.width > MAX_IMAGE_SIDE || header.height > MAX_IMAGE_SIDE) {
       throw new BbmcpError('LIMIT_EXCEEDED', `PNG is ${header.width}x${header.height}; max ${MAX_IMAGE_SIDE} px per side.`);
     }
@@ -44,6 +45,29 @@ export const pngjsCodec: PngCodec = {
     };
   },
 };
+
+/**
+ * The size cap, the interlace bound and the texture budget all read the FIRST IHDR, but pngjs sizes
+ * the image from the LAST one: a second IHDR (1x1, then 4096x4096 or 8192x2048) slipped past all
+ * three. The PNG specification allows exactly one IHDR, as the first chunk; anything else is
+ * refused before inflating (D-FIX-TEXTURE-BUDGET). Walks the chunk headers only (no data read).
+ * @throws BbmcpError PARSE_ERROR
+ */
+function assertSingleIhdr(bytes: Uint8Array): void {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const type = (at: number) => String.fromCharCode(bytes[at]!, bytes[at + 1]!, bytes[at + 2]!, bytes[at + 3]!);
+  let at = 8; // after the signature
+  let first = true;
+  while (at + 8 <= bytes.length) {
+    const kind = type(at + 4);
+    if (first !== (kind === 'IHDR')) {
+      throw new BbmcpError('PARSE_ERROR', first ? 'Invalid PNG: the first chunk is not IHDR.' : 'Invalid PNG: more than one IHDR chunk.');
+    }
+    if (kind === 'IEND') return;
+    first = false;
+    at += 12 + dv.getUint32(at); // length, type, data, CRC
+  }
+}
 
 /** Bits per pixel of a PNG colour type at a bit depth, or 0 when the pair is invalid. */
 function bitsPerPixel(colorType: number, depth: number): number {

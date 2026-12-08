@@ -15,7 +15,7 @@ import { ModelDoc, type NodeInfo } from '../doc/model-doc.js';
 import { toDataUrl } from '../image/dataurl.js';
 import { readPngSize } from '../image/png.js';
 import type { TextureImageOptions } from '../image/texture-source.js';
-import { exportTextureFile, isRecord, LossyLog, parseError, readVec, stripExtension } from './shared.js';
+import { exportTextureFile, isRecord, LossyLog, parseError, readVec, stripExtension, type TexturePngMemo } from './shared.js';
 import type { ExportedTexture, ExportResult, ImportResult } from './types.js';
 
 type Json = Record<string, unknown>;
@@ -142,11 +142,12 @@ export function exportBedrock(doc: ModelDoc, opts: { identifier?: string; textur
   const used = usedTextureIndices(doc);
   const textures = doc.textures();
   const exportAll = used.size === 0;
+  const pngs: TexturePngMemo = new Map();
   textures.forEach((t, i) => {
     if (!exportAll && !used.has(i)) return;
     const folder = typeof t.data.folder === 'string' && t.data.folder ? t.data.folder.replace(/\\/g, '/') : 'entity';
     const ref = `textures/${folder}/${stripExtension(t.name.split(/[\\/]/).pop() ?? t.name)}`;
-    const file = exportTextureFile(t.data, ref, takenFiles, opts.textures, lossy);
+    const file = exportTextureFile(t.data, ref, takenFiles, opts.textures, lossy, pngs);
     if (file) files.push(file);
   });
   if (files.length > 1) {
