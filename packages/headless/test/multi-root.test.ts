@@ -332,7 +332,7 @@ describe('guarantees hold for every root', () => {
       ['model_inspect', { file: `@${b}/../${beta.split(/[\\/]/).pop()}-extra/x.bbmodel` }, 'PATH_OUTSIDE_ROOT'],
       ['model_create', { file: `@${b}/../escaped.bbmodel`, template: 'generic' }, 'PATH_OUTSIDE_ROOT'],
       ['model_convert', { action: 'import', format: 'java_block', source: join(outside, 'secret.bbmodel') }, 'PATH_OUTSIDE_ROOT'],
-      ['model_convert', { file: 'x.bbmodel', format: 'png', out: `@${b}/evil.exe` }, 'WRITE_FORBIDDEN'],
+      ['model_convert', { file: 'x.bbmodel', format: 'png', out: `@${b}/evil.exe` }, 'INVALID_ARGUMENT'],
       ['model_inspect', { file: `@${b}/.bbmcp/history` }, 'PATH_OUTSIDE_ROOT'],
     ];
     await call('model_create', { file: 'x.bbmodel', template: 'java_block' });

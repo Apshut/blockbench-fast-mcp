@@ -10,7 +10,8 @@ validate and export [Blockbench](https://www.blockbench.net/) models through
 | **Desktop** | `blockbench_mcp.js`: a Blockbench 5 plugin that works on the project open in the editor | Streamable HTTP on `127.0.0.1` |
 
 Status: version 0.2.0, not published yet (no npm package, no plugin release URL). Install from a
-clone, see below. The desktop plugin was run in Blockbench 5.2.4 on Windows, including the main paths of the 0.2.0
+clone, see below. (`npm pack` in `packages/headless` already produces a self-contained tarball:
+one bundled file, no dependencies, Node >= 22.12.) The desktop plugin was run in Blockbench 5.2.4 on Windows, including the main paths of the 0.2.0
 WebGL renderer and animation import; several items of the
 [manual checklist](packages/plugin/MANUAL_TEST.md) (fallback modes, billboards, forced failures,
 bezier keyframes) are still to run. Animation authoring and posed renders were checked in Blockbench

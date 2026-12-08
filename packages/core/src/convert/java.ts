@@ -175,8 +175,11 @@ function exportCube(
   const el: Json = {};
   if (c.name !== 'cube') el['name'] = c.name;
   const infl = typeof c.inflate === 'number' ? c.inflate : 0;
-  const from = c.from.map((v) => round4(v - infl)) as Vec3;
-  const to = c.to.map((v) => round4(v + infl)) as Vec3;
+  const baked = bakeGroupRotations(doc, uuid);
+  // A screw motion (rotation plus a slide along its axis) is written as a moved, then rotated, cube.
+  const shift = baked.offset ?? [0, 0, 0];
+  const from = c.from.map((v, i) => round4(v - infl + shift[i]!)) as Vec3;
+  const to = c.to.map((v, i) => round4(v + infl + shift[i]!)) as Vec3;
   el['from'] = from;
   el['to'] = to;
   if ([...from, ...to].some((v) => v < -16 || v > 32)) {
@@ -186,10 +189,12 @@ function exportCube(
   if (typeof c.light_emission === 'number' && c.light_emission) el['light_emission'] = c.light_emission;
   if (Array.isArray(c.stretch) && c.stretch.some((v) => v !== 1)) lossy.note('stretch_dropped', 'cube stretch has no Java equivalent', `"${path}"`);
 
-  const baked = bakeGroupRotations(doc, uuid);
-  if (baked.baked) lossy.note('group_rotation_baked', 'group rotations were merged into the cube rotation', `"${path}"`);
+  if (baked.baked) {
+    const moved = baked.offset ? ` moved [${baked.offset.map(round4).join(', ')}] px along the rotation axis` : '';
+    lossy.note('group_rotation_baked', 'group rotations were merged into the cube rotation', `"${path}"${moved}`);
+  }
   if (baked.ignored) lossy.note('group_rotation_ignored', 'java_block ignores group rotation (as Blockbench and Minecraft do); rotate the cubes instead', `"${path}"`);
-  if (!baked.ok) lossy.note('group_rotation_dropped', 'group rotation combined with the cube rotation is not a single rotation; group rotation dropped', `"${path}"`);
+  if (!baked.ok) lossy.note('group_rotation_dropped', 'Euler angles cannot reproduce the merged group and cube rotation; group rotation dropped', `"${path}"`);
   const rotation = exportRotation(baked.rotation, baked.origin, c.rescale === true, rules, path, lossy);
   if (rotation) el['rotation'] = rotation;
 

@@ -12603,14 +12603,20 @@ function pivotOfRotation(m, t, near) {
   const residual = [0, 1, 2].map((r) => a[r * 3] * o[0] + a[r * 3 + 1] * o[1] + a[r * 3 + 2] * o[2] - t[r]);
   if (residual.some((v) => Math.abs(v) > 1e-4))
     return null;
+  const u = rotationAxis(m);
+  if (!u)
+    return o;
+  const s = (near[0] - o[0]) * u[0] + (near[1] - o[1]) * u[1] + (near[2] - o[2]) * u[2];
+  return [o[0] + u[0] * s, o[1] + u[1] * s, o[2] + u[2] * s];
+}
+function rotationAxis(m) {
+  const a = [1 - m[0], -m[1], -m[2], -m[3], 1 - m[4], -m[5], -m[6], -m[7], 1 - m[8]];
   const rows = [[0, 1], [1, 2], [2, 0]].map(([p, q]) => cross(a.slice(p * 3, p * 3 + 3), a.slice(q * 3, q * 3 + 3)));
   const axis2 = rows.sort((x, y) => norm(y) - norm(x))[0];
   const len = norm(axis2);
   if (len < 1e-9)
-    return o;
-  const u = [axis2[0] / len, axis2[1] / len, axis2[2] / len];
-  const s = (near[0] - o[0]) * u[0] + (near[1] - o[1]) * u[1] + (near[2] - o[2]) * u[2];
-  return [o[0] + u[0] * s, o[1] + u[1] * s, o[2] + u[2] * s];
+    return null;
+  return [axis2[0] / len, axis2[1] / len, axis2[2] / len];
 }
 function cross(a, b) {
   return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -12634,14 +12640,26 @@ function bakeGroupRotations(doc, uuid2) {
     return { rotation: g.rotation, origin: g.origin, baked: true, ok: true };
   }
   const t = doc.worldTransform(uuid2);
-  const pivot = pivotOfRotation(t.m, t.t, ownOrigin);
-  if (!pivot)
-    return { rotation: own2, origin: ownOrigin, baked: false, ok: false };
+  const dropped = { rotation: own2, origin: ownOrigin, baked: false, ok: false };
   const rotation = matrixToEuler(t.m).map(round4);
   const back = eulerToMatrix(rotation);
   if (back.some((v, i) => Math.abs(v - t.m[i]) > 1e-3))
-    return { rotation: own2, origin: ownOrigin, baked: false, ok: false };
-  return { rotation, origin: pivot.map(round4), baked: true, ok: true };
+    return dropped;
+  const pivot = pivotOfRotation(t.m, t.t, ownOrigin);
+  if (pivot)
+    return { rotation, origin: pivot.map(round4), baked: true, ok: true };
+  const u = rotationAxis(t.m);
+  if (!u) {
+    const offset = t.t.map(round4);
+    return { rotation: [0, 0, 0], origin: ownOrigin.map((v, i) => round4(v + offset[i])), baked: true, offset, ok: true };
+  }
+  const along = t.t[0] * u[0] + t.t[1] * u[1] + t.t[2] * u[2];
+  const s = [u[0] * along, u[1] * along, u[2] * along];
+  const near = [ownOrigin[0] + s[0], ownOrigin[1] + s[1], ownOrigin[2] + s[2]];
+  const screwPivot = pivotOfRotation(t.m, [t.t[0] - s[0], t.t[1] - s[1], t.t[2] - s[2]], near);
+  if (!screwPivot)
+    return dropped;
+  return { rotation, origin: screwPivot.map(round4), baked: true, offset: s, ok: true };
 }
 function stripExtension(name) {
   return name.replace(/\.\w{2,8}$/, "");
@@ -13085,6 +13103,16 @@ function checkAnimations(r, only) {
   });
 }
 
+// packages/core/dist/texture/frames.js
+var ANIMATED_TEXTURE_FORMATS = /* @__PURE__ */ new Set(["free", "image", "bedrock", "bedrock_old", "bedrock_block", "java_block"]);
+function textureFrameCount(format, imgWidth, imgHeight, uvW, uvH) {
+  if (!ANIMATED_TEXTURE_FORMATS.has(format))
+    return 1;
+  const ratio = imgWidth / imgHeight;
+  const framesRaw = Math.ceil(uvW / uvH / ratio - 0.05);
+  return ratio !== uvW / uvH && framesRaw > 1 ? framesRaw : 1;
+}
+
 // packages/core/dist/validate/java-version.js
 var LATEST_JAVA_VERSION = "1.21.11";
 var OLD = { multiAxis: false, maxAngle: 45, angleStep: 22.5, since: "1.8" };
@@ -13456,20 +13484,43 @@ function textureImageOf(r, tex) {
     keep(key, decoded.image);
   return decoded.image;
 }
-function rectTransparent(img, uv, uvW, uvH) {
-  const sx = img.width / uvW, sy = img.height / uvH;
-  const x0 = Math.max(0, Math.floor(Math.min(uv[0], uv[2]) * sx + 1e-6));
-  const x1 = Math.min(img.width, Math.ceil(Math.max(uv[0], uv[2]) * sx - 1e-6));
-  const y0 = Math.max(0, Math.floor(Math.min(uv[1], uv[3]) * sy + 1e-6));
-  const y1 = Math.min(img.height, Math.ceil(Math.max(uv[1], uv[3]) * sy - 1e-6));
-  if (x1 <= x0 || y1 <= y0)
-    return false;
-  for (let y = y0; y < y1; y++) {
-    for (let x = x0; x < x1; x++)
-      if (img.data[(y * img.width + x) * 4 + 3] > 0)
-        return false;
+function framesOf(doc, tex, img) {
+  return textureFrameCount(doc.format, img.width, img.height, doc.perTextureUvSize ? tex.uvWidth : doc.resolution.width, doc.perTextureUvSize ? tex.uvHeight : doc.resolution.height);
+}
+function frameRect(img, uv, uvW, uvH, frames) {
+  const frameHeight = Math.floor(img.height / frames);
+  const sx = img.width / uvW, sy = frameHeight / uvH;
+  return {
+    x0: Math.floor(Math.min(uv[0], uv[2]) * sx + 1e-6),
+    x1: Math.ceil(Math.max(uv[0], uv[2]) * sx - 1e-6),
+    y0: Math.floor(Math.min(uv[1], uv[3]) * sy + 1e-6),
+    y1: Math.ceil(Math.max(uv[1], uv[3]) * sy - 1e-6),
+    frameHeight
+  };
+}
+function alphaInEveryFrame(img, rect, frames, test) {
+  for (let k = 0; k < frames; k++) {
+    const top = k * rect.frameHeight;
+    for (let y = rect.y0; y < rect.y1; y++) {
+      for (let x = rect.x0; x < rect.x1; x++)
+        if (!test(img.data[((top + y) * img.width + x) * 4 + 3]))
+          return false;
+    }
   }
   return true;
+}
+function rectTransparent(img, uv, uvW, uvH, frames) {
+  const r = frameRect(img, uv, uvW, uvH, frames);
+  const rect = { ...r, x0: Math.max(0, r.x0), x1: Math.min(img.width, r.x1), y0: Math.max(0, r.y0), y1: Math.min(r.frameHeight, r.y1) };
+  if (rect.x1 <= rect.x0 || rect.y1 <= rect.y0)
+    return false;
+  return alphaInEveryFrame(img, rect, frames, (a) => a === 0);
+}
+function rectOpaque(img, uv, uvW, uvH, frames) {
+  const rect = frameRect(img, uv, uvW, uvH, frames);
+  if (rect.x0 < 0 || rect.y0 < 0 || rect.x1 > img.width || rect.y1 > rect.frameHeight || rect.x1 <= rect.x0 || rect.y1 <= rect.y0)
+    return false;
+  return alphaInEveryFrame(img, rect, frames, (a) => a === 255);
 }
 function checkTransparentFaces(r, n, c) {
   if (!r.enabled("lint.face_transparent") || !r.inScope(n.uuid))
@@ -13482,13 +13533,35 @@ function checkTransparentFaces(r, n, c) {
       continue;
     visible++;
     const img = textureImageOf(r, ref.tex);
-    if (img && rectTransparent(img, f.uv, ref.tex.uvWidth, ref.tex.uvHeight))
+    if (img && rectTransparent(img, f.uv, ref.tex.uvWidth, ref.tex.uvHeight, framesOf(r.doc, ref.tex, img)))
       clear.push(name);
   }
   if (!clear.length)
     return;
   const all = clear.length === visible;
   r.node("lint.face_transparent", n.uuid, `Cube "${n.name}": ${all ? "every face maps" : `faces ${clear.join(", ")} map`} onto fully transparent texels, so ${all ? "the cube renders invisible" : "they render invisible"}. Paint that texture area (texture_edit; model_render uv:true shows where).`);
+}
+var SINGLE_TEXTURE_FORMATS = /* @__PURE__ */ new Set(["bedrock", "bedrock_old", "skin", "modded_entity"]);
+function faceOpaque(r, f) {
+  const doc = r.doc;
+  const single = SINGLE_TEXTURE_FORMATS.has(doc.format) && !(doc.format === "bedrock" && doc.model["multi_file_ruleset"]);
+  let tex;
+  if (single) {
+    if (!r.textures.length)
+      return true;
+    tex = r.textures.find((t) => t.data.use_as_default) ?? r.textures[0];
+  } else {
+    const ref = faceRef(r.textures, f);
+    if (ref.kind === "unassigned")
+      return true;
+    if (ref.kind !== "ok")
+      return false;
+    tex = ref.tex;
+  }
+  if (!tex || !Array.isArray(f.uv))
+    return false;
+  const img = textureImageOf(r, tex);
+  return !!img && rectOpaque(img, f.uv, tex.uvWidth, tex.uvHeight, framesOf(doc, tex, img));
 }
 function checkMeshFaces(r, n, m) {
   const doc = r.doc;
@@ -13669,6 +13742,112 @@ function zFightFix(doc, small, faces, cubeSides) {
   const grow = [0, 1, 2].map((i) => low[i] && high[i] ? -0.01 : low[i] || high[i] ? -5e-3 : 0);
   return [{ op: "update", target: target3, ...move.some((v) => v !== 0) ? { move } : {}, grow }];
 }
+function animatedNodes(doc) {
+  const out = /* @__PURE__ */ new Set();
+  const raws = rawAnimations(doc);
+  if (!raws.length)
+    return out;
+  const legacy = usesLegacyKeyframes(doc);
+  raws.forEach((raw, index) => {
+    if (!isRecord(raw))
+      return;
+    for (const a of loadAnimation(doc, raw, index, legacy).animators) {
+      if (!animatorKeyframes(a).length)
+        continue;
+      const anchor2 = a.type === "bone" ? a.group : a.type === "effect" ? void 0 : resolveElementKey(doc, a.key, a.type);
+      if (anchor2)
+        out.add(anchor2);
+    }
+  });
+  return out;
+}
+function worldBox(doc, uuid2, cube) {
+  const pts = doc.worldPoints(uuid2);
+  if (!pts.length)
+    return null;
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  for (const p of pts) {
+    for (let i = 0; i < 3; i++) {
+      if (p[i] < lo[i])
+        lo[i] = p[i];
+      if (p[i] > hi[i])
+        hi[i] = p[i];
+    }
+  }
+  return { uuid: uuid2, lo, hi, cube };
+}
+var insideBox = (e, o) => e.lo.every((v, i) => v > o.lo[i] + FLOAT_TOL) && e.hi.every((v, i) => v < o.hi[i] - FLOAT_TOL);
+function checkHiddenElements(r, targets) {
+  if (!r.enabled("lint.hidden_element"))
+    return;
+  const doc = r.doc;
+  const animated = animatedNodes(doc);
+  const leftOut = (uuid2, data) => data.export === false || data.rescale === true && Array.isArray(data.rotation) && data.rotation.some((v) => typeof v === "number" && Math.abs(v) > 1e-9) || [uuid2, ...doc.ancestors(uuid2)].some((u) => doc.getNode(u).data.visibility === false || animated.has(u));
+  const boxes = [];
+  for (const n of doc.elements()) {
+    if (n.kind !== "cube" && n.kind !== "mesh")
+      continue;
+    if (leftOut(n.uuid, n.data))
+      continue;
+    const b = worldBox(doc, n.uuid, n.kind === "cube");
+    if (b)
+      boxes.push(b);
+  }
+  const candidates = boxes.filter((b) => b.cube && b.hi.every((v, i) => v - b.lo[i] > FLOAT_TOL)).sort((a, b) => a.lo[0] - b.lo[0]);
+  if (!candidates.length)
+    return;
+  const opaque = /* @__PURE__ */ new Map();
+  const occludes = (o) => {
+    let v = opaque.get(o.uuid);
+    if (v === void 0) {
+      const faces = visibleFaces(doc.getNode(o.uuid).data);
+      v = faces.length === 6 && isIdentityRotation(doc, o.uuid) && faces.every(([, f]) => faceOpaque(r, f));
+      opaque.set(o.uuid, v);
+    }
+    return v;
+  };
+  const hides = (o, e) => o.uuid !== e.uuid && insideBox(e, o) && occludes(o);
+  const volume = (b) => (b.hi[0] - b.lo[0]) * (b.hi[1] - b.lo[1]) * (b.hi[2] - b.lo[2]);
+  const hiddenBy = /* @__PURE__ */ new Map();
+  for (const e of boxes) {
+    if (targets && !targets.has(e.uuid))
+      continue;
+    let best;
+    for (const o of candidates) {
+      if (o.lo[0] >= e.lo[0] - FLOAT_TOL)
+        break;
+      if (hides(o, e) && (!best || volume(o) < volume(best)))
+        best = o;
+    }
+    if (best)
+      hiddenBy.set(e.uuid, best);
+  }
+  if (!hiddenBy.size)
+    return;
+  const counted = /* @__PURE__ */ new Map();
+  const hiddenCount = (o) => {
+    let n = counted.get(o.uuid);
+    if (n === void 0) {
+      n = 0;
+      for (const e of boxes)
+        if (hides(o, e))
+          n++;
+      counted.set(o.uuid, n);
+    }
+    return n;
+  };
+  for (const [uuid2, o] of hiddenBy) {
+    const path = doc.getNode(uuid2).path;
+    const by = doc.getNode(o.uuid).path;
+    const n = hiddenCount(o);
+    if (n === 1) {
+      r.node("lint.hidden_element", uuid2, `"${path}" lies entirely inside "${by}", a cube with six opaque faces, so it can never be seen. Delete it (the render does not change) or move it out; if "${by}" is the leftover, delete that cube instead.`, { other: o.uuid, ops: [{ op: "delete", target: doc.shortId(uuid2) }] });
+    } else {
+      r.node("lint.hidden_element", uuid2, `"${path}" is one of ${n} elements inside "${by}", a cube with six opaque faces: none of them can be seen. If "${by}" is a leftover (such as the java_block template's full cube "block"), delete it; otherwise delete or move the hidden elements.`, { other: o.uuid });
+    }
+  }
+}
 function textureUsage(r) {
   const used = /* @__PURE__ */ new Map();
   const bump = (face) => {
@@ -13719,6 +13898,18 @@ function checkTextures(r) {
       r.texture("java.particle_texture", r.textures[0].uuid, 'No texture is marked as particle texture; break particles use the missing texture. Enable "particle" on one texture.', {
         textureOps: [{ op: "set", texture: r.textures[0].id, particle: true }]
       });
+    }
+    const used = textureUsage(r);
+    const folderOf = r.set === "java_item" ? "item" : "block";
+    for (const t of r.textures) {
+      if (!used.has(t.uuid) && t.data.particle !== true)
+        continue;
+      const ns = typeof t.data.namespace === "string" ? t.data.namespace : "";
+      const folder = typeof t.data.folder === "string" ? t.data.folder.replace(/[\\/]+$/, "") : "";
+      if (ns && ns !== "minecraft" || folder)
+        continue;
+      const name = t.name.split(/[\\/]/).pop().replace(/\.\w{2,8}$/, "");
+      r.texture("java.texture_namespace", t.uuid, `Texture "${t.name}" is exported as "${name}", which Minecraft reads as "minecraft:${name}" (textures/${name}.png): no pack ships that file, so the game shows the missing texture. In a resource pack or mod, set its location: texture_edit {op: "set", texture: "${t.name}", namespace: "<your namespace>", folder: "${folderOf}"} gives "<your namespace>:${folderOf}/${name}".`);
     }
   }
   if (r.set === "bedrock_entity") {
@@ -14015,6 +14206,7 @@ var RULES = [
   { id: "java.texture_id", sets: JAVA, defaultSeverity: "warning", description: 'Texture variable ids must be unique and use letters, digits, "_", "-", "." or "/".' },
   { id: "java.display_limits", sets: JAVA, defaultSeverity: "warning", description: "A display slot translation leaves -80..80 or a scale exceeds 4; the game clamps these silently." },
   { id: "java.particle_texture", sets: JAVA, defaultSeverity: "info", description: "No texture is marked as particle; break particles will use the missing texture." },
+  { id: "java.texture_namespace", sets: JAVA, defaultSeverity: "info", description: 'A texture with neither namespace nor folder is exported as a bare reference ("lantern"), which Minecraft reads as minecraft:lantern (textures/lantern.png), a file no pack ships.' },
   { id: "bedrock.bone_name_unique", sets: BEDROCK, defaultSeverity: "error", description: "Bone names must be unique (case-insensitive); children refer to their parent by name." },
   { id: "bedrock.root_elements", sets: BEDROCK, defaultSeverity: "warning", description: 'Elements outside any bone are exported into an implicit "bb_main" bone.' },
   { id: "bedrock.pivot", sets: BEDROCK, defaultSeverity: "warning", description: "Bones need a pivot; rotated cubes need an explicit pivot." },
@@ -14023,6 +14215,7 @@ var RULES = [
   { id: "bedrock.box_uv_size", sets: BEDROCK, defaultSeverity: "warning", description: "Face UV sizes of a box UV cube do not match the cube size (Bedrock only stores the UV origin)." },
   { id: "bedrock.texture_size", sets: BEDROCK, defaultSeverity: "warning", description: "Texture pixel size does not match the model texture size (resolution)." },
   { id: "lint.z_fighting", sets: ALL, defaultSeverity: "warning", description: "Coplanar, same-facing faces of two elements overlap and flicker." },
+  { id: "lint.hidden_element", sets: ALL, defaultSeverity: "warning", description: "An element lies entirely inside an unrotated cube whose six faces are opaque, so it can never be seen." },
   { id: "lint.zero_size", sets: ALL, defaultSeverity: "warning", description: "Cube with zero size on two or more axes (info when flat on one axis)." },
   { id: "lint.uv_inverted", sets: ALL, defaultSeverity: "info", description: "Per-face UV is flipped (u2 < u1 or v2 < v1): the texture is mirrored on that face." },
   { id: "lint.uv_degenerate", sets: ALL, defaultSeverity: "warning", description: "A textured face has a UV rectangle without area." },
@@ -14050,6 +14243,7 @@ var FAST_RULES = /* @__PURE__ */ new Set([
   "java.texture_ref",
   "bedrock.uv_bounds",
   "lint.z_fighting",
+  "lint.hidden_element",
   "lint.zero_size",
   "lint.uv_degenerate",
   "lint.uv_out_of_bounds",
@@ -14215,6 +14409,7 @@ function validateModel(doc, options = {}) {
     checkElement(r, n);
   }
   checkZFighting(r, scope);
+  checkHiddenElements(r, scope);
   checkGroups(r);
   checkNames(r);
   checkTextures(r);
@@ -14257,6 +14452,7 @@ function lintNodes(doc, uuids) {
       checkElement(r, n);
   }
   checkZFighting(r, targets);
+  checkHiddenElements(r, targets);
   const parents = /* @__PURE__ */ new Set();
   for (const u of targets) {
     const n = doc.node(u);
@@ -16215,8 +16411,10 @@ function exportCube(doc, uuid2, path, c, rules, tex, used, lossy) {
   if (c.name !== "cube")
     el["name"] = c.name;
   const infl = typeof c.inflate === "number" ? c.inflate : 0;
-  const from = c.from.map((v) => round4(v - infl));
-  const to = c.to.map((v) => round4(v + infl));
+  const baked = bakeGroupRotations(doc, uuid2);
+  const shift = baked.offset ?? [0, 0, 0];
+  const from = c.from.map((v, i) => round4(v - infl + shift[i]));
+  const to = c.to.map((v, i) => round4(v + infl + shift[i]));
   el["from"] = from;
   el["to"] = to;
   if ([...from, ...to].some((v) => v < -16 || v > 32)) {
@@ -16228,13 +16426,14 @@ function exportCube(doc, uuid2, path, c, rules, tex, used, lossy) {
     el["light_emission"] = c.light_emission;
   if (Array.isArray(c.stretch) && c.stretch.some((v) => v !== 1))
     lossy.note("stretch_dropped", "cube stretch has no Java equivalent", `"${path}"`);
-  const baked = bakeGroupRotations(doc, uuid2);
-  if (baked.baked)
-    lossy.note("group_rotation_baked", "group rotations were merged into the cube rotation", `"${path}"`);
+  if (baked.baked) {
+    const moved = baked.offset ? ` moved [${baked.offset.map(round4).join(", ")}] px along the rotation axis` : "";
+    lossy.note("group_rotation_baked", "group rotations were merged into the cube rotation", `"${path}"${moved}`);
+  }
   if (baked.ignored)
     lossy.note("group_rotation_ignored", "java_block ignores group rotation (as Blockbench and Minecraft do); rotate the cubes instead", `"${path}"`);
   if (!baked.ok)
-    lossy.note("group_rotation_dropped", "group rotation combined with the cube rotation is not a single rotation; group rotation dropped", `"${path}"`);
+    lossy.note("group_rotation_dropped", "Euler angles cannot reproduce the merged group and cube rotation; group rotation dropped", `"${path}"`);
   const rotation = exportRotation(baked.rotation, baked.origin, c.rescale === true, rules, path, lossy);
   if (rotation)
     el["rotation"] = rotation;
@@ -19721,14 +19920,369 @@ function opRamp(ctx, op) {
   return `ramp "${op.as}" ${colors.join(" ")}`;
 }
 
-// packages/core/dist/texture/frames.js
-var ANIMATED_TEXTURE_FORMATS = /* @__PURE__ */ new Set(["free", "image", "bedrock", "bedrock_old", "bedrock_block", "java_block"]);
-function textureFrameCount(format, imgWidth, imgHeight, uvW, uvH) {
-  if (!ANIMATED_TEXTURE_FORMATS.has(format))
-    return 1;
-  const ratio = imgWidth / imgHeight;
-  const framesRaw = Math.ceil(uvW / uvH / ratio - 0.05);
-  return ratio !== uvW / uvH && framesRaw > 1 ? framesRaw : 1;
+// packages/core/dist/render/scene.js
+var MARKER_COLORS = [
+  [162, 235, 255],
+  [255, 248, 153],
+  [241, 187, 117],
+  [255, 155, 151],
+  [197, 166, 232],
+  [166, 200, 255],
+  [123, 255, 163],
+  [189, 255, 166],
+  [255, 165, 213],
+  [224, 233, 251]
+];
+function faceLight(n) {
+  const yLight = (1 + n[1]) * 0.5;
+  return yLight * 0.5 + n[0] * n[0] * -0.15 + n[2] * n[2] * 0.05 + 0.5;
+}
+var CUBE_FACE_CORNERS = {
+  east: [7, 3, 5, 1],
+  west: [2, 6, 0, 4],
+  up: [2, 3, 6, 7],
+  down: [4, 5, 0, 1],
+  south: [6, 7, 4, 5],
+  north: [3, 2, 1, 0]
+};
+var CUBE_FACE_NORMALS = {
+  east: [1, 0, 0],
+  west: [-1, 0, 0],
+  up: [0, 1, 0],
+  down: [0, -1, 0],
+  south: [0, 0, 1],
+  north: [0, 0, -1]
+};
+var FACE_ORDER = ["east", "west", "up", "down", "south", "north"];
+function cubeFaceVertexUVs(uv, rotation = 0) {
+  const arr = [
+    [uv[0], uv[1]],
+    [uv[2], uv[1]],
+    [uv[0], uv[3]],
+    [uv[2], uv[3]]
+  ];
+  let rot = rotation;
+  while (rot > 0) {
+    const a = arr[0];
+    arr[0] = arr[2];
+    arr[2] = arr[3];
+    arr[3] = arr[1];
+    arr[1] = a;
+    rot -= 90;
+  }
+  return arr;
+}
+function boxUvFaces2(cube) {
+  const size = [0, 1, 2].map((i) => Math.floor(cube.to[i] - cube.from[i] + 1e-7));
+  const [x, y, z] = size;
+  const list = [
+    { face: "east", from: [0, z], size: [z, y] },
+    { face: "west", from: [z + x, z], size: [z, y] },
+    { face: "up", from: [z + x, z], size: [-x, -z] },
+    { face: "down", from: [z + x * 2, 0], size: [-x, z] },
+    { face: "south", from: [z * 2 + x, z], size: [x, y] },
+    { face: "north", from: [z, z], size: [x, y] }
+  ];
+  if (cube.mirror_uv) {
+    for (const f of list) {
+      f.from[0] += f.size[0];
+      f.size[0] *= -1;
+    }
+    const east = list[0], west = list[1];
+    [east.from, west.from] = [west.from, east.from];
+    [east.size, west.size] = [west.size, east.size];
+  }
+  const off = cube.uv_offset ?? [0, 0];
+  const out = {};
+  for (const f of list) {
+    out[f.face] = [f.from[0] + off[0], f.from[1] + off[1], f.from[0] + f.size[0] + off[0], f.from[1] + f.size[1] + off[1]];
+  }
+  return out;
+}
+function sortQuadVertices(keys, verts) {
+  if (keys.length !== 4)
+    return keys.slice();
+  const v = keys.map((k) => verts[k] ?? [0, 0, 0]);
+  const otherSide = (b1, b2, top, check) => {
+    const d = sub(b2, b1);
+    const dd = dot(d, d) || 1;
+    const t = dot(sub(top, b1), d) / dd;
+    const closest = [b1[0] + d[0] * t, b1[1] + d[1] * t, b1[2] + d[2] * t];
+    return dot(sub(closest, top), sub(check, b2)) > 0;
+  };
+  if (otherSide(v[1], v[2], v[0], v[3]))
+    return [keys[2], keys[0], keys[1], keys[3]];
+  if (otherSide(v[0], v[1], v[2], v[3]))
+    return [keys[0], keys[2], keys[1], keys[3]];
+  return keys.slice();
+}
+var TextureCache = class {
+  decoder;
+  constructor(opts = {}, budget = TEXTURE_DECODE_BUDGET) {
+    this.decoder = new TextureDecoder(opts, budget);
+  }
+  /** Names of the textures left undecoded because the call's budget was spent. */
+  get overBudget() {
+    return this.decoder.overBudget;
+  }
+  /** Decoded pixels of a texture, or null when it cannot be decoded. */
+  get(info) {
+    return this.decoder.get(info.data).image;
+  }
+  /** The decode result of a texture, with the reason when there are no pixels. */
+  result(info) {
+    return this.decoder.get(info.data);
+  }
+};
+var SINGLE_TEXTURE_FORMATS2 = /* @__PURE__ */ new Set(["bedrock", "bedrock_old", "skin", "modded_entity"]);
+var PER_TEXTURE_UV_FORMATS = /* @__PURE__ */ new Set(["free", "optifine_entity"]);
+var FRONT_SIDE_FORMATS = /* @__PURE__ */ new Set(["java_block"]);
+function formatFlags(doc) {
+  const fmt3 = doc.format;
+  const multiFile = Boolean(doc.model.multi_file_ruleset);
+  return {
+    singleTexture: SINGLE_TEXTURE_FORMATS2.has(fmt3) && !(fmt3 === "bedrock" && multiFile),
+    perTextureUvSize: PER_TEXTURE_UV_FORMATS.has(fmt3) || fmt3 === "bedrock" && multiFile,
+    cullByDefault: FRONT_SIDE_FORMATS.has(fmt3),
+    boxUvDefault: doc.boxUv
+  };
+}
+function buildScene(doc, opts) {
+  const flags = formatFlags(doc);
+  const cache = opts.cache ?? new TextureCache(opts.textures);
+  const textures = doc.textures();
+  const materials = /* @__PURE__ */ new Map();
+  const missing = /* @__PURE__ */ new Set();
+  const overBudget2 = /* @__PURE__ */ new Set();
+  const defaultTex = textures.find((t) => t.data.use_as_default) ?? textures[0];
+  const material = (index) => {
+    const key = index ?? -1;
+    const known = materials.get(key);
+    if (known)
+      return known;
+    const info = index === void 0 ? void 0 : textures[index];
+    let m = { tex: null, cull: flags.cullByDefault };
+    if (info) {
+      const sides = info.data.render_sides;
+      const cull = sides === "front" ? true : sides === "double" ? false : flags.cullByDefault;
+      m = { tex: sceneTexture(info, cache, flags, doc, missing, overBudget2), cull };
+    }
+    materials.set(key, m);
+    return m;
+  };
+  const scene = { triangles: [], elements: [], bounds: null, points: [], missingTextures: [], overBudgetTextures: [] };
+  const box = emptyAABB();
+  const visit = (uuid2, inOnly, highlighted) => {
+    const node2 = doc.getNode(uuid2);
+    const data = node2.data;
+    if (data.visibility === false)
+      return;
+    const only = inOnly || !opts.only || opts.only.has(uuid2);
+    const hl = highlighted || opts.highlight.has(uuid2);
+    if (only && (node2.kind === "cube" || node2.kind === "mesh")) {
+      const el = scene.elements.length;
+      const elBox = emptyAABB();
+      const color2 = MARKER_COLORS[(data.color ?? 0) % MARKER_COLORS.length] ?? MARKER_COLORS[0];
+      const t = doc.worldTransform(uuid2);
+      const ctx = { scene, el, color: color2, material, flags, defaultIndex: defaultTex?.index, box: elBox };
+      if (node2.kind === "cube")
+        addCube(ctx, doc, uuid2, data, t);
+      else
+        addMesh(ctx, data, t);
+      if (!isEmptyAABB(elBox)) {
+        scene.elements.push({ uuid: uuid2, name: node2.name, highlighted: hl, bounds: elBox });
+        expandAABB(box, elBox.min);
+        expandAABB(box, elBox.max);
+      }
+    }
+    for (const child of node2.children)
+      visit(child, only, hl);
+  };
+  for (const root of doc.roots())
+    visit(root, false, false);
+  scene.bounds = isEmptyAABB(box) ? null : box;
+  scene.missingTextures = [...missing].sort();
+  scene.overBudgetTextures = [...overBudget2].sort();
+  return scene;
+}
+function sceneTexture(info, cache, flags, doc, missing, overBudget2) {
+  const uvW = flags.perTextureUvSize ? info.uvWidth : doc.resolution.width;
+  const uvH = flags.perTextureUvSize ? info.uvHeight : doc.resolution.height;
+  const decoded = cache.result(info);
+  const img = decoded.image;
+  if (!img) {
+    (decoded.reason === "budget" ? overBudget2 : missing).add(info.name);
+    return missingChecker(uvW, uvH);
+  }
+  const frames = textureFrameCount(doc.format, img.width, img.height, uvW, uvH);
+  return { width: img.width, height: img.height, data: img.data, uScale: img.width / uvW, vScale: img.height / frames / uvH };
+}
+function missingChecker(uvW, uvH) {
+  const w = Math.max(1, Math.min(256, Math.round(uvW)));
+  const h = Math.max(1, Math.min(256, Math.round(uvH)));
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const on = x + y & 1;
+      data[i] = on ? 255 : 0;
+      data[i + 1] = 0;
+      data[i + 2] = on ? 255 : 0;
+      data[i + 3] = 255;
+    }
+  }
+  return { width: w, height: h, data, uScale: w / uvW, vScale: h / uvH };
+}
+function rescaleFactor(angle) {
+  let a = Math.abs(angle);
+  if (a > 45)
+    a = 90 - a;
+  return 1 / Math.cos(a * Math.PI / 180);
+}
+function addCube(ctx, doc, uuid2, cube, world) {
+  let corners = doc.localPoints(uuid2);
+  if (cube.rescale === true && cube.rotation) {
+    const r = cube.rotation.map(rescaleFactor);
+    const s = [r[1] * r[2], r[0] * r[2], r[0] * r[1]];
+    const o = cube.origin ?? [0, 0, 0];
+    corners = corners.map((p) => [o[0] + (p[0] - o[0]) * s[0], o[1] + (p[1] - o[1]) * s[1], o[2] + (p[2] - o[2]) * s[2]]);
+  }
+  const wc = corners.map((p) => applyAffine(world, p));
+  for (const p of wc) {
+    ctx.scene.points.push(p[0], p[1], p[2]);
+    expandAABB(ctx.box, p);
+  }
+  const boxUv = cube.box_uv ?? ctx.flags.boxUvDefault;
+  const derived2 = boxUv ? boxUvFaces2(cube) : null;
+  const shade = cube.shade !== false;
+  for (const name of FACE_ORDER) {
+    const face = cube.faces[name] ?? { uv: [0, 0, 0, 0] };
+    if (face.texture === null)
+      continue;
+    const mat = ctx.material(faceTextureIndex(ctx, face.texture));
+    let rect = derived2?.[name] ?? face.uv ?? [0, 0, 0, 0];
+    if (boxUv)
+      rect = insetBoxUv(rect);
+    const uvs = cubeFaceVertexUVs(rect, typeof face.rotation === "number" ? face.rotation : 0);
+    const n = normalize(applyLinear(world, CUBE_FACE_NORMALS[name]));
+    const l = shade ? faceLight(n) : 1;
+    const idx = CUBE_FACE_CORNERS[name];
+    const tex = mat.tex;
+    const su = tex?.uScale ?? 1, sv = tex?.vScale ?? 1;
+    const clamp2 = clampRect(uvs, su, sv);
+    for (const [a, b, c] of [[0, 2, 1], [2, 3, 1]]) {
+      const pa = wc[idx[a]], pb = wc[idx[b]], pc = wc[idx[c]];
+      const ua = uvs[a], ub = uvs[b], uc = uvs[c];
+      ctx.scene.triangles.push({
+        p: [pa[0], pa[1], pa[2], pb[0], pb[1], pb[2], pc[0], pc[1], pc[2]],
+        uv: [ua[0] * su, ua[1] * sv, ub[0] * su, ub[1] * sv, uc[0] * su, uc[1] * sv],
+        light: [l, l, l],
+        tex,
+        color: ctx.color,
+        el: ctx.el,
+        cull: mat.cull,
+        clamp: clamp2
+      });
+    }
+  }
+}
+function faceTextureIndex(ctx, texture) {
+  if (ctx.flags.singleTexture)
+    return ctx.defaultIndex;
+  return typeof texture === "number" ? texture : void 0;
+}
+function insetBoxUv(uv) {
+  const out = [uv[0], uv[1], uv[2], uv[3]];
+  for (let i = 0; i < 2; i++) {
+    const m = out[i] > out[i + 2] ? -1 / 64 : 1 / 64;
+    out[i] = out[i] + m;
+    out[i + 2] = out[i + 2] - m;
+  }
+  return out;
+}
+function clampRect(uvs, su, sv) {
+  let u0 = Infinity, v0 = Infinity, u1 = -Infinity, v1 = -Infinity;
+  for (const [u, v] of uvs) {
+    u0 = Math.min(u0, u * su);
+    u1 = Math.max(u1, u * su);
+    v0 = Math.min(v0, v * sv);
+    v1 = Math.max(v1, v * sv);
+  }
+  return [u0, v0, Math.max(u0, u1 - 1e-4), Math.max(v0, v1 - 1e-4)];
+}
+function addMesh(ctx, mesh, world) {
+  const verts = mesh.vertices;
+  const worldV = /* @__PURE__ */ new Map();
+  for (const [key, v] of Object.entries(verts)) {
+    const p = applyAffine(world, v);
+    worldV.set(key, p);
+    ctx.scene.points.push(p[0], p[1], p[2]);
+    expandAABB(ctx.box, p);
+  }
+  const faces = Object.values(mesh.faces).filter((f) => Array.isArray(f.vertices) && f.vertices.length >= 3 && f.vertices.every((k) => verts[k]));
+  const sorted = faces.map((f) => f.vertices.length === 4 ? sortQuadVertices(f.vertices, verts) : f.vertices.slice());
+  const normals = sorted.map((keys) => faceNormal(keys, verts));
+  const smooth = mesh.shading === "smooth" ? smoothNormals(sorted, normals) : null;
+  faces.forEach((face, fi) => {
+    const keys = sorted[fi];
+    const mat = ctx.material(faceTextureIndex(ctx, face.texture));
+    const tex = mat.tex;
+    const su = tex?.uScale ?? 1, sv = tex?.vScale ?? 1;
+    const uvOf = (k) => face.uv?.[k] ?? [0, 0];
+    const lightOf = (k) => {
+      const n = smooth ? smooth.get(k) : normals[fi];
+      return faceLight(normalize(applyLinear(world, n)));
+    };
+    const clamp2 = clampRect(keys.map(uvOf), su, sv);
+    for (let i = 1; i + 1 < keys.length; i++) {
+      const tri = [keys[0], keys[i], keys[i + 1]];
+      const p = tri.flatMap((k) => worldV.get(k));
+      const uv = tri.flatMap((k) => {
+        const [u, v] = uvOf(k);
+        return [u * su, v * sv];
+      });
+      ctx.scene.triangles.push({
+        p,
+        uv,
+        light: [lightOf(tri[0]), lightOf(tri[1]), lightOf(tri[2])],
+        tex,
+        color: ctx.color,
+        el: ctx.el,
+        cull: mat.cull,
+        clamp: clamp2
+      });
+    }
+  });
+}
+function faceNormal(keys, verts) {
+  const a = verts[keys[0]], b = verts[keys[1]], c = verts[keys[2]];
+  return normalize(cross2(sub(b, a), sub(c, a)));
+}
+function smoothNormals(faces, normals) {
+  const acc = /* @__PURE__ */ new Map();
+  faces.forEach((keys, fi) => {
+    const n = normals[fi];
+    for (const k of keys) {
+      const s = acc.get(k) ?? [0, 0, 0];
+      acc.set(k, [s[0] + n[0], s[1] + n[1], s[2] + n[2]]);
+    }
+  });
+  for (const [k, v] of acc)
+    acc.set(k, normalize(v));
+  return acc;
+}
+function sub(a, b) {
+  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+}
+function dot(a, b) {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+function cross2(a, b) {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+function normalize(v) {
+  const l = Math.hypot(v[0], v[1], v[2]);
+  return l > 0 ? [v[0] / l, v[1] / l, v[2] / l] : [0, 0, 0];
 }
 
 // packages/core/dist/texture/preview.js
@@ -19736,16 +20290,27 @@ var DEFAULT_MAX_EDGE = 512;
 var CHECKER_CELL = 8;
 var CHECKER_A = [204, 204, 204, 255];
 var CHECKER_B = [153, 153, 153, 255];
-var SINGLE_TEXTURE_FORMATS = /* @__PURE__ */ new Set(["bedrock", "bedrock_old", "skin", "modded_entity"]);
+var SINGLE_TEXTURE_FORMATS3 = /* @__PURE__ */ new Set(["bedrock", "bedrock_old", "skin", "modded_entity"]);
 var OVERLAY_COLORS = ["#ff3b30", "#34c759", "#0a84ff", "#ffcc00", "#ff2d92", "#00d4ff", "#ff9500", "#bf5af2"];
 function texturePreview(doc, textureUuid, opts = {}) {
+  return previewOf(doc, textureUuid, opts, false).image;
+}
+function previewOf(doc, textureUuid, opts, placeholder) {
   const info = doc.texture(textureUuid);
   if (!info)
     throw new BbmcpError("NOT_FOUND", `No texture with uuid ${textureUuid}.`);
-  const decoded = decodeTextureImage(info.data, opts.textures);
-  if (!decoded.image)
+  const decoded = opts.decode ? opts.decode(info) : decodeTextureImage(info.data, opts.textures);
+  let note;
+  let src;
+  if (decoded.image) {
+    src = decoded.image;
+  } else if (placeholder) {
+    const side = (n) => Number.isFinite(n) && n > 0 ? n : 16;
+    src = missingChecker(side(info.uvWidth), side(info.uvHeight));
+    note = { name: info.name, reason: decoded.reason === "budget" ? "budget" : decoded.reason === "missing" ? "missing" : "invalid", message: decoded.message };
+  } else {
     throw new BbmcpError("PARSE_ERROR", `Texture "${info.name}" cannot be previewed: ${decoded.message}`);
-  const src = decoded.image;
+  }
   const maxEdge = opts.maxEdge ?? DEFAULT_MAX_EDGE;
   const longEdge = Math.max(src.width, src.height);
   const scaled = opts.downscale && longEdge > maxEdge ? scaleNearest(src, Math.max(1, Math.round(src.width * maxEdge / longEdge)), Math.max(1, Math.round(src.height * maxEdge / longEdge))) : scaleBy(src, Math.max(1, Math.floor(maxEdge / longEdge)));
@@ -19761,19 +20326,23 @@ function texturePreview(doc, textureUuid, opts = {}) {
     const reserved = opts.reserve ? [{ x0: 0, y0: 0, x1: opts.reserve.width - 1, y1: opts.reserve.height - 1 }] : [];
     const uvW = doc.perTextureUvSize ? info.uvWidth : doc.resolution.width;
     const uvH = doc.perTextureUvSize ? info.uvHeight : doc.resolution.height;
-    const frames = textureFrameCount(doc.format, src.width, src.height, uvW, uvH);
+    const frames = note ? 1 : textureFrameCount(doc.format, src.width, src.height, uvW, uvH);
     drawOverlay(out, uvShapes(doc, textureUuid), out.width / info.uvWidth, out.height / frames / info.uvHeight, reserved);
   }
-  return out;
+  return note ? { image: out, note } : { image: out };
 }
-function renderUvOverlay(doc, textureUuid, size, opts = {}) {
-  return texturePreview(doc, textureUuid, {
+function uvTileOptions(size, opts) {
+  return {
     maxEdge: size,
     uvOverlay: true,
     downscale: true,
     ...opts.textures ? { textures: opts.textures } : {},
+    ...opts.decode ? { decode: opts.decode } : {},
     ...opts.reserve ? { reserve: opts.reserve } : {}
-  });
+  };
+}
+function renderUvTile(doc, textureUuid, size, opts = {}) {
+  return previewOf(doc, textureUuid, uvTileOptions(size, opts), true);
 }
 function boxUvRects2(cube) {
   const size = (i) => Math.floor(Math.abs(cube.to[i] - cube.from[i]) + 1e-7);
@@ -19794,7 +20363,7 @@ function uvShapes(doc, textureUuid) {
   const shapes = [];
   const fmt3 = doc.format;
   const multiFile = Boolean(doc.model.multi_file_ruleset);
-  const single = SINGLE_TEXTURE_FORMATS.has(fmt3) && !(fmt3 === "bedrock" && multiFile);
+  const single = SINGLE_TEXTURE_FORMATS3.has(fmt3) && !(fmt3 === "bedrock" && multiFile);
   const textures = doc.textures();
   const defaultUuid = (textures.find((t) => t.data.use_as_default) ?? textures[0])?.uuid ?? null;
   const uses = (face) => (single ? face.texture === null ? null : defaultUuid : doc.faceTextureUuid(face)) === textureUuid;
@@ -20066,8 +20635,8 @@ var PERSPECTIVE_FOV_DEG = 45;
 function viewBasis(view) {
   const spec = VIEWS[view];
   const fwd = [-spec.dir[0], -spec.dir[1], -spec.dir[2]];
-  const right = normalize(cross2(fwd, spec.up));
-  const up = cross2(right, fwd);
+  const right = normalize2(cross3(fwd, spec.up));
+  const up = cross3(right, fwd);
   return { right, up, fwd };
 }
 function makeCamera(view, projection, width, height, fit) {
@@ -20146,10 +20715,10 @@ function viewDepth(cam, p) {
 function projected() {
   return { x: 0, y: 0, key: 0, q: 1, dist: 0 };
 }
-function cross2(a, b) {
+function cross3(a, b) {
   return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
-function normalize(v) {
+function normalize2(v) {
   const l = Math.hypot(v[0], v[1], v[2]);
   return [v[0] / l, v[1] / l, v[2] / l];
 }
@@ -20660,371 +21229,6 @@ function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-// packages/core/dist/render/scene.js
-var MARKER_COLORS = [
-  [162, 235, 255],
-  [255, 248, 153],
-  [241, 187, 117],
-  [255, 155, 151],
-  [197, 166, 232],
-  [166, 200, 255],
-  [123, 255, 163],
-  [189, 255, 166],
-  [255, 165, 213],
-  [224, 233, 251]
-];
-function faceLight(n) {
-  const yLight = (1 + n[1]) * 0.5;
-  return yLight * 0.5 + n[0] * n[0] * -0.15 + n[2] * n[2] * 0.05 + 0.5;
-}
-var CUBE_FACE_CORNERS = {
-  east: [7, 3, 5, 1],
-  west: [2, 6, 0, 4],
-  up: [2, 3, 6, 7],
-  down: [4, 5, 0, 1],
-  south: [6, 7, 4, 5],
-  north: [3, 2, 1, 0]
-};
-var CUBE_FACE_NORMALS = {
-  east: [1, 0, 0],
-  west: [-1, 0, 0],
-  up: [0, 1, 0],
-  down: [0, -1, 0],
-  south: [0, 0, 1],
-  north: [0, 0, -1]
-};
-var FACE_ORDER = ["east", "west", "up", "down", "south", "north"];
-function cubeFaceVertexUVs(uv, rotation = 0) {
-  const arr = [
-    [uv[0], uv[1]],
-    [uv[2], uv[1]],
-    [uv[0], uv[3]],
-    [uv[2], uv[3]]
-  ];
-  let rot = rotation;
-  while (rot > 0) {
-    const a = arr[0];
-    arr[0] = arr[2];
-    arr[2] = arr[3];
-    arr[3] = arr[1];
-    arr[1] = a;
-    rot -= 90;
-  }
-  return arr;
-}
-function boxUvFaces2(cube) {
-  const size = [0, 1, 2].map((i) => Math.floor(cube.to[i] - cube.from[i] + 1e-7));
-  const [x, y, z] = size;
-  const list = [
-    { face: "east", from: [0, z], size: [z, y] },
-    { face: "west", from: [z + x, z], size: [z, y] },
-    { face: "up", from: [z + x, z], size: [-x, -z] },
-    { face: "down", from: [z + x * 2, 0], size: [-x, z] },
-    { face: "south", from: [z * 2 + x, z], size: [x, y] },
-    { face: "north", from: [z, z], size: [x, y] }
-  ];
-  if (cube.mirror_uv) {
-    for (const f of list) {
-      f.from[0] += f.size[0];
-      f.size[0] *= -1;
-    }
-    const east = list[0], west = list[1];
-    [east.from, west.from] = [west.from, east.from];
-    [east.size, west.size] = [west.size, east.size];
-  }
-  const off = cube.uv_offset ?? [0, 0];
-  const out = {};
-  for (const f of list) {
-    out[f.face] = [f.from[0] + off[0], f.from[1] + off[1], f.from[0] + f.size[0] + off[0], f.from[1] + f.size[1] + off[1]];
-  }
-  return out;
-}
-function sortQuadVertices(keys, verts) {
-  if (keys.length !== 4)
-    return keys.slice();
-  const v = keys.map((k) => verts[k] ?? [0, 0, 0]);
-  const otherSide = (b1, b2, top, check) => {
-    const d = sub(b2, b1);
-    const dd = dot(d, d) || 1;
-    const t = dot(sub(top, b1), d) / dd;
-    const closest = [b1[0] + d[0] * t, b1[1] + d[1] * t, b1[2] + d[2] * t];
-    return dot(sub(closest, top), sub(check, b2)) > 0;
-  };
-  if (otherSide(v[1], v[2], v[0], v[3]))
-    return [keys[2], keys[0], keys[1], keys[3]];
-  if (otherSide(v[0], v[1], v[2], v[3]))
-    return [keys[0], keys[2], keys[1], keys[3]];
-  return keys.slice();
-}
-var TextureCache = class {
-  decoder;
-  constructor(opts = {}, budget = TEXTURE_DECODE_BUDGET) {
-    this.decoder = new TextureDecoder(opts, budget);
-  }
-  /** Names of the textures left undecoded because the call's budget was spent. */
-  get overBudget() {
-    return this.decoder.overBudget;
-  }
-  /** Decoded pixels of a texture, or null when it cannot be decoded. */
-  get(info) {
-    return this.decoder.get(info.data).image;
-  }
-  /** The decode result of a texture, with the reason when there are no pixels. */
-  result(info) {
-    return this.decoder.get(info.data);
-  }
-};
-var SINGLE_TEXTURE_FORMATS2 = /* @__PURE__ */ new Set(["bedrock", "bedrock_old", "skin", "modded_entity"]);
-var PER_TEXTURE_UV_FORMATS = /* @__PURE__ */ new Set(["free", "optifine_entity"]);
-var FRONT_SIDE_FORMATS = /* @__PURE__ */ new Set(["java_block"]);
-function formatFlags(doc) {
-  const fmt3 = doc.format;
-  const multiFile = Boolean(doc.model.multi_file_ruleset);
-  return {
-    singleTexture: SINGLE_TEXTURE_FORMATS2.has(fmt3) && !(fmt3 === "bedrock" && multiFile),
-    perTextureUvSize: PER_TEXTURE_UV_FORMATS.has(fmt3) || fmt3 === "bedrock" && multiFile,
-    cullByDefault: FRONT_SIDE_FORMATS.has(fmt3),
-    boxUvDefault: doc.boxUv
-  };
-}
-function buildScene(doc, opts) {
-  const flags = formatFlags(doc);
-  const cache = opts.cache ?? new TextureCache(opts.textures);
-  const textures = doc.textures();
-  const materials = /* @__PURE__ */ new Map();
-  const missing = /* @__PURE__ */ new Set();
-  const overBudget2 = /* @__PURE__ */ new Set();
-  const defaultTex = textures.find((t) => t.data.use_as_default) ?? textures[0];
-  const material = (index) => {
-    const key = index ?? -1;
-    const known = materials.get(key);
-    if (known)
-      return known;
-    const info = index === void 0 ? void 0 : textures[index];
-    let m = { tex: null, cull: flags.cullByDefault };
-    if (info) {
-      const sides = info.data.render_sides;
-      const cull = sides === "front" ? true : sides === "double" ? false : flags.cullByDefault;
-      m = { tex: sceneTexture(info, cache, flags, doc, missing, overBudget2), cull };
-    }
-    materials.set(key, m);
-    return m;
-  };
-  const scene = { triangles: [], elements: [], bounds: null, points: [], missingTextures: [], overBudgetTextures: [] };
-  const box = emptyAABB();
-  const visit = (uuid2, inOnly, highlighted) => {
-    const node2 = doc.getNode(uuid2);
-    const data = node2.data;
-    if (data.visibility === false)
-      return;
-    const only = inOnly || !opts.only || opts.only.has(uuid2);
-    const hl = highlighted || opts.highlight.has(uuid2);
-    if (only && (node2.kind === "cube" || node2.kind === "mesh")) {
-      const el = scene.elements.length;
-      const elBox = emptyAABB();
-      const color2 = MARKER_COLORS[(data.color ?? 0) % MARKER_COLORS.length] ?? MARKER_COLORS[0];
-      const t = doc.worldTransform(uuid2);
-      const ctx = { scene, el, color: color2, material, flags, defaultIndex: defaultTex?.index, box: elBox };
-      if (node2.kind === "cube")
-        addCube(ctx, doc, uuid2, data, t);
-      else
-        addMesh(ctx, data, t);
-      if (!isEmptyAABB(elBox)) {
-        scene.elements.push({ uuid: uuid2, name: node2.name, highlighted: hl, bounds: elBox });
-        expandAABB(box, elBox.min);
-        expandAABB(box, elBox.max);
-      }
-    }
-    for (const child of node2.children)
-      visit(child, only, hl);
-  };
-  for (const root of doc.roots())
-    visit(root, false, false);
-  scene.bounds = isEmptyAABB(box) ? null : box;
-  scene.missingTextures = [...missing].sort();
-  scene.overBudgetTextures = [...overBudget2].sort();
-  return scene;
-}
-function sceneTexture(info, cache, flags, doc, missing, overBudget2) {
-  const uvW = flags.perTextureUvSize ? info.uvWidth : doc.resolution.width;
-  const uvH = flags.perTextureUvSize ? info.uvHeight : doc.resolution.height;
-  const decoded = cache.result(info);
-  const img = decoded.image;
-  if (!img) {
-    (decoded.reason === "budget" ? overBudget2 : missing).add(info.name);
-    return missingChecker(uvW, uvH);
-  }
-  const frames = textureFrameCount(doc.format, img.width, img.height, uvW, uvH);
-  return { width: img.width, height: img.height, data: img.data, uScale: img.width / uvW, vScale: img.height / frames / uvH };
-}
-function missingChecker(uvW, uvH) {
-  const w = Math.max(1, Math.min(256, Math.round(uvW)));
-  const h = Math.max(1, Math.min(256, Math.round(uvH)));
-  const data = new Uint8ClampedArray(w * h * 4);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const i = (y * w + x) * 4;
-      const on = x + y & 1;
-      data[i] = on ? 255 : 0;
-      data[i + 1] = 0;
-      data[i + 2] = on ? 255 : 0;
-      data[i + 3] = 255;
-    }
-  }
-  return { width: w, height: h, data, uScale: w / uvW, vScale: h / uvH };
-}
-function rescaleFactor(angle) {
-  let a = Math.abs(angle);
-  if (a > 45)
-    a = 90 - a;
-  return 1 / Math.cos(a * Math.PI / 180);
-}
-function addCube(ctx, doc, uuid2, cube, world) {
-  let corners = doc.localPoints(uuid2);
-  if (cube.rescale === true && cube.rotation) {
-    const r = cube.rotation.map(rescaleFactor);
-    const s = [r[1] * r[2], r[0] * r[2], r[0] * r[1]];
-    const o = cube.origin ?? [0, 0, 0];
-    corners = corners.map((p) => [o[0] + (p[0] - o[0]) * s[0], o[1] + (p[1] - o[1]) * s[1], o[2] + (p[2] - o[2]) * s[2]]);
-  }
-  const wc = corners.map((p) => applyAffine(world, p));
-  for (const p of wc) {
-    ctx.scene.points.push(p[0], p[1], p[2]);
-    expandAABB(ctx.box, p);
-  }
-  const boxUv = cube.box_uv ?? ctx.flags.boxUvDefault;
-  const derived2 = boxUv ? boxUvFaces2(cube) : null;
-  const shade = cube.shade !== false;
-  for (const name of FACE_ORDER) {
-    const face = cube.faces[name] ?? { uv: [0, 0, 0, 0] };
-    if (face.texture === null)
-      continue;
-    const mat = ctx.material(faceTextureIndex(ctx, face.texture));
-    let rect = derived2?.[name] ?? face.uv ?? [0, 0, 0, 0];
-    if (boxUv)
-      rect = insetBoxUv(rect);
-    const uvs = cubeFaceVertexUVs(rect, typeof face.rotation === "number" ? face.rotation : 0);
-    const n = normalize2(applyLinear(world, CUBE_FACE_NORMALS[name]));
-    const l = shade ? faceLight(n) : 1;
-    const idx = CUBE_FACE_CORNERS[name];
-    const tex = mat.tex;
-    const su = tex?.uScale ?? 1, sv = tex?.vScale ?? 1;
-    const clamp2 = clampRect(uvs, su, sv);
-    for (const [a, b, c] of [[0, 2, 1], [2, 3, 1]]) {
-      const pa = wc[idx[a]], pb = wc[idx[b]], pc = wc[idx[c]];
-      const ua = uvs[a], ub = uvs[b], uc = uvs[c];
-      ctx.scene.triangles.push({
-        p: [pa[0], pa[1], pa[2], pb[0], pb[1], pb[2], pc[0], pc[1], pc[2]],
-        uv: [ua[0] * su, ua[1] * sv, ub[0] * su, ub[1] * sv, uc[0] * su, uc[1] * sv],
-        light: [l, l, l],
-        tex,
-        color: ctx.color,
-        el: ctx.el,
-        cull: mat.cull,
-        clamp: clamp2
-      });
-    }
-  }
-}
-function faceTextureIndex(ctx, texture) {
-  if (ctx.flags.singleTexture)
-    return ctx.defaultIndex;
-  return typeof texture === "number" ? texture : void 0;
-}
-function insetBoxUv(uv) {
-  const out = [uv[0], uv[1], uv[2], uv[3]];
-  for (let i = 0; i < 2; i++) {
-    const m = out[i] > out[i + 2] ? -1 / 64 : 1 / 64;
-    out[i] = out[i] + m;
-    out[i + 2] = out[i + 2] - m;
-  }
-  return out;
-}
-function clampRect(uvs, su, sv) {
-  let u0 = Infinity, v0 = Infinity, u1 = -Infinity, v1 = -Infinity;
-  for (const [u, v] of uvs) {
-    u0 = Math.min(u0, u * su);
-    u1 = Math.max(u1, u * su);
-    v0 = Math.min(v0, v * sv);
-    v1 = Math.max(v1, v * sv);
-  }
-  return [u0, v0, Math.max(u0, u1 - 1e-4), Math.max(v0, v1 - 1e-4)];
-}
-function addMesh(ctx, mesh, world) {
-  const verts = mesh.vertices;
-  const worldV = /* @__PURE__ */ new Map();
-  for (const [key, v] of Object.entries(verts)) {
-    const p = applyAffine(world, v);
-    worldV.set(key, p);
-    ctx.scene.points.push(p[0], p[1], p[2]);
-    expandAABB(ctx.box, p);
-  }
-  const faces = Object.values(mesh.faces).filter((f) => Array.isArray(f.vertices) && f.vertices.length >= 3 && f.vertices.every((k) => verts[k]));
-  const sorted = faces.map((f) => f.vertices.length === 4 ? sortQuadVertices(f.vertices, verts) : f.vertices.slice());
-  const normals = sorted.map((keys) => faceNormal(keys, verts));
-  const smooth = mesh.shading === "smooth" ? smoothNormals(sorted, normals) : null;
-  faces.forEach((face, fi) => {
-    const keys = sorted[fi];
-    const mat = ctx.material(faceTextureIndex(ctx, face.texture));
-    const tex = mat.tex;
-    const su = tex?.uScale ?? 1, sv = tex?.vScale ?? 1;
-    const uvOf = (k) => face.uv?.[k] ?? [0, 0];
-    const lightOf = (k) => {
-      const n = smooth ? smooth.get(k) : normals[fi];
-      return faceLight(normalize2(applyLinear(world, n)));
-    };
-    const clamp2 = clampRect(keys.map(uvOf), su, sv);
-    for (let i = 1; i + 1 < keys.length; i++) {
-      const tri = [keys[0], keys[i], keys[i + 1]];
-      const p = tri.flatMap((k) => worldV.get(k));
-      const uv = tri.flatMap((k) => {
-        const [u, v] = uvOf(k);
-        return [u * su, v * sv];
-      });
-      ctx.scene.triangles.push({
-        p,
-        uv,
-        light: [lightOf(tri[0]), lightOf(tri[1]), lightOf(tri[2])],
-        tex,
-        color: ctx.color,
-        el: ctx.el,
-        cull: mat.cull,
-        clamp: clamp2
-      });
-    }
-  });
-}
-function faceNormal(keys, verts) {
-  const a = verts[keys[0]], b = verts[keys[1]], c = verts[keys[2]];
-  return normalize2(cross3(sub(b, a), sub(c, a)));
-}
-function smoothNormals(faces, normals) {
-  const acc = /* @__PURE__ */ new Map();
-  faces.forEach((keys, fi) => {
-    const n = normals[fi];
-    for (const k of keys) {
-      const s = acc.get(k) ?? [0, 0, 0];
-      acc.set(k, [s[0] + n[0], s[1] + n[1], s[2] + n[2]]);
-    }
-  });
-  for (const [k, v] of acc)
-    acc.set(k, normalize2(v));
-  return acc;
-}
-function sub(a, b) {
-  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-}
-function dot(a, b) {
-  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-function cross3(a, b) {
-  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-}
-function normalize2(v) {
-  const l = Math.hypot(v[0], v[1], v[2]);
-  return l > 0 ? [v[0] / l, v[1] / l, v[2] / l] : [0, 0, 0];
-}
-
 // packages/core/dist/render/sheet.js
 var SEPARATOR = [27, 28, 31, 255];
 var CAPTION_BACK = [0, 0, 0, 150];
@@ -21106,6 +21310,10 @@ function defaultRenderViews(req) {
     return req.views;
   return Array.isArray(req.time) && req.time.length > 1 ? ["iso"] : [...RENDER_DEFAULTS.sheetViews];
 }
+function uvTileNoteText(note) {
+  const why = note.reason === "budget" ? `over the decode budget of ${TEXTURE_DECODE_BUDGET / (1024 * 1024)} megapixels` : note.reason === "missing" ? "missing" : "invalid";
+  return `uv tile has no texture image (${why}), outlines shown over the checker: ${note.name}`;
+}
 function poseSummary(p) {
   const times = p.frames.map((f) => f.label.replace(/s$/, ""));
   return `animation "${p.animation}" at ${times.join(", ")} s${p.notes.length ? ` (${p.notes.join("; ")})` : ""}`;
@@ -21122,7 +21330,7 @@ function renderModel(doc, req = {}) {
   if (poses && poses.frames.length > 1 && req.previous) {
     throw new BbmcpError("INVALID_ARGUMENT", 'compare:"previous" poses one time only.', { hint: 'Pass one "time" with compare, or drop compare.' });
   }
-  const cache = new TextureCache(req.textures);
+  const cache = new TextureCache(req.textures, req.textureBudget);
   const frames = poses ? poses.frames.map((f) => ({ label: f.label, scene: buildScene(f.doc, { only, highlight, textures: req.textures, cache }) })) : [{ label: "", scene: buildScene(doc, { only, highlight, textures: req.textures, cache }) }];
   const scene = frames[0].scene;
   let beforeDoc = req.previous;
@@ -21188,9 +21396,12 @@ function renderModel(doc, req = {}) {
       }
     }
   }
+  let uvNote;
   if (req.uvTexture !== void 0) {
     const uvCell = sheetCellSize([tile, ...req.reference ? [Math.max(req.reference.width, req.reference.height)] : []], cells.length + 1 + (req.reference ? 1 : 0), { maxEdge: s.maxEdge, ...columns ? { columns } : {} });
-    cells.push({ label: "uv", image: renderUvOverlay(doc, req.uvTexture, uvCell, { textures: req.textures, reserve: captionBox("uv", uvCell) }) });
+    const uv = renderUvTile(doc, req.uvTexture, uvCell, { decode: (info) => cache.result(info), reserve: captionBox("uv", uvCell) });
+    uvNote = uv.note;
+    cells.push({ label: "uv", image: uv.image });
     labels.push("uv");
   }
   if (req.reference) {
@@ -21199,7 +21410,7 @@ function renderModel(doc, req = {}) {
   }
   const sheetBackground = s.background === "transparent" ? "transparent" : s.backgroundColor;
   const image = composeSheet(cells, { maxEdge: s.maxEdge, background: sheetBackground, columns });
-  return result(image, labels, scene, s, req, poses);
+  return result(image, labels, scene, s, req, poses, uvNote);
 }
 function editHighlight(doc, touched) {
   const elements = doc.elements().length;
@@ -21301,7 +21512,7 @@ function renderView(scene, view, size, fit, s) {
     drawAxisGizmo(frame, cam);
   return { width: size, height: size, data: frame.color };
 }
-function result(image, views, scene, s, req, poses) {
+function result(image, views, scene, s, req, poses, uvNote) {
   const parts = [`${views.length} ${views.length === 1 ? "view" : "views"} ${image.width}x${image.height}`];
   parts.push(`${scene.elements.length} ${scene.elements.length === 1 ? "element" : "elements"}`);
   const b = scene.bounds;
@@ -21322,6 +21533,8 @@ function result(image, views, scene, s, req, poses) {
     const named = skipped.length > 8 ? `${skipped.slice(0, 8).join(", ")} and ${skipped.length - 8} more` : skipped.join(", ");
     parts.push(`not decoded (one call decodes at most ${TEXTURE_DECODE_BUDGET / (1024 * 1024)} megapixels of textures), shown as checker: ${named}`);
   }
+  if (uvNote)
+    parts.push(uvTileNoteText(uvNote));
   return { image, width: image.width, height: image.height, views, summary: parts.join(", ") };
 }
 
@@ -37331,6 +37544,12 @@ async function createPathGuard(roots, opts = {}) {
       const c = await canonicalize(lexical, shown);
       return finishRead(c, await crossing(lexical, c, shown), shown);
     },
+    async resolveMissing(userPath) {
+      const lexical = lexicalOf(parseUser(userPath));
+      const c = await canonicalize(lexical, userPath);
+      admit(c.path, await crossing(lexical, c, userPath), userPath);
+      return c.path;
+    },
     async resolveWrite(userPath) {
       assertWritesEnabled();
       const lexical = lexicalOf(parseUser(userPath));
@@ -37530,10 +37749,11 @@ async function readFileCapped(abs, maxBytes, what) {
 
 // packages/core/dist/node/history.js
 import { createHash } from "node:crypto";
-import { lstat as lstat2, mkdir as mkdir2, readdir, readFile, realpath as realpath2, rm as rm2, stat as stat2 } from "node:fs/promises";
+import { lstat as lstat2, mkdir as mkdir2, readdir, readFile, realpath as realpath2, rm as rm2, rmdir, stat as stat2 } from "node:fs/promises";
 import { join as join2 } from "node:path";
 var FILE_RE = /^(\d{8}T\d{6}\.\d{3}Z)-([0-9a-f]+)\.bbmodel$/;
 var INDEX_FILE = "index.json";
+var KEY_RE = /^[0-9a-f]{40}$/;
 var lastStamp = 0;
 function uniqueNow() {
   lastStamp = Math.max(Date.now(), lastStamp + 1);
@@ -37671,10 +37891,12 @@ var HistoryStore = class {
   }
   /**
    * Stores `bytes` as a snapshot of `rel` (skipped when the newest snapshot already has this
-   * revision), then enforces the count and byte limits, oldest first.
+   * revision, or when `bytes` alone exceed the byte limit), then enforces the count and byte limits, oldest first.
    */
   async add(rel, bytes, revision, summary) {
     if (this.limits.count <= 0)
+      return;
+    if (bytes.length > this.limits.bytes)
       return;
     const dir = await this.checkedDir(rel, true);
     const read = { value: {} };
@@ -37699,7 +37921,102 @@ var HistoryStore = class {
       if (typeof s === "string")
         next[name] = s;
     }
-    await writeFileAtomic(join2(dir, INDEX_FILE), new TextEncoder().encode(JSON.stringify({ version: 1, summaries: next }, null, 1)), "the history index", { durable: false });
+    await writeFileAtomic(join2(dir, INDEX_FILE), new TextEncoder().encode(JSON.stringify({ version: 1, path: rel, summaries: next }, null, 1)), "the history index", { durable: false });
+  }
+  /**
+   * Removes the history folders of this root that belong to a model found missing for more than
+   * `maxAgeMs` (D-IMP-HISTORY-ORPHANS). The first pass that finds a model gone records `missingSince`
+   * in its index (a later pass that finds it back clears it); a folder is removed once that time and
+   * the stamp of its newest snapshot are both older than `maxAgeMs`. Best-effort: every error is
+   * swallowed. Only `<root>/.bbmcp/history/<40 hex>` folders that are plain folders (never links)
+   * and whose `index.json` records the model's root-relative path (hash-checked) are considered;
+   * folders from older versions (no recorded path) are never touched. Inside a folder only the
+   * snapshot files and `index.json` are deleted, then the empty folder; nothing is followed or
+   * removed recursively.
+   * @returns the number of folders removed.
+   */
+  async pruneOrphans(maxAgeMs, now = Date.now(), maxFolders = 5e3) {
+    if (this.guard.readOnly)
+      return 0;
+    let removed = 0;
+    try {
+      let base = this.root.root;
+      for (const part of [PRIVATE_DIR, "history"]) {
+        base = join2(base, part);
+        const st = await lstat2(base);
+        if (st.isSymbolicLink() || !st.isDirectory())
+          return 0;
+      }
+      const real = await realpath2(base);
+      const at = this.guard.locate(real);
+      if (at.root.root !== this.root.root || at.rel !== `${PRIVATE_DIR}/history`)
+        return 0;
+      const keys = (await readdir(base)).filter((k) => KEY_RE.test(k)).slice(0, maxFolders);
+      for (const key of keys) {
+        try {
+          if (await this.pruneOne(join2(base, key), key, maxAgeMs, now))
+            removed++;
+        } catch {
+        }
+      }
+    } catch {
+    }
+    return removed;
+  }
+  async pruneOne(dir, key, maxAgeMs, now) {
+    const st = await lstat2(dir);
+    if (st.isSymbolicLink() || !st.isDirectory())
+      return false;
+    const indexFile = join2(dir, INDEX_FILE);
+    const ist = await lstat2(indexFile);
+    if (!ist.isFile() || ist.size > 4 * 1024 * 1024)
+      return false;
+    const parsed = JSON.parse(await readFile(indexFile, "utf8"));
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+      return false;
+    const index = parsed;
+    const rel = index.path;
+    if (typeof rel !== "string" || rel === "" || this.keyOf(rel) !== key)
+      return false;
+    const writeIndex = (value) => writeFileAtomic(indexFile, new TextEncoder().encode(JSON.stringify(value, null, 1)), "the history index", { durable: false });
+    try {
+      await this.guard.resolveReadIn(this.root, rel);
+      if (index.missingSince !== void 0) {
+        const { missingSince: _gone, ...rest } = index;
+        await writeIndex(rest);
+      }
+      return false;
+    } catch (e) {
+      if (!(e instanceof BbmcpError) || e.code !== "FILE_NOT_FOUND")
+        return false;
+    }
+    const since = index.missingSince;
+    if (typeof since !== "number" || !Number.isFinite(since) || since > now) {
+      await writeIndex({ ...index, missingSince: now });
+      return false;
+    }
+    if (now - since <= maxAgeMs)
+      return false;
+    const snapshots = (await readdir(dir)).filter((f) => FILE_RE.test(f));
+    let newest = 0;
+    for (const f of snapshots) {
+      const m = FILE_RE.exec(f);
+      const t = Date.parse(timeOf(m[1]));
+      if (!Number.isFinite(t))
+        return false;
+      newest = Math.max(newest, t);
+    }
+    if (snapshots.length === 0)
+      newest = st.mtimeMs;
+    if (now - newest <= maxAgeMs)
+      return false;
+    for (const f of [...snapshots, INDEX_FILE]) {
+      const fst = await lstat2(join2(dir, f));
+      if (fst.isFile())
+        await rm2(join2(dir, f), { force: true });
+    }
+    await rmdir(dir);
+    return true;
   }
 };
 
@@ -37990,10 +38307,27 @@ function createModelStore(guard, opts = {}) {
       return matches.length > pageSize && last !== void 0 ? { files, nextCursor: Buffer.from(guard.toDisplay(guard.roots[last.idx], last.rel), "utf8").toString("base64url") } : { files };
     },
     async history(file, limit) {
-      const abs = await guard.resolveRead(file);
+      let abs;
+      let missing;
+      try {
+        abs = await guard.resolveRead(file);
+      } catch (e) {
+        if (!(e instanceof BbmcpError) || e.code !== "FILE_NOT_FOUND")
+          throw e;
+        missing = e;
+        abs = await guard.resolveMissing(file);
+      }
       const at = historyOf(abs);
       const entries = await at.history.list(at.key);
+      if (missing && entries.length === 0)
+        throw missing;
       return entries.slice(0, Math.max(0, Math.floor(limit)));
+    },
+    async pruneOrphanHistory(maxAgeMs) {
+      let n = 0;
+      for (const h of histories.values())
+        n += await h.pruneOrphans(maxAgeMs);
+      return n;
     },
     async snapshot(file, revision) {
       const abs = await guard.resolveRead(file);
@@ -38550,6 +38884,9 @@ async function convertExport(ctx, input) {
   const base = { file: loaded.rel, revision: doc.revision(), action: "export", format: input.format };
   const stem = dirAndStem(loaded.rel).stem;
   if (input.format === "png") {
+    if (!input.inline && input.out !== void 0 && !input.out.toLowerCase().endsWith(".png")) {
+      throw new BbmcpError("INVALID_ARGUMENT", `A png export "out" must be a .png file (got "${input.out}").`, { hint: `For example "${stem}_render.png".` });
+    }
     const r = renderModel(doc, { ...renderOptions(input.render ?? {}), textures });
     const png = encodePng(r.image);
     if (input.inline) {
@@ -38559,6 +38896,9 @@ async function convertExport(ctx, input) {
       };
     }
     const target3 = await ctx.guard.resolveWrite(input.out ?? `${stem}_render.png`);
+    if (!target3.toLowerCase().endsWith(".png")) {
+      throw new BbmcpError("INVALID_ARGUMENT", `A png export "out" must be a .png file ("${input.out ?? ""}" leads to "${ctx.guard.toRelative(target3)}").`, { hint: `For example "${stem}_render.png".` });
+    }
     const plan2 = [{ abs: target3, bytes: png, kind: "image", mimeType: "image/png" }];
     const written2 = await writePlanned(ctx, plan2, input.overwrite);
     return {
@@ -38880,17 +39220,26 @@ async function modelHistory(ctx, input) {
   }
   let loaded;
   let unreadable;
+  let deleted = false;
+  let rel;
   try {
     loaded = await ctx.store.load(file);
   } catch (e) {
-    if (!(e instanceof BbmcpError) || e.code !== "PARSE_ERROR" && e.code !== "LIMIT_EXCEEDED")
+    if (!(e instanceof BbmcpError))
       throw e;
-    unreadable = e.message;
+    if (e.code === "FILE_NOT_FOUND") {
+      deleted = true;
+      rel = ctx.guard.toRelative(await ctx.guard.resolveMissing(file));
+      unreadable = "the file no longer exists";
+    } else if (e.code === "PARSE_ERROR" || e.code === "LIMIT_EXCEEDED") {
+      unreadable = e.message;
+    } else
+      throw e;
   }
-  const rel = loaded?.rel ?? ctx.guard.toRelative(await ctx.guard.resolveRead(file));
+  rel = loaded?.rel ?? rel ?? ctx.guard.toRelative(await ctx.guard.resolveRead(file));
   const entries = await ctx.store.history(rel, input.limit);
   const revisions = entries.map((e) => ({ revision: e.revision, time: e.time, ...e.summary ? { summary: e.summary } : {}, bytes: e.bytes }));
-  const head = loaded ? `${rel}: current revision ${loaded.revision}; ${revisions.length} earlier revision(s) in .bbmcp/history (newest first).` : `${rel}: the current file is unreadable (${unreadable}); ${revisions.length} earlier revision(s) in .bbmcp/history (newest first). Revert to one with model_history {action:"revert", revision}.`;
+  const head = loaded ? `${rel}: current revision ${loaded.revision}; ${revisions.length} earlier revision(s) in .bbmcp/history (newest first).` : `${rel}: the current file is ${deleted ? "missing (deleted or renamed)" : `unreadable (${unreadable})`}; ${revisions.length} earlier revision(s) in .bbmcp/history (newest first). Revert to one with model_history {action:"revert", revision} to ${deleted ? "write the file back" : "restore it"}.`;
   const text = [head, ...revisions.map((r) => `${r.revision} ${r.time}${r.summary ? ` ${r.summary}` : ""}`)].join("\n");
   return result2(text, {
     file: rel,
@@ -39413,6 +39762,7 @@ function startStdio(ctx, onerror) {
 }
 
 // packages/headless/dist/cli.js
+var ORPHAN_HISTORY_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1e3;
 async function main() {
   const parsed = parseArgs(process.argv.slice(2));
   switch (parsed.kind) {
@@ -39446,6 +39796,15 @@ ${HELP}
       const served = ctx.guard.roots.length > 1 ? ctx.guard.roots.map((r) => `@${r.name}=${r.root}${r.primary ? " (primary)" : ""}`).join(", ") : ctx.guard.root;
       process.stderr.write(`blockbench-mcp-headless ${VERSION}: serving ${served}${ctx.guard.readOnly ? " (read-only)" : ""} on stdio
 `);
+      if (!ctx.guard.readOnly) {
+        setTimeout(() => {
+          ctx.store.pruneOrphanHistory(ORPHAN_HISTORY_MAX_AGE_MS).then((n) => {
+            if (n > 0)
+              process.stderr.write(`[blockbench-mcp-headless] removed ${n} history folder(s) of models missing for more than 30 days
+`);
+          }).catch(() => void 0);
+        }, 2e3).unref();
+      }
     }
   }
 }

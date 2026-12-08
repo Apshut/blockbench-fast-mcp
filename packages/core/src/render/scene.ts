@@ -340,7 +340,7 @@ function sceneTexture(info: TextureInfo, cache: TextureCache, flags: FormatFlags
 }
 
 /** Magenta/black checker (one cell per UV unit) standing in for an undecodable texture. */
-function missingChecker(uvW: number, uvH: number): SceneTexture {
+export function missingChecker(uvW: number, uvH: number): SceneTexture {
   const w = Math.max(1, Math.min(256, Math.round(uvW)));
   const h = Math.max(1, Math.min(256, Math.round(uvH)));
   const data = new Uint8ClampedArray(w * h * 4);

@@ -24,7 +24,8 @@ import {
   renderModel,
   renderPoses,
   renderThumb,
-  renderUvOverlay,
+  renderUvTile,
+  uvTileNoteText,
   type BonePose,
   type Image,
   type ModelDoc,
@@ -248,9 +249,11 @@ function renderWebGl(webgl: NonNullable<RenderServiceDeps['webgl']>, doc: ModelD
       const refEdge = req.reference ? [Math.max(req.reference.width, req.reference.height)] : [];
       const uvCell = sheetCellSize([tile, ...refEdge], cells.length + 1 + refEdge.length, { maxEdge: s.maxEdge, ...(columns ? { columns } : {}) });
       const uvOpts = { reserve: captionBox('uv', uvCell), ...(req.textures ? { textures: req.textures } : {}) };
-      cells.push({ label: 'uv', image: renderUvOverlay(doc, req.uvTexture, uvCell, uvOpts) });
+      const uv = renderUvTile(doc, req.uvTexture, uvCell, uvOpts);
+      cells.push({ label: 'uv', image: uv.image });
       views.push('uv');
       notes.push('uv tile: software UV overlay');
+      if (uv.note) notes.push(uvTileNoteText(uv.note));
     }
     if (req.reference) {
       cells.push({ label: 'reference', image: req.reference });

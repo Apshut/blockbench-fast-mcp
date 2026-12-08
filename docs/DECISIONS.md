@@ -1891,3 +1891,168 @@ a stream that writes nothing would never notice otherwise). Limits: a client tha
 response starts, or before a stream's first chunk, is noticed at the next write or at the idle
 timeout (120 s) instead of at once, so its request's abort signal fires later. The production
 endpoint has no endless streams (stateless: GET is 405, POST SSE ends with the result).
+
+## Audit improvements (2026-12-08)
+
+The improvements the audit proposed besides its defects. Items 1 to 4 and the corrupt-file part of
+11 were done with the fixes above (D-STRICT-KEYS, D-FIX-PATH-CANDIDATES, D-FIX-DESKTOP-ALIASES,
+D-FIX-TEXTURE-BUDGET, D-FIX-HISTORY-CORRUPT); these entries cover the rest. The owner chose the
+30-day rule of D-IMP-HISTORY-ORPHANS and asked for the png extension check (D-IMP-PNG-EXT), which
+the audit had noted outside its list.
+
+**D-IMP-JAVA-SCREW — group and cube rotations that combine into a screw motion export exactly
+(supersedes the last sentence of the D-CONVERT group rotation rule).** Java has no group rotation,
+so the exporter merges ancestor rotations into the cube's: the world map p -> M p + t is written as
+one rotation M around a pivot c with (I - M) c = t. When t has a component along M's axis u (a
+tilted ear on a tilted head, the commonest rig), no such pivot exists and the group rotation was
+dropped (`group_rotation_dropped`): the audit's bedrock_creature fixture exported to 1.21.11 had its
+ears 1.93 px off. Now the cube is first moved by s = (t . u) u, then rotated around the pivot solved
+for t - s (which lies across the axis, so it exists; the pivot closest to the moved cube's own
+origin is kept). Since M s = s, M (p + s - c) + c = M p + t: exact, and s is the shortest move that
+works. Group rotations that cancel out (M = I) leave a plain move. `bakeGroupRotations` returns the
+move as `offset`, `exportCube` adds it to from/to (before the -16..32 check), and the
+`group_rotation_baked` detail names it ("moved [x, y, z] px along the rotation axis").
+`group_rotation_dropped` remains only for the Euler check (angles that do not reproduce M). On the
+fixture: 0 px deviation in 1.21.11 (was 1.93); targets before 1.21.11 keep their documented
+one-axis loss. Not checked in game; the Euler order question of 1.21.11 (ZYX as Blockbench) is
+still open.
+
+**D-IMP-HIDDEN-ELEMENT — lint.hidden_element (warning, every rule set, also run by lintNodes).** An
+element (cube or mesh) whose world points all lie strictly inside (1/1000 px) a cube that is
+unrotated in world space and has six drawn faces, each fully opaque, can never be seen. Opaque:
+an unassigned face is a solid colour (Blockbench's marker colour, Minecraft's missing texture); a
+textured face needs alpha 255 under its whole UV rectangle in every animation frame (the game
+plays them all; frames counted by `textureFrameCount`, see D-IMP-FACE-TRANSPARENT-FRAMES), read
+from embedded pixels like
+`lint.face_transparent` (same decode budget and cache); single-texture formats read the default
+texture, as the renderer does. A cube that cannot be proven opaque (external file, budget, UV
+outside the texture, dangling reference) is not an occluder. Left out in both roles, because the
+rest pose does not tell where they show: elements under a node with `visibility: false` (the
+renderer skips the whole subtree), elements with `export: false`, elements moved by a stored
+animation through their own or an ancestor's keyframes (a tongue or claws hidden at rest), and
+rotated Java cubes with `rescale` (the game and the renderer enlarge them; `worldPoints` does not).
+These three cases came from the verification of this change, each shown to report a visible element
+with a delete op before the fix. Elements flush with a side, and exact
+duplicates, z-fight rather than hide: `lint.z_fighting` reports them, and including them would have
+called a flickering face invisible. The smallest occluder is named (`other_id`). The suggested op
+deletes the hidden element only when the occluder hides nothing else, since that deletion leaves
+the render unchanged; when one cube hides several elements it may itself be the leftover (the
+java_block template's full cube "block": the audit's README trap, where pasting a delete of the
+hidden parts would have destroyed the lantern), so no op is given and the message names both
+fixes. lintNodes reports touched elements that are hidden (model_edit warns while the agent builds
+inside the template cube); touching only the occluder reports nothing there. Limits: rotated
+occluders, meshes as occluders, and elements hidden by several cubes together are not detected;
+cost is one pass over the occluders sorted by min x per element (the 2000-element perf model stays
+within its budgets).
+
+**D-IMP-TEXTURE-NAMESPACE — java.texture_namespace (info).** The Java export writes
+`[namespace:][folder/]name` and drops an empty or "minecraft" namespace, so a texture created by
+`texture_edit create` exports as the bare name "lantern", which Minecraft resolves to
+`minecraft:textures/lantern.png`: missing in game unless a pack ships that unusual file. The fix
+existed (`texture_edit set namespace/folder`) but only the skill's hand-off text mentioned it. Java
+rule sets now report each texture used by a face (or marked particle) that has neither a namespace
+other than "minecraft" nor a folder; a folder alone ("block/lantern") is a vanilla location and is
+not reported. The message names the call (`namespace: "<your namespace>"`, folder "block", or
+"item" for java_item). No suggested op: only the owner knows the namespace, and a folder alone
+would silently override a vanilla texture of the same name.
+
+**D-IMP-UV-TILE — a UV tile without pixels still renders.** `model_render {uv}` on a texture with no
+readable pixels (external file missing, past the decode budget, invalid) failed with PARSE_ERROR
+and returned no image, while the 3D views drew the missing-texture checker. `renderUvTile` now draws
+the face outlines over the same checker (`missingChecker` of render/scene.ts), at the texture's UV
+size (16x16 when unknown, capped at 256 px before scaling), with no frame split, and the summary
+says "uv tile has no texture image (missing | over the decode budget of 64 megapixels | invalid),
+outlines shown over the checker: <name>". The tile decodes through the call's `TextureCache`, so it
+shares the per-call budget and decoded pictures; it had its own decoder, outside both. An unknown
+texture is still NOT_FOUND. `texture_edit` previews (`texturePreview`, `renderUvOverlay`) still
+throw: that tool edits the texture, and a placeholder there would hide the real problem. The
+desktop software tile follows the same rule. `RenderRequest.textureBudget` lowers the budget for
+tests.
+
+**D-IMP-HISTORY-OVERSIZE — a model larger than the history byte cap keeps its history.**
+`HistoryStore.add` wrote the snapshot, then trimmed oldest first to the count and byte limits: a
+snapshot alone over the byte cap (64 MiB by default; reachable with `--max-file-mb` above 64)
+popped every older snapshot and then itself, so each save erased the model's history. Now such a
+snapshot is not written and the others are left untouched. The save result does not mention the
+skip (no output schema has a history field; history is best-effort).
+
+**D-IMP-HISTORY-DELETED — model_history list works for a deleted model (completes
+D-FIX-HISTORY-CORRUPT).** A missing current file returned FILE_NOT_FOUND even when snapshots
+existed, so a deleted model could only be found back through a revert with a known revision. Now
+`list` lists them like an unreadable file: no `revision`, `note` "the file no longer exists", a text
+line pointing at revert. FILE_NOT_FOUND remains when there are no snapshots. The path is resolved by
+the new `PathGuard.resolveMissing` (the confinement of a read, without requiring the file, no write
+mode), so it works with `--read-only`; `revert` already wrote a deleted file back and is now
+tested, and stays refused read-only. Limit: the missing tail keeps the caller's spelling, so on a
+case-insensitive volume a differently cased name finds no history.
+
+**D-IMP-HISTORY-ORPHANS — history of models missing for more than 30 days is removed at start
+(owner's choice).** History folders are `<root>/.bbmcp/history/<sha1 of the root-relative path>`
+and were never removed, so deleted and renamed models left them forever. The owner chose to remove
+the history of a vanished model after 30 days while a recently deleted model stays restorable. The
+deletion time is not known, and the newest snapshot's age alone would remove at the next start the
+history of a model last saved 40 days ago and deleted today (found in verification), so the clock
+starts when the server first finds the model gone. The index now records the model's `path`. About
+2 s after the headless server starts (an unref'd timer; never with `--read-only`),
+`ModelStore.pruneOrphanHistory` asks each root's `HistoryStore.pruneOrphans` to look at a folder
+only when: it is a plain folder named by 40 hex digits under a `.bbmcp/history` that is itself no
+link and resolves inside that root; its index records a path whose hash is the folder name; and
+resolving that path gives FILE_NOT_FOUND (any other refusal keeps it). The first pass that finds
+the model gone writes `missingSince` (now) into the index and keeps the folder; a pass that finds
+the model back removes the mark (a save rewrites the index without it anyway). The folder is
+removed once `missingSince` is more than 30 days old and the newest snapshot, dated by the stamp in
+its file name (the folder mtime when it has none), is too. So a deleted model stays restorable for
+at least 30 days after the first start that notices it (longer when the server is not started).
+Only snapshot files and `index.json` are deleted, then the folder with a non-recursive
+`rmdir` (anything else inside keeps it). Errors are ignored; a removal is logged on stderr. Folders
+written by earlier versions have no recorded path and are never touched (a folder gets its path at
+the next save that writes a snapshot). At most 5000 folders are looked at per start. The desktop
+plugin has no such folders (D-PLUGIN-HISTORY).
+
+**D-IMP-PNG-EXT — a png export needs a .png `out`.** `model_convert` format "png" accepted any
+allowed extension, so `out: "b.bbmodel", overwrite: true` replaced a model with PNG bytes (a
+snapshot was taken, but the model was gone from the folder). Like the Java export's `.json`, a
+non-inline png export now refuses an `out` that does not end in `.png` (any case) with
+INVALID_ARGUMENT and an example name, before rendering, in headless and the desktop plugin.
+Headless also checks the resolved target, since `resolveWrite` follows links inside the root: a
+"x.png" link to a model is refused too (the test needs file links, so it runs where the OS allows
+them: not on Windows without developer mode). The desktop export folder refuses links already
+(D-FIX-DESKTOP-ALIASES).
+
+**D-IMP-NPM — the npm package of the headless server is one dependency-free bundle.**
+`blockbench-mcp-headless` depended on `@bbmcp/core`, which is not published, and its `files: ["dist"]`
+shipped `dist/.tsbuildinfo` and `dist/.test.tsbuildinfo`, so a packed tarball could not be
+installed. The package now ships `bundle/cli.mjs` (built at `prepack` from the TypeScript build with
+the esbuild options shared with the plugin bundle, `claude-plugin/scripts/bundle-options.mjs`,
+`absWorkingDir` pinned to the repository root) and a copy of the root LICENSE; its former
+dependencies are devDependencies, so the published manifest has none. It declares `engines`
+(node >= 22.12), `repository` and `license`. `@bbmcp/core` is `private`: the bundle inlines it and
+an accidental publish is refused. The library entry points (`main`, `exports`) are no longer
+published; nothing imported the package by name. Checked by packing, installing the tarball into an
+empty folder and running `--help` and an initialize + tools/list over stdio; nothing is published.
+The lockfile's entries for the two packages were edited by hand, since `npm install
+--package-lock-only` on Windows dropped the other platforms' optional bindings; `npm ci` accepts it.
+
+**D-IMP-CI-GUARDS — the committed bundle and the version are checked.** `npm run check:bundle`
+(scripts/check-bundle.mjs, run by CI on ubuntu after the build) builds a fresh bundle into a temp
+file with the shared options and compares it byte for byte with
+`claude-plugin/server/blockbench-mcp-headless.mjs`, then starts the committed bundle through
+`launch.mjs` and expects an `initialize` reply; it prints the regeneration command when stale. A
+unit test checks that the version is the same in the three package.json files, `VERSION`,
+`PLUGIN_VERSION`, `plugin.json` and the committed bundle. Limit: the bundle comparison assumes
+esbuild's output does not depend on the OS; it is run on one OS only.
+
+**D-IMP-FACE-TRANSPARENT-FRAMES — the opacity lints read each frame of an animated texture (fixes
+lint.face_transparent, agent-UX F2; amends D-IMP-HIDDEN-ELEMENT).** An animated texture stacks its
+frames vertically, and Blockbench, the renderer and the game map a face's UV space onto ONE frame
+(`textureFrameCount`, the rule of D-FIX-UV-OVERLAY-FRAMES). `lint.face_transparent` scaled the UV
+rectangle over the whole strip: on a 16x64 strip (4 frames) in a 16x16 java_block project,
+uv [0,0,16,4] was read as image rows 0..16 (all of frame 0) instead of rows 0..4 of each frame, so a
+face transparent in every frame was missed whenever frame 0 had opaque rows lower down, and the
+wrong texels were read in general. The first version of `lint.hidden_element` read frame 0 only.
+Both now map the UV onto one frame and test that region in every frame, since the game plays them
+all: a face is transparent only if it is transparent in every frame, and an occluder is opaque
+only if it is opaque in every frame. Still textures (1 frame) read exactly as before. Limits: frame
+order and timing (`.mcmeta`) are not read, so a frame the animation never shows still counts; the
+renderer draws frame 0, so a face transparent only in frame 0 looks invisible in `model_render`
+without being reported.

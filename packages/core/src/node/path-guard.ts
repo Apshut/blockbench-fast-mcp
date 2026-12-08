@@ -82,6 +82,13 @@ export interface PathGuard {
    */
   resolveWrite(userPath: string): Promise<string>;
   /**
+   * Resolves a user path whose file may no longer exist, for READ-ONLY uses (listing the history of
+   * a deleted model): same confinement as {@link PathGuard.resolveRead}, but a missing file is not
+   * an error and write mode is not required. The tail of a missing path keeps the caller's spelling.
+   * @throws PATH_OUTSIDE_ROOT | INVALID_ARGUMENT
+   */
+  resolveMissing(userPath: string): Promise<string>;
+  /**
    * Like {@link PathGuard.resolveRead} for a path relative to ONE given root (no `@name` parsing;
    * "" or "." is the root itself). Used to walk a root (list).
    */
@@ -588,6 +595,13 @@ export async function createPathGuard(roots: string | readonly string[], opts: P
       const { lexical, shown } = inRoot(root, relPath);
       const c = await canonicalize(lexical, shown);
       return finishRead(c, await crossing(lexical, c, shown), shown);
+    },
+
+    async resolveMissing(userPath) {
+      const lexical = lexicalOf(parseUser(userPath));
+      const c = await canonicalize(lexical, userPath);
+      admit(c.path, await crossing(lexical, c, userPath), userPath);
+      return c.path;
     },
 
     async resolveWrite(userPath) {

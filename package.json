@@ -18,6 +18,7 @@
     "test:perf": "vitest run --config vitest.perf.config.ts",
     "test:watch": "vitest",
     "eval": "node packages/headless/eval/round-trip.mjs",
+    "check:bundle": "node scripts/check-bundle.mjs",
     "clean": "tsc -b --clean"
   },
   "devDependencies": {

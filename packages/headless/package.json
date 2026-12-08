@@ -4,24 +4,25 @@
   "description": "Headless stdio MCP server for Blockbench .bbmodel files: inspect, edit, texture, validate, convert and render models without Blockbench.",
   "type": "module",
   "bin": {
-    "blockbench-mcp-headless": "./dist/cli.js"
+    "blockbench-mcp-headless": "./bundle/cli.mjs"
   },
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
-    }
+  "files": ["bundle", "LICENSE"],
+  "engines": {
+    "node": ">=22.12"
   },
-  "files": ["dist"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Apshut/blockbench-fast-mcp.git",
+    "directory": "packages/headless"
+  },
   "license": "MIT",
-  "dependencies": {
-    "@bbmcp/core": "0.2.0",
-    "@modelcontextprotocol/server": "^2.4.0",
-    "zod": "^4.6.7"
+  "scripts": {
+    "prepack": "node scripts/prepack.mjs"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "^2.4.0"
+    "@bbmcp/core": "0.2.0",
+    "@modelcontextprotocol/client": "^2.4.0",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "zod": "^4.6.7"
   }
 }

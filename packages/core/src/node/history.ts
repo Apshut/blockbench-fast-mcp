@@ -6,7 +6,7 @@
  * listing is the source of truth: a lost or corrupt index only loses summaries.
  */
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readdir, readFile, realpath, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, realpath, rm, rmdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BbmcpError } from '../contract/errors.js';
 import { fsError, writeFileAtomic } from './fs-util.js';
@@ -15,6 +15,7 @@ import type { HistoryEntry } from './model-store.js';
 
 const FILE_RE = /^(\d{8}T\d{6}\.\d{3}Z)-([0-9a-f]+)\.bbmodel$/;
 const INDEX_FILE = 'index.json';
+const KEY_RE = /^[0-9a-f]{40}$/;
 
 interface Entry extends HistoryEntry {
   file: string;
@@ -166,10 +167,13 @@ export class HistoryStore {
 
   /**
    * Stores `bytes` as a snapshot of `rel` (skipped when the newest snapshot already has this
-   * revision), then enforces the count and byte limits, oldest first.
+   * revision, or when `bytes` alone exceed the byte limit), then enforces the count and byte limits, oldest first.
    */
   async add(rel: string, bytes: Uint8Array, revision: string, summary: string | undefined): Promise<void> {
     if (this.limits.count <= 0) return;
+    // A snapshot larger than the byte cap can never be kept: skip it and leave the existing
+    // snapshots alone (the trim below would otherwise pop every one of them, then the new file).
+    if (bytes.length > this.limits.bytes) return;
     const dir = (await this.checkedDir(rel, true))!;
     const read = { value: {} as Record<string, string> };
     const existing = await this.entries(dir, read);
@@ -193,6 +197,96 @@ export class HistoryStore {
       const s = name === file ? summary : summaries[name];
       if (typeof s === 'string') next[name] = s;
     }
-    await writeFileAtomic(join(dir, INDEX_FILE), new TextEncoder().encode(JSON.stringify({ version: 1, summaries: next }, null, 1)), 'the history index', { durable: false });
+    await writeFileAtomic(join(dir, INDEX_FILE), new TextEncoder().encode(JSON.stringify({ version: 1, path: rel, summaries: next }, null, 1)), 'the history index', { durable: false });
+  }
+
+  /**
+   * Removes the history folders of this root that belong to a model found missing for more than
+   * `maxAgeMs` (D-IMP-HISTORY-ORPHANS). The first pass that finds a model gone records `missingSince`
+   * in its index (a later pass that finds it back clears it); a folder is removed once that time and
+   * the stamp of its newest snapshot are both older than `maxAgeMs`. Best-effort: every error is
+   * swallowed. Only `<root>/.bbmcp/history/<40 hex>` folders that are plain folders (never links)
+   * and whose `index.json` records the model's root-relative path (hash-checked) are considered;
+   * folders from older versions (no recorded path) are never touched. Inside a folder only the
+   * snapshot files and `index.json` are deleted, then the empty folder; nothing is followed or
+   * removed recursively.
+   * @returns the number of folders removed.
+   */
+  async pruneOrphans(maxAgeMs: number, now: number = Date.now(), maxFolders = 5000): Promise<number> {
+    if (this.guard.readOnly) return 0;
+    let removed = 0;
+    try {
+      let base = this.root.root;
+      for (const part of [PRIVATE_DIR, 'history']) {
+        base = join(base, part);
+        const st = await lstat(base);
+        if (st.isSymbolicLink() || !st.isDirectory()) return 0;
+      }
+      const real = await realpath(base);
+      const at = this.guard.locate(real);
+      if (at.root.root !== this.root.root || at.rel !== `${PRIVATE_DIR}/history`) return 0;
+      const keys = (await readdir(base)).filter((k) => KEY_RE.test(k)).slice(0, maxFolders);
+      for (const key of keys) {
+        try {
+          if (await this.pruneOne(join(base, key), key, maxAgeMs, now)) removed++;
+        } catch {
+          // best-effort
+        }
+      }
+    } catch {
+      // best-effort
+    }
+    return removed;
+  }
+
+  private async pruneOne(dir: string, key: string, maxAgeMs: number, now: number): Promise<boolean> {
+    const st = await lstat(dir);
+    if (st.isSymbolicLink() || !st.isDirectory()) return false;
+    const indexFile = join(dir, INDEX_FILE);
+    const ist = await lstat(indexFile);
+    if (!ist.isFile() || ist.size > 4 * 1024 * 1024) return false;
+    const parsed: unknown = JSON.parse(await readFile(indexFile, 'utf8'));
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return false;
+    const index = parsed as { path?: unknown; missingSince?: unknown };
+    const rel = index.path;
+    if (typeof rel !== 'string' || rel === '' || this.keyOf(rel) !== key) return false;
+    const writeIndex = (value: object): Promise<void> =>
+      writeFileAtomic(indexFile, new TextEncoder().encode(JSON.stringify(value, null, 1)), 'the history index', { durable: false });
+    // The model must be provably gone: only FILE_NOT_FOUND counts (any other refusal keeps the folder).
+    try {
+      await this.guard.resolveReadIn(this.root, rel);
+      if (index.missingSince !== undefined) {
+        // Back again (restored or copied in): forget when it was found missing.
+        const { missingSince: _gone, ...rest } = index;
+        await writeIndex(rest);
+      }
+      return false;
+    } catch (e) {
+      if (!(e instanceof BbmcpError) || e.code !== 'FILE_NOT_FOUND') return false;
+    }
+    // The deletion time is unknown: the age counts from the first start that found the model gone,
+    // so a model deleted today stays restorable for maxAgeMs however old its last snapshot is.
+    const since = index.missingSince;
+    if (typeof since !== 'number' || !Number.isFinite(since) || since > now) {
+      await writeIndex({ ...index, missingSince: now });
+      return false;
+    }
+    if (now - since <= maxAgeMs) return false;
+    const snapshots = (await readdir(dir)).filter((f) => FILE_RE.test(f));
+    let newest = 0;
+    for (const f of snapshots) {
+      const m = FILE_RE.exec(f)!;
+      const t = Date.parse(timeOf(m[1]!));
+      if (!Number.isFinite(t)) return false;
+      newest = Math.max(newest, t);
+    }
+    if (snapshots.length === 0) newest = st.mtimeMs; // nothing to date it by: the folder's own time
+    if (now - newest <= maxAgeMs) return false;
+    for (const f of [...snapshots, INDEX_FILE]) {
+      const fst = await lstat(join(dir, f));
+      if (fst.isFile()) await rm(join(dir, f), { force: true });
+    }
+    await rmdir(dir); // fails (and is ignored) when something else is inside
+    return true;
   }
 }

@@ -48,9 +48,9 @@ write access to the root already). Cross-process locking is not provided (`ifRev
   `ifRevision` (revision of the file ON DISK, not of the cache), snapshot of the current file, atomic
   write, cache update. A failed snapshot aborts the save.
 - History: dir `.bbmcp/history/<sha1(rel)>/`, files `<UTC stamp>-<revision>.bbmodel`, plus `index.json`
-  (`{version, summaries}`). The directory listing is the source of truth, so a lost or corrupt index
+  (`{version, path, summaries}`; `path` is the root-relative model path, used to find orphans). The directory listing is the source of truth, so a lost or corrupt index
   only loses summaries. A snapshot with the same revision as the newest one is skipped. Count limit,
-  then byte cap (strict, oldest first; a snapshot larger than the cap is dropped). Before writing,
+  then byte cap (strict, oldest first). A snapshot larger than the byte cap is not stored and the existing snapshots are left alone. Before writing,
   `.bbmcp` is realpath'd and must be exactly `<root>/.bbmcp` (a link there gives IO_ERROR before
   anything is created through it). Revert snapshots the current file first and writes the snapshot's
   bytes verbatim; reverting to the current revision is a no-op.
@@ -88,7 +88,13 @@ primary. Everything below applies only with more than one root; with one root ev
 - `ModelStoreOptions.maxTextureSize` (default 4096, same as D-LIMITS) enforces "texture dimensions".
 - `writeFile` refuses to replace an existing file unless `overwrite: true` (default false), and snapshots a
   replaced `.bbmodel`.
-- `history()` needs the model file to exist (it resolves like a read); `revert()` works on a deleted
+- `history()` of a deleted model still lists its snapshots (FILE_NOT_FOUND only when there are none; it uses
+  `PathGuard.resolveMissing`, which needs no write mode). `pruneOrphanHistory(maxAgeMs)` removes the folders of
+  models found missing for more than `maxAgeMs`: the first pass that finds a model gone records `missingSince`
+  in its index (cleared when the model is back), and a folder goes once that time and its newest snapshot
+  (stamp in the file name) are both older than `maxAgeMs`; only folders whose index records `path` are
+  considered, links are never followed, read-only guards remove nothing.
+- `revert()` works on a deleted
   model (it resolves like a write) and returns `revertedFrom: "none"`. An unparsable current file gives
   `revertedFrom: "unreadable"`.
 - `historyLimit: 0` disables snapshots.

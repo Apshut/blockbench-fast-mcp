@@ -16,6 +16,7 @@ import {
   checkSymmetry,
   checkTexelDensity,
   checkTextures,
+  checkHiddenElements,
   checkZFighting,
 } from './model-checks.js';
 import { Reporter, severityRank } from './report.js';
@@ -93,10 +94,10 @@ function withDescendants(doc: ModelDoc, uuids: readonly string[]): Set<string> {
  *
  * Behaviour:
  * - Format rules per rule set (see {@link RULES}): Java block/item (bounds -16..32, rotation by
- *   target version, no meshes, texture references and variables, group rotation), Bedrock entity
- *   (unique bone names, pivots, box UV inside the texture and consistent with the cube size, texture
- *   size), generic (lints only).
- * - Quality lints: z_fighting, zero_size, uv_inverted, uv_degenerate, uv_out_of_bounds,
+ *   target version, no meshes, texture references, variables and locations, group rotation), Bedrock
+ *   entity (unique bone names, pivots, box UV inside the texture and consistent with the cube size,
+ *   texture size), generic (lints only).
+ * - Quality lints: z_fighting, hidden_element, zero_size, uv_inverted, uv_degenerate, uv_out_of_bounds,
  *   face_without_texture, unused_texture, texel_density, duplicate_name, floating, missing_symmetry.
  * - Animation lints (every rule set, no suggested ops): anim_empty, anim_target_missing,
  *   anim_keyframe_time, anim_non_finite, anim_duplicate_keyframe.
@@ -136,6 +137,7 @@ export function validateModel(doc: ModelDoc, options: ValidateOptions = {}): Omi
     checkElement(r, n);
   }
   checkZFighting(r, scope);
+  checkHiddenElements(r, scope);
   checkGroups(r);
   checkNames(r);
   checkTextures(r);
@@ -175,7 +177,8 @@ export function lintAnimations(doc: ModelDoc, indices?: readonly number[]): Issu
 /**
  * Fast lints for model_edit (`validate: true`): runs the lints that are local to the given nodes
  * (and the descendants of groups among them): zero_size, uv_degenerate, uv_out_of_bounds,
- * face_without_texture, z_fighting against neighbours, Java bounds / rotation / mesh / texture-ref
+ * face_without_texture, z_fighting against neighbours, hidden_element (touched nodes inside an
+ * opaque cube), Java bounds / rotation / mesh / texture-ref
  * rules and Bedrock box UV bounds. Returns warnings (severity error|warning only), sorted like
  * {@link validateModel}. Uses the project's `java_block_version` for the rotation rules.
  */
@@ -189,6 +192,7 @@ export function lintNodes(doc: ModelDoc, uuids: readonly string[]): IssueT[] {
     if (n) checkElement(r, n);
   }
   checkZFighting(r, targets);
+  checkHiddenElements(r, targets);
   // Duplicate names among the siblings of touched nodes (agent-UX F7); the bedrock bone rule stays model-wide.
   const parents = new Set<string | null>();
   for (const u of targets) {

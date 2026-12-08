@@ -93,6 +93,50 @@ describe('extra tiles', () => {
   });
 });
 
+describe('uv tile without texture pixels', () => {
+  const stone = () => {
+    const doc = lantern();
+    const uuid = doc.textures()[0]!.uuid;
+    doc.updateTexture(uuid, { source: undefined, path: 'stone.png', relative_path: 'stone.png' });
+    return { doc, uuid };
+  };
+  const opts = { views: ['iso' as const], size: 256 };
+
+  it('missing external file: still draws the tile (outlines over the checker) and names the texture', () => {
+    const { doc, uuid } = stone();
+    const r = renderModel(doc, { ...opts, uvTexture: uuid, textures: { readExternal: () => undefined } });
+    expect(r.views).toEqual(['iso', 'uv']);
+    expect(r.summary).toContain('uv tile has no texture image (missing), outlines shown over the checker: lantern.png');
+    // The 3D tile is the same as without a uv tile.
+    const plain = renderModel(doc, { ...opts, layout: 'sheet' as const, textures: { readExternal: () => undefined } });
+    expect(plain.summary).not.toContain('uv tile');
+    // Right half is the uv tile: the magenta/black checker shows through.
+    const px = (x: number, y: number) => getPixel(r.image, x, y);
+    const colors = new Set<string>();
+    for (let y = 0; y < r.height; y += 3) for (let x = r.width / 2; x < r.width; x += 3) colors.add(px(x, y).join());
+    expect(colors.has('255,0,255,255')).toBe(true);
+  });
+
+  it('unknown texture reference still throws NOT_FOUND', () => {
+    expect(catchError(() => renderModel(lantern(), { ...opts, uvTexture: 'nope' })).code).toBe('NOT_FOUND');
+  });
+
+  it('over the decode budget: the tile is not decoded, shares the call budget and says so', () => {
+    const doc = lantern();
+    const uuid = doc.textures()[0]!.uuid;
+    const r = renderModel(doc, { ...opts, uvTexture: uuid, textureBudget: 4 });
+    expect(r.views).toEqual(['iso', 'uv']);
+    expect(r.summary).toContain('uv tile has no texture image (over the decode budget of 64 megapixels), outlines shown over the checker: lantern.png');
+    expect(r.summary).toContain('not decoded');
+  });
+
+  it('a texture that decodes keeps the plain tile and adds no note', () => {
+    const doc = lantern();
+    const r = renderModel(doc, { ...opts, uvTexture: doc.textures()[0]!.uuid });
+    expect(r.summary).not.toContain('uv tile');
+  });
+});
+
 describe('options', () => {
   it('only renders the given subtrees; hidden nodes are skipped', () => {
     const doc = creature();

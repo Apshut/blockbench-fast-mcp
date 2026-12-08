@@ -454,6 +454,9 @@ async function convertExport(host: DesktopHost, render: DesktopRenderService, in
   const base = { project: host.projectId(project), revision: doc.revision(), action: 'export' as const, format: input.format };
 
   if (input.format === 'png') {
+    if (!input.inline && input.out !== undefined && !input.out.toLowerCase().endsWith('.png')) {
+      throw new BbmcpError('INVALID_ARGUMENT', `A png export "out" must be a .png file (got "${input.out}").`, { hint: 'For example "model_render.png".' });
+    }
     const r = await render.render(doc, project, { ...(input.render ?? {}) });
     const png = encodePng(r.image);
     const image: Content = { type: 'image', data: bytesToBase64(png), mimeType: 'image/png' };

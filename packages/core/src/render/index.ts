@@ -10,7 +10,7 @@ import type { AABB } from '../doc/math.js';
 import type { ModelDoc } from '../doc/model-doc.js';
 import { parseColor, type Image } from '../image/image.js';
 import { TEXTURE_DECODE_BUDGET, type TextureImageOptions } from '../image/texture-source.js';
-import { renderUvOverlay } from '../texture/index.js';
+import { renderUvTile, type UvTileNote } from '../texture/index.js';
 import { makeCamera, VIEW_NAMES, type FitInput, type Projection, type ViewName } from './camera.js';
 import { drawAxisGizmo, drawBounds, drawGrid, drawHighlightOutline, drawLabels, fillBackground, type Background } from './overlays.js';
 import { createFrame, drawScene } from './raster.js';
@@ -44,6 +44,8 @@ export interface RenderRequest extends Partial<RenderOptionsT> {
   previous?: ModelDoc;
   /** External texture reader (root-confined). Embedded textures need nothing. */
   textures?: TextureImageOptions;
+  /** Texture pixels the call may decode (default TEXTURE_DECODE_BUDGET); lowered by tests. */
+  textureBudget?: number;
 }
 
 /** Max tiles of one render (views × animation times, plus extra tiles). */
@@ -80,6 +82,12 @@ export function renderPoses(doc: ModelDoc, req: Pick<RenderRequest, 'animation' 
 export function defaultRenderViews(req: Pick<RenderRequest, 'views' | 'time'>): ViewName[] {
   if (req.views) return req.views as ViewName[];
   return Array.isArray(req.time) && req.time.length > 1 ? ['iso'] : [...RENDER_DEFAULTS.sheetViews];
+}
+
+/** Summary part for a UV tile drawn without its texture's pixels. */
+export function uvTileNoteText(note: UvTileNote): string {
+  const why = note.reason === 'budget' ? `over the decode budget of ${TEXTURE_DECODE_BUDGET / (1024 * 1024)} megapixels` : note.reason === 'missing' ? 'missing' : 'invalid';
+  return `uv tile has no texture image (${why}), outlines shown over the checker: ${note.name}`;
 }
 
 /** Summary part naming the animation and times, plus the pose notes. */
@@ -150,7 +158,7 @@ export function renderModel(doc: ModelDoc, req: RenderRequest = {}): RenderResul
     throw new BbmcpError('INVALID_ARGUMENT', 'compare:"previous" poses one time only.', { hint: 'Pass one "time" with compare, or drop compare.' });
   }
 
-  const cache = new TextureCache(req.textures);
+  const cache = new TextureCache(req.textures, req.textureBudget);
   // One scene per animation time (one unposed scene without animation); compare poses the previous
   // revision with the same animation when it has one.
   const frames: Array<{ label: string; scene: Scene }> = poses
@@ -224,10 +232,15 @@ export function renderModel(doc: ModelDoc, req: RenderRequest = {}): RenderResul
       }
     }
   }
+  let uvNote: UvTileNote | undefined;
   if (req.uvTexture !== undefined) {
     // Drawn at its final cell size: a larger reference tile enlarges every cell, and its caption.
     const uvCell = sheetCellSize([tile, ...(req.reference ? [Math.max(req.reference.width, req.reference.height)] : [])], cells.length + 1 + (req.reference ? 1 : 0), { maxEdge: s.maxEdge, ...(columns ? { columns } : {}) });
-    cells.push({ label: 'uv', image: renderUvOverlay(doc, req.uvTexture, uvCell, { textures: req.textures, reserve: captionBox('uv', uvCell) }) });
+    // The call's decoder: the tile shares its budget and decoded pictures. A texture without
+    // pixels still gets its tile (outlines over the checker) and a note in the summary.
+    const uv = renderUvTile(doc, req.uvTexture, uvCell, { decode: (info) => cache.result(info), reserve: captionBox('uv', uvCell) });
+    uvNote = uv.note;
+    cells.push({ label: 'uv', image: uv.image });
     labels.push('uv');
   }
   if (req.reference) {
@@ -236,7 +249,7 @@ export function renderModel(doc: ModelDoc, req: RenderRequest = {}): RenderResul
   }
   const sheetBackground = s.background === 'transparent' ? 'transparent' : s.backgroundColor;
   const image = composeSheet(cells, { maxEdge: s.maxEdge, background: sheetBackground, columns });
-  return result(image, labels, scene, s, req, poses);
+  return result(image, labels, scene, s, req, poses, uvNote);
 }
 
 /**
@@ -348,7 +361,7 @@ function renderView(scene: Scene, view: ViewName, size: number, fit: FitInput, s
   return { width: size, height: size, data: frame.color };
 }
 
-function result(image: Image, views: string[], scene: Scene, s: Settings, req: RenderRequest, poses: RenderPoses | null): RenderResult {
+function result(image: Image, views: string[], scene: Scene, s: Settings, req: RenderRequest, poses: RenderPoses | null, uvNote?: UvTileNote): RenderResult {
   const parts = [`${views.length} ${views.length === 1 ? 'view' : 'views'} ${image.width}x${image.height}`];
   parts.push(`${scene.elements.length} ${scene.elements.length === 1 ? 'element' : 'elements'}`);
   const b = scene.bounds;
@@ -364,5 +377,6 @@ function result(image: Image, views: string[], scene: Scene, s: Settings, req: R
     const named = skipped.length > 8 ? `${skipped.slice(0, 8).join(', ')} and ${skipped.length - 8} more` : skipped.join(', ');
     parts.push(`not decoded (one call decodes at most ${TEXTURE_DECODE_BUDGET / (1024 * 1024)} megapixels of textures), shown as checker: ${named}`);
   }
+  if (uvNote) parts.push(uvTileNoteText(uvNote));
   return { image, width: image.width, height: image.height, views, summary: parts.join(', ') };
 }

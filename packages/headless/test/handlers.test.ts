@@ -3,7 +3,7 @@
  * CLI parsing, open_in_desktop (injected launcher: never starts a real app), import with texture
  * lookup, texture import_png, compare:"previous", inline export, FILE_EXISTS, render defaults.
  */
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createImage, dataUrlToImage, encodePng } from '@bbmcp/core';
@@ -126,6 +126,24 @@ describe('headless tools', () => {
     expect(pngSize(sheet[0]!.data!)).toEqual({ width: 1024, height: 1024 });
   });
 
+  it('model_render uv: a texture without readable pixels still gets its tile, and the summary says why', async () => {
+    const { call, root } = await setup();
+    await call('model_create', { file: 'm.bbmodel', template: 'java_block' });
+    await call('texture_edit', { file: 'm.bbmodel', ops: [{ op: 'create', name: 'stone', width: 16, height: 16, fill: '#c82828' }] });
+    const file = join(root, 'm.bbmodel');
+    const model = JSON.parse(readFileSync(file, 'utf8')) as { textures: Array<Record<string, unknown>> };
+    delete model.textures[0]!.source;
+    model.textures[0]!.relative_path = 'gone.png';
+    writeFileSync(file, JSON.stringify(model));
+    const res = await call('model_render', { file: 'm.bbmodel', views: ['iso'], uv: true });
+    expect(res.isError, textOf(res)).toBeFalsy();
+    expect(structured<{ views: string[] }>(res).views).toEqual(['iso', 'uv']);
+    expect(imagesOf(res)).toHaveLength(1);
+    expect(textOf(res)).toMatch(/uv tile has no texture image \(missing\), outlines shown over the checker: /);
+    const unknown = await call('model_render', { file: 'm.bbmodel', views: ['iso'], uv: 'nothing.png' });
+    expect(unknown.isError).toBe(true);
+  });
+
   it('imports a PNG into a texture, compares with the previous revision and exports inline', async () => {
     const { call, root } = await setup();
     await call('model_create', { file: 'm.bbmodel', template: 'java_block' });
@@ -184,6 +202,62 @@ describe('headless tools', () => {
     expect(out.revisions.length).toBeGreaterThan(0);
     const back = await call('model_history', { file: 'm.bbmodel', action: 'revert', revision: out.revisions[0]!.revision });
     expect(back.isError, textOf(back)).toBeFalsy();
+  });
+
+  it('lists and reverts the history of a deleted model; read-only lists but refuses the revert', async () => {
+    const { call, root } = await setup();
+    await call('model_create', { file: 'm.bbmodel', template: 'java_block' });
+    await call('model_edit', { file: 'm.bbmodel', ops: [{ op: 'add_cube', name: 'c', from: [0, 0, 0], to: [4, 4, 4] }] });
+    rmSync(join(root, 'm.bbmodel'));
+    const list = await call('model_history', { file: 'm.bbmodel' });
+    expect(list.isError, textOf(list)).toBeFalsy();
+    expect(textOf(list)).toContain('missing');
+    const out = structured<{ revision?: string; note?: string; revisions: Array<{ revision: string }> }>(list);
+    expect(out.revision).toBeUndefined();
+    expect(out.note).toMatch(/no longer exists/);
+    expect(out.revisions.length).toBeGreaterThan(0);
+    const none = await call('model_history', { file: 'never.bbmodel' });
+    expect(none.isError).toBe(true);
+    expect(textOf(none)).toContain('FILE_NOT_FOUND');
+
+    const ro = await connectInMemory({ root, readOnly: true });
+    cleanups.push(ro.close);
+    const roCall = (name: string, args: Record<string, unknown>) => ro.client.callTool({ name, arguments: args });
+    expect((await roCall('model_history', { file: 'm.bbmodel' })).isError).toBeFalsy();
+    const refused = await roCall('model_history', { file: 'm.bbmodel', action: 'revert', revision: out.revisions[0]!.revision });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain('WRITE_FORBIDDEN');
+    expect(existsSync(join(root, 'm.bbmodel'))).toBe(false);
+
+    const back = await call('model_history', { file: 'm.bbmodel', action: 'revert', revision: out.revisions[0]!.revision });
+    expect(back.isError, textOf(back)).toBeFalsy();
+    expect(existsSync(join(root, 'm.bbmodel'))).toBe(true);
+  });
+
+  it('a png export needs a .png out: it cannot replace a model file with image bytes', async () => {
+    const { call, root } = await setup();
+    await call('model_create', { file: 'm.bbmodel', template: 'java_block' });
+    const before = readFileSync(join(root, 'm.bbmodel'));
+    const bad = await call('model_convert', { file: 'm.bbmodel', format: 'png', out: 'm.bbmodel', overwrite: true });
+    expect(bad.isError).toBe(true);
+    expect(textOf(bad)).toContain('INVALID_ARGUMENT');
+    expect(readFileSync(join(root, 'm.bbmodel')).equals(before)).toBe(true);
+    const ok = await call('model_convert', { file: 'm.bbmodel', format: 'png', out: 'shot.PNG' });
+    expect(ok.isError, textOf(ok)).toBeFalsy();
+    expect(existsSync(join(root, 'shot.PNG'))).toBe(true);
+    // A "x.png" link to the model is judged by where it leads (file links need developer mode on Windows).
+    let linked = true;
+    try {
+      symlinkSync(join(root, 'm.bbmodel'), join(root, 'x.png'), 'file');
+    } catch {
+      linked = false;
+    }
+    if (linked) {
+      const viaLink = await call('model_convert', { file: 'm.bbmodel', format: 'png', out: 'x.png', overwrite: true });
+      expect(viaLink.isError).toBe(true);
+      expect(textOf(viaLink)).toContain('INVALID_ARGUMENT');
+      expect(readFileSync(join(root, 'm.bbmodel')).equals(before)).toBe(true);
+    }
   });
 
   it('imports Java JSON with its textures from the resource-pack layout', async () => {

@@ -6,7 +6,10 @@ Blockbench. Every path stays inside a `--root` folder (repeatable: [several root
 
 **Status:** implemented and tested (unit, in-memory SDK client, real-stdio SDK client, perf, eval).
 Not published to npm yet: until it is, run the built file (`node packages/headless/dist/cli.js`)
-instead of `npx -y blockbench-mcp-headless`.
+instead of `npx -y blockbench-mcp-headless`. The package is ready to publish: `npm pack` in this
+folder builds the sources, bundles them with esbuild into one dependency-free `bundle/cli.mjs` (the
+same bundle as the Claude Code plugin) and adds the LICENSE; the tarball installs on its own with
+Node >= 22.12 (`bin: blockbench-mcp-headless`, no `@bbmcp/core` needed: the core library is private).
 
 ## Quickstart
 See the [root README](../../README.md) for client configs (Claude Code, Cursor, VS Code, Codex, Claude Desktop), the safety model and troubleshooting.
@@ -115,6 +118,13 @@ to reach another root the author never meant to expose through that folder.
 - One parse cache keyed by realpath (the same file reached by two addresses is one entry); one history
   folder per root, `<root>/.bbmcp/history`, keyed by the root-relative path (renaming or reordering roots
   does not orphan history; the same relative name in two roots has two histories).
+- A model larger than the history byte cap (64 MiB) gets no snapshot; its older snapshots are kept.
+  `model_history list` still lists the snapshots of a deleted model (no `revision`, a `note`), and
+  `revert` writes the file back. About 2 s after start (never with `--read-only`) the server notes in
+  the history of each model whose file is gone when it first found it missing, and removes that history
+  once the model has been missing for more than 30 days (counted from that first start) and its newest
+  snapshot is older than 30 days. Folders written by older versions, which do not record the model
+  path, are left alone.
 - `model_list` runs the glob per root against that root's relative paths and sorts by root (primary
   first), then path; the cursor is opaque and spans roots. A glob starting with `@name/` restricts to
   that root (`@name` alone = all its models). Links (and junctions) are never followed. When several

@@ -205,12 +205,34 @@ describe('group rotation (bone-rig source formats are baked; java_block ignores 
     // The world geometry (render, bounds) ignores the group rotation too.
     expect(doc.bounds()).toEqual({ min: [2, 0, 2], max: [6, 8, 6] });
   });
-  it('rotations around different axes and pivots that form a screw motion are dropped with a report', () => {
+  it('a screw motion (rotations around different axes and pivots) is written as a moved, then rotated cube', () => {
     const doc = mini({ format: 'free' });
     const g = doc.addGroup({ name: 'g', origin: [0, 0, 0], rotation: [0, 0, 90] });
     addBox(doc, 'c', [2, 0, 2], [6, 8, 6], { rotation: [45, 0, 0], origin: [14, 3, 1] }, g);
     const out = exp(doc);
-    expect(out.lossy.map((l) => l.step)).toContain('group_rotation_dropped');
+    expect(out.lossy.map((l) => l.step)).toEqual(['group_rotation_baked']);
+    expect(out.lossy[0]!.detail).toMatch(/"g\/c" moved \[[^\]]+\] px along the rotation axis/);
+    expectSameGeometry(doc, importJava(out.json, { name: 'x' }).doc);
+  });
+  it('a tilted ear on a tilted head (nested rotated groups) keeps its world geometry', () => {
+    const doc = mini({ format: 'free' });
+    const head = doc.addGroup({ name: 'head', origin: [8, 16, 6], rotation: [12, 0, 0] });
+    const ear = doc.addGroup({ name: 'ear', origin: [11, 22, 6], rotation: [0, 0, -20] }, { parent: head });
+    addBox(doc, 'lobe', [10, 22, 5], [13, 26, 7], { rotation: [0, 15, 0], origin: [11.5, 24, 6] }, ear);
+    const out = exp(doc);
+    expect(out.lossy.map((l) => l.step)).toEqual(['group_rotation_baked']);
+    expect(out.lossy[0]!.detail).toMatch(/"head\/ear\/lobe" moved \[[^\]]+\] px along the rotation axis/);
+    expectSameGeometry(doc, importJava(out.json, { name: 'x' }).doc);
+  });
+  it('group rotations that cancel out leave a moved, unrotated cube', () => {
+    const doc = mini({ format: 'free' });
+    const a = doc.addGroup({ name: 'a', origin: [0, 0, 0], rotation: [0, 0, 30] });
+    const b = doc.addGroup({ name: 'b', origin: [6, 0, 0], rotation: [0, 0, -30] }, { parent: a });
+    addBox(doc, 'c', [2, 0, 2], [6, 8, 6], {}, b);
+    const out = exp(doc);
+    expect(out.json.elements[0].rotation).toBeUndefined();
+    expect(out.json.elements[0].from).not.toEqual([2, 0, 2]);
+    expectSameGeometry(doc, importJava(out.json, { name: 'x' }).doc);
   });
 });
 

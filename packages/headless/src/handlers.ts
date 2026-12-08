@@ -451,6 +451,9 @@ async function convertExport(ctx: HeadlessContext, input: ModelConvertInputT): P
   const stem = dirAndStem(loaded.rel).stem;
 
   if (input.format === 'png') {
+    if (!input.inline && input.out !== undefined && !input.out.toLowerCase().endsWith('.png')) {
+      throw new BbmcpError('INVALID_ARGUMENT', `A png export "out" must be a .png file (got "${input.out}").`, { hint: `For example "${stem}_render.png".` });
+    }
     const r = renderModel(doc, { ...renderOptions(input.render ?? {}), textures });
     const png = encodePng(r.image);
     if (input.inline) {
@@ -460,6 +463,10 @@ async function convertExport(ctx: HeadlessContext, input: ModelConvertInputT): P
       };
     }
     const target = await ctx.guard.resolveWrite(input.out ?? `${stem}_render.png`);
+    // resolveWrite follows links inside the root: a "x.png" link to a model must not get PNG bytes either.
+    if (!target.toLowerCase().endsWith('.png')) {
+      throw new BbmcpError('INVALID_ARGUMENT', `A png export "out" must be a .png file ("${input.out ?? ''}" leads to "${ctx.guard.toRelative(target)}").`, { hint: `For example "${stem}_render.png".` });
+    }
     const plan: Planned[] = [{ abs: target, bytes: png, kind: 'image', mimeType: 'image/png' }];
     const written = await writePlanned(ctx, plan, input.overwrite);
     return {
@@ -828,18 +835,27 @@ async function modelHistory(ctx: HeadlessContext, input: ModelHistoryInputT): Pr
   // the listing (D-FIX-HISTORY-CORRUPT).
   let loaded: { rel: string; revision: string } | undefined;
   let unreadable: string | undefined;
+  let deleted = false;
+  let rel: string | undefined;
   try {
     loaded = await ctx.store.load(file);
   } catch (e) {
-    if (!(e instanceof BbmcpError) || (e.code !== 'PARSE_ERROR' && e.code !== 'LIMIT_EXCEEDED')) throw e;
-    unreadable = e.message;
+    if (!(e instanceof BbmcpError)) throw e;
+    if (e.code === 'FILE_NOT_FOUND') {
+      // A deleted model keeps its snapshots: list them (store.history rethrows when there are none).
+      deleted = true;
+      rel = ctx.guard.toRelative(await ctx.guard.resolveMissing(file));
+      unreadable = 'the file no longer exists';
+    } else if (e.code === 'PARSE_ERROR' || e.code === 'LIMIT_EXCEEDED') {
+      unreadable = e.message;
+    } else throw e;
   }
-  const rel = loaded?.rel ?? ctx.guard.toRelative(await ctx.guard.resolveRead(file));
+  rel = loaded?.rel ?? rel ?? ctx.guard.toRelative(await ctx.guard.resolveRead(file));
   const entries = await ctx.store.history(rel, input.limit);
   const revisions = entries.map((e) => ({ revision: e.revision, time: e.time, ...(e.summary ? { summary: e.summary } : {}), bytes: e.bytes }));
   const head = loaded
     ? `${rel}: current revision ${loaded.revision}; ${revisions.length} earlier revision(s) in .bbmcp/history (newest first).`
-    : `${rel}: the current file is unreadable (${unreadable}); ${revisions.length} earlier revision(s) in .bbmcp/history (newest first). Revert to one with model_history {action:"revert", revision}.`;
+    : `${rel}: the current file is ${deleted ? 'missing (deleted or renamed)' : `unreadable (${unreadable})`}; ${revisions.length} earlier revision(s) in .bbmcp/history (newest first). Revert to one with model_history {action:"revert", revision} to ${deleted ? 'write the file back' : 'restore it'}.`;
   const text = [head, ...revisions.map((r) => `${r.revision} ${r.time}${r.summary ? ` ${r.summary}` : ''}`)].join('\n');
   return result(text, {
     file: rel,

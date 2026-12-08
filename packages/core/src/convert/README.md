@@ -29,7 +29,10 @@ shared with the animation lints), `molang.ts` (ports of `invertMolang`, `exportM
 - Group rotation: Java has none. Rotations of ancestor groups are merged into the cube's rotation
   (`group_rotation_baked`); one rotated group alone reuses its pivot, several are composed and the
   pivot solved on the rotation axis (nearest to the cube's own pivot). A composition that is a screw
-  motion is not a rotation: group rotation is dropped (`group_rotation_dropped`).
+  motion (it also slides along its axis, e.g. a tilted ear on a tilted head) is written as the cube
+  moved along the axis by that slide, then rotated: exact, and the move is named in the
+  `group_rotation_baked` detail. Group rotations that cancel out leave only the move. Group rotation
+  is dropped (`group_rotation_dropped`) only if Euler angles cannot reproduce the merged rotation.
 - Dropped and reported: meshes (`mesh_dropped`), other element types (`element_dropped`), `stretch`;
   warned: cubes outside -16..32 (`element_out_of_bounds`), faces written as `#missing`
   (`face_without_texture`), unreadable textures (`texture_missing`).

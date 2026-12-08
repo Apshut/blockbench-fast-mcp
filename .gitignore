@@ -3,6 +3,8 @@ dist/
 coverage/
 .bbmcp/
 *.tsbuildinfo
+packages/headless/bundle/
+packages/headless/LICENSE
 .DS_Store
 Thumbs.db
 *.log

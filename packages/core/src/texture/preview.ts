@@ -1,7 +1,7 @@
 /** Texture previews: nearest-neighbor upscale on a checker background, optional UV overlay. */
 import type { BbCube, BbFaceTexture, BbMesh, FaceName } from '../bbmodel/types.js';
 import { BbmcpError } from '../contract/errors.js';
-import type { ModelDoc } from '../doc/model-doc.js';
+import type { ModelDoc, TextureInfo } from '../doc/model-doc.js';
 import {
   blit,
   createImage,
@@ -14,8 +14,10 @@ import {
   type Image,
   type RGBA,
   type TextureImageOptions,
+  type TextureImageResult,
 } from '../image/index.js';
 import { drawText, measureText } from '../render/index.js';
+import { missingChecker } from '../render/scene.js';
 import { textureFrameCount } from './frames.js';
 
 const DEFAULT_MAX_EDGE = 512;
@@ -49,24 +51,50 @@ interface UvShape {
  * their unfolded layout; meshes: their face polygons).
  * @throws BbmcpError NOT_FOUND (unknown texture) | PARSE_ERROR (texture has no readable pixels)
  */
-export function texturePreview(
-  doc: ModelDoc,
-  textureUuid: string,
-  opts: {
-    maxEdge?: number;
-    uvOverlay?: boolean;
-    textures?: TextureImageOptions;
-    /** Shrink textures larger than maxEdge (nearest). */
-    downscale?: boolean;
-    /** Top-left area (output px) kept free of overlay labels: a sheet caption is drawn there. */
-    reserve?: { width: number; height: number };
-  } = {},
-): Image {
+export function texturePreview(doc: ModelDoc, textureUuid: string, opts: PreviewOptions = {}): Image {
+  return previewOf(doc, textureUuid, opts, false).image;
+}
+
+/** Options of {@link texturePreview}. */
+export interface PreviewOptions {
+  maxEdge?: number;
+  uvOverlay?: boolean;
+  textures?: TextureImageOptions;
+  /**
+   * Decodes the texture instead of `textures` doing it: a render call passes its shared decoder, so
+   * the tile counts against the call's decode budget and a picture is decoded once.
+   */
+  decode?: (info: TextureInfo) => TextureImageResult;
+  /** Shrink textures larger than maxEdge (nearest). */
+  downscale?: boolean;
+  /** Top-left area (output px) kept free of overlay labels: a sheet caption is drawn there. */
+  reserve?: { width: number; height: number };
+}
+
+/** Why a UV tile was drawn without the texture's pixels. */
+export interface UvTileNote {
+  /** Texture name. */
+  name: string;
+  reason: 'missing' | 'budget' | 'invalid';
+  message: string;
+}
+
+function previewOf(doc: ModelDoc, textureUuid: string, opts: PreviewOptions, placeholder: boolean): { image: Image; note?: UvTileNote } {
   const info = doc.texture(textureUuid);
   if (!info) throw new BbmcpError('NOT_FOUND', `No texture with uuid ${textureUuid}.`);
-  const decoded = decodeTextureImage(info.data, opts.textures);
-  if (!decoded.image) throw new BbmcpError('PARSE_ERROR', `Texture "${info.name}" cannot be previewed: ${decoded.message}`);
-  const src = decoded.image;
+  const decoded = opts.decode ? opts.decode(info) : decodeTextureImage(info.data, opts.textures);
+  let note: UvTileNote | undefined;
+  let src: Image;
+  if (decoded.image) {
+    src = decoded.image;
+  } else if (placeholder) {
+    // No pixels: the missing-texture checker the 3D views use, at the size of the texture's UV space.
+    const side = (n: number) => (Number.isFinite(n) && n > 0 ? n : 16);
+    src = missingChecker(side(info.uvWidth), side(info.uvHeight));
+    note = { name: info.name, reason: decoded.reason === 'budget' ? 'budget' : decoded.reason === 'missing' ? 'missing' : 'invalid', message: decoded.message };
+  } else {
+    throw new BbmcpError('PARSE_ERROR', `Texture "${info.name}" cannot be previewed: ${decoded.message}`);
+  }
   const maxEdge = opts.maxEdge ?? DEFAULT_MAX_EDGE;
   const longEdge = Math.max(src.width, src.height);
   const scaled =
@@ -88,10 +116,23 @@ export function texturePreview(
     const reserved: Box[] = opts.reserve ? [{ x0: 0, y0: 0, x1: opts.reserve.width - 1, y1: opts.reserve.height - 1 }] : [];
     const uvW = doc.perTextureUvSize ? info.uvWidth : doc.resolution.width;
     const uvH = doc.perTextureUvSize ? info.uvHeight : doc.resolution.height;
-    const frames = textureFrameCount(doc.format, src.width, src.height, uvW, uvH);
+    const frames = note ? 1 : textureFrameCount(doc.format, src.width, src.height, uvW, uvH);
     drawOverlay(out, uvShapes(doc, textureUuid), out.width / info.uvWidth, out.height / frames / info.uvHeight, reserved);
   }
-  return out;
+  return note ? { image: out, note } : { image: out };
+}
+
+type UvTileOptions = Pick<PreviewOptions, 'textures' | 'decode' | 'reserve'>;
+
+function uvTileOptions(size: number, opts: UvTileOptions): PreviewOptions {
+  return {
+    maxEdge: size,
+    uvOverlay: true,
+    downscale: true,
+    ...(opts.textures ? { textures: opts.textures } : {}),
+    ...(opts.decode ? { decode: opts.decode } : {}),
+    ...(opts.reserve ? { reserve: opts.reserve } : {}),
+  };
 }
 
 /**
@@ -99,19 +140,18 @@ export function texturePreview(
  * `uvOverlay: true`, with the long edge at most `size` px (not padded to a square).
  * @throws BbmcpError NOT_FOUND | PARSE_ERROR
  */
-export function renderUvOverlay(
-  doc: ModelDoc,
-  textureUuid: string,
-  size: number,
-  opts: { textures?: TextureImageOptions; /** See {@link texturePreview}: the sheet caption's area. */ reserve?: { width: number; height: number } } = {},
-): Image {
-  return texturePreview(doc, textureUuid, {
-    maxEdge: size,
-    uvOverlay: true,
-    downscale: true,
-    ...(opts.textures ? { textures: opts.textures } : {}),
-    ...(opts.reserve ? { reserve: opts.reserve } : {}),
-  });
+export function renderUvOverlay(doc: ModelDoc, textureUuid: string, size: number, opts: UvTileOptions = {}): Image {
+  return previewOf(doc, textureUuid, uvTileOptions(size, opts), false).image;
+}
+
+/**
+ * The same tile, degrading when the texture has no pixels (file missing, past the call's decode
+ * budget, invalid): the face outlines are drawn over the missing-texture checker, at the size of
+ * the texture's UV space, and `note` says which texture and why.
+ * @throws BbmcpError NOT_FOUND (unknown texture)
+ */
+export function renderUvTile(doc: ModelDoc, textureUuid: string, size: number, opts: UvTileOptions = {}): { image: Image; note?: UvTileNote } {
+  return previewOf(doc, textureUuid, uvTileOptions(size, opts), true);
 }
 
 // ---------------------------------------------------------------------------------------------

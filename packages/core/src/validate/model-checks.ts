@@ -3,9 +3,11 @@
  * names, connectivity, symmetry, and the format rules about groups and textures.
  */
 import { FACE_NAMES, type BbCube, type BbGroup, type BbMesh, type FaceName, type Vec3 } from '../bbmodel/types.js';
+import { animatorKeyframes, loadAnimation, rawAnimations, resolveElementKey, usesLegacyKeyframes } from '../convert/animation-data.js';
+import { isRecord } from '../convert/shared.js';
 import type { ModelDoc, NodeInfo } from '../doc/model-doc.js';
 import { round4 } from '../doc/math.js';
-import { cubeSize, faceDims, faceRef, visibleFaces } from './element-checks.js';
+import { cubeSize, faceDims, faceOpaque, faceRef, visibleFaces } from './element-checks.js';
 import type { Reporter } from './report.js';
 
 type Op = Record<string, unknown>;
@@ -207,6 +209,141 @@ function zFightFix(doc: ModelDoc, small: ZCube | undefined, faces: readonly Face
   return [{ op: 'update', target, ...(move.some((v) => v !== 0) ? { move } : {}), grow }];
 }
 
+// ------------------------------------------------------------------ hidden elements
+
+/** Nodes that a stored animation moves: bones and elements with keyframes (as animation-checks resolves them). */
+function animatedNodes(doc: ModelDoc): Set<string> {
+  const out = new Set<string>();
+  const raws = rawAnimations(doc);
+  if (!raws.length) return out;
+  const legacy = usesLegacyKeyframes(doc);
+  raws.forEach((raw, index) => {
+    if (!isRecord(raw)) return;
+    for (const a of loadAnimation(doc, raw, index, legacy).animators) {
+      if (!animatorKeyframes(a).length) continue;
+      const anchor = a.type === 'bone' ? a.group : a.type === 'effect' ? undefined : resolveElementKey(doc, a.key, a.type);
+      if (anchor) out.add(anchor);
+    }
+  });
+  return out;
+}
+
+interface WorldBox {
+  uuid: string;
+  lo: Vec3;
+  hi: Vec3;
+  cube: boolean;
+}
+
+/** World-space bounding box of an element's points (inflate included), or null without points. */
+function worldBox(doc: ModelDoc, uuid: string, cube: boolean): WorldBox | null {
+  const pts = doc.worldPoints(uuid);
+  if (!pts.length) return null;
+  const lo: Vec3 = [Infinity, Infinity, Infinity];
+  const hi: Vec3 = [-Infinity, -Infinity, -Infinity];
+  for (const p of pts) {
+    for (let i = 0; i < 3; i++) {
+      if (p[i]! < lo[i]!) lo[i] = p[i]!;
+      if (p[i]! > hi[i]!) hi[i] = p[i]!;
+    }
+  }
+  return { uuid, lo, hi, cube };
+}
+
+/**
+ * `e` lies strictly within `o`. An element flush with one of o's sides is not hidden: its face on
+ * that plane z-fights with o's (lint.z_fighting reports it), and so does an exact duplicate.
+ */
+const insideBox = (e: WorldBox, o: WorldBox): boolean =>
+  e.lo.every((v, i) => v > o.lo[i]! + FLOAT_TOL) && e.hi.every((v, i) => v < o.hi[i]! - FLOAT_TOL);
+
+/**
+ * lint.hidden_element: an element (cube or mesh) whose every point lies strictly inside an
+ * axis-aligned cube with six drawn, fully opaque faces can never be seen. Only provable cases are
+ * reported: the occluder must be unrotated in world space and every face must be opaque (see
+ * {@link faceOpaque}). When the occluder hides that one element, the suggested op deletes it (the
+ * render does not change); when it hides several, the occluder itself may be the leftover (the
+ * java_block template's full cube "block", the audit's README trap), so no op is suggested and the
+ * message names both fixes. With `targets`, only hidden elements among them are reported.
+ */
+export function checkHiddenElements(r: Reporter, targets: ReadonlySet<string> | null): void {
+  if (!r.enabled('lint.hidden_element')) return;
+  const doc = r.doc;
+  // Left out in both roles, since the rest pose does not tell where they show: elements under a
+  // hidden node (the renderer skips the whole subtree), elements that an animation moves (through
+  // their own or an ancestor's keyframes: a tongue or claws hidden at rest), and rotated Java cubes
+  // with `rescale` (the game scales them, worldPoints does not).
+  const animated = animatedNodes(doc);
+  const leftOut = (uuid: string, data: { export?: unknown; rescale?: unknown; rotation?: unknown }): boolean =>
+    data.export === false ||
+    (data.rescale === true && Array.isArray(data.rotation) && data.rotation.some((v) => typeof v === 'number' && Math.abs(v) > 1e-9)) ||
+    [uuid, ...doc.ancestors(uuid)].some((u) => doc.getNode(u).data.visibility === false || animated.has(u));
+  const boxes: WorldBox[] = [];
+  for (const n of doc.elements()) {
+    if (n.kind !== 'cube' && n.kind !== 'mesh') continue;
+    if (leftOut(n.uuid, n.data as { export?: unknown; rescale?: unknown; rotation?: unknown })) continue;
+    const b = worldBox(doc, n.uuid, n.kind === 'cube');
+    if (b) boxes.push(b);
+  }
+  // Possible occluders: cubes with volume, by min x so a scan can stop at the first one past the element.
+  const candidates = boxes.filter((b) => b.cube && b.hi.every((v, i) => v - b.lo[i]! > FLOAT_TOL)).sort((a, b) => a.lo[0] - b.lo[0]);
+  if (!candidates.length) return;
+  const opaque = new Map<string, boolean>();
+  const occludes = (o: WorldBox): boolean => {
+    let v = opaque.get(o.uuid);
+    if (v === undefined) {
+      const faces = visibleFaces(doc.getNode(o.uuid).data as BbCube);
+      v = faces.length === 6 && isIdentityRotation(doc, o.uuid) && faces.every(([, f]) => faceOpaque(r, f));
+      opaque.set(o.uuid, v);
+    }
+    return v;
+  };
+  const hides = (o: WorldBox, e: WorldBox): boolean => o.uuid !== e.uuid && insideBox(e, o) && occludes(o);
+  const volume = (b: WorldBox) => (b.hi[0] - b.lo[0]) * (b.hi[1] - b.lo[1]) * (b.hi[2] - b.lo[2]);
+
+  const hiddenBy = new Map<string, WorldBox>();
+  for (const e of boxes) {
+    if (targets && !targets.has(e.uuid)) continue;
+    let best: WorldBox | undefined;
+    for (const o of candidates) {
+      if (o.lo[0] >= e.lo[0] - FLOAT_TOL) break;
+      if (hides(o, e) && (!best || volume(o) < volume(best))) best = o;
+    }
+    if (best) hiddenBy.set(e.uuid, best);
+  }
+  if (!hiddenBy.size) return;
+  const counted = new Map<string, number>();
+  const hiddenCount = (o: WorldBox): number => {
+    let n = counted.get(o.uuid);
+    if (n === undefined) {
+      n = 0;
+      for (const e of boxes) if (hides(o, e)) n++;
+      counted.set(o.uuid, n);
+    }
+    return n;
+  };
+  for (const [uuid, o] of hiddenBy) {
+    const path = doc.getNode(uuid).path;
+    const by = doc.getNode(o.uuid).path;
+    const n = hiddenCount(o);
+    if (n === 1) {
+      r.node(
+        'lint.hidden_element',
+        uuid,
+        `"${path}" lies entirely inside "${by}", a cube with six opaque faces, so it can never be seen. Delete it (the render does not change) or move it out; if "${by}" is the leftover, delete that cube instead.`,
+        { other: o.uuid, ops: [{ op: 'delete', target: doc.shortId(uuid) }] },
+      );
+    } else {
+      r.node(
+        'lint.hidden_element',
+        uuid,
+        `"${path}" is one of ${n} elements inside "${by}", a cube with six opaque faces: none of them can be seen. If "${by}" is a leftover (such as the java_block template's full cube "block"), delete it; otherwise delete or move the hidden elements.`,
+        { other: o.uuid },
+      );
+    }
+  }
+}
+
 // ------------------------------------------------------------------ textures
 
 /** Counts how many faces use each texture (by uuid). */
@@ -249,6 +386,24 @@ export function checkTextures(r: Reporter): void {
       r.texture('java.particle_texture', r.textures[0]!.uuid, 'No texture is marked as particle texture; break particles use the missing texture. Enable "particle" on one texture.', {
         textureOps: [{ op: 'set', texture: r.textures[0]!.id, particle: true }],
       });
+    }
+    // The export writes `<namespace>:<folder>/<name>`, dropping an empty or "minecraft" namespace
+    // (convert/java.ts javaTextureLink). With neither, the bare name resolves to
+    // minecraft:textures/<name>.png, which neither the game nor a pack provides. No op: only the
+    // owner knows the pack or mod namespace.
+    const used = textureUsage(r);
+    const folderOf = r.set === 'java_item' ? 'item' : 'block';
+    for (const t of r.textures) {
+      if (!used.has(t.uuid) && t.data.particle !== true) continue;
+      const ns = typeof t.data.namespace === 'string' ? t.data.namespace : '';
+      const folder = typeof t.data.folder === 'string' ? t.data.folder.replace(/[\\/]+$/, '') : '';
+      if ((ns && ns !== 'minecraft') || folder) continue;
+      const name = t.name.split(/[\\/]/).pop()!.replace(/\.\w{2,8}$/, '');
+      r.texture(
+        'java.texture_namespace',
+        t.uuid,
+        `Texture "${t.name}" is exported as "${name}", which Minecraft reads as "minecraft:${name}" (textures/${name}.png): no pack ships that file, so the game shows the missing texture. In a resource pack or mod, set its location: texture_edit {op: "set", texture: "${t.name}", namespace: "<your namespace>", folder: "${folderOf}"} gives "<your namespace>:${folderOf}/${name}".`,
+      );
     }
   }
   if (r.set === 'bedrock_entity') {

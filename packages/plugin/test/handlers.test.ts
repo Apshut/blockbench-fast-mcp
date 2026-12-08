@@ -138,6 +138,12 @@ describe('desktop images', () => {
     expect(res.content[1]).toMatchObject({ type: 'image', mimeType: 'image/png' });
   });
 
+  it('a png export needs a .png out (it cannot write image bytes over a model file)', async () => {
+    const host = new DesktopHost({ bb: world.bb, path: path.win32, windows: true, config: () => ({ ...config, exportFolder: 'C:\exports' }), files: () => { throw new Error('no fs'); } });
+    const h = createDesktopHandlers(host);
+    await expect(h.model_convert!({ action: 'export', format: 'png', out: 'copy.bbmodel', overwrite: true, inline: false }, {})).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+  });
+
   it('model_edit images name their renderer; a dry run is drawn by the software renderer', async () => {
     const stub = webglStub();
     const host = new DesktopHost({ bb: world.bb, path: path.win32, windows: true, config: () => config, files: () => { throw new Error('no fs'); } });

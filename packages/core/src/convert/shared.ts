@@ -64,14 +64,21 @@ export function pivotOfRotation(m: Affine['m'], t: Vec3, near: Vec3): Vec3 | nul
   if (!o) return null;
   const residual = [0, 1, 2].map((r) => a[r * 3]! * o[0] + a[r * 3 + 1]! * o[1] + a[r * 3 + 2]! * o[2] - t[r]!);
   if (residual.some((v) => Math.abs(v) > 1e-4)) return null;
-  // Axis direction = the vector that I - M maps to zero: cross product of two independent rows.
+  const u = rotationAxis(m);
+  if (!u) return o;
+  const s = (near[0] - o[0]) * u[0] + (near[1] - o[1]) * u[1] + (near[2] - o[2]) * u[2];
+  return [o[0] + u[0] * s, o[1] + u[1] * s, o[2] + u[2] * s];
+}
+
+/** Unit axis of the rotation matrix `m`, or null when `m` is (numerically) the identity. */
+export function rotationAxis(m: Affine['m']): Vec3 | null {
+  // The axis is the direction I - M maps to zero: the cross product of two independent rows.
+  const a = [1 - m[0], -m[1], -m[2], -m[3], 1 - m[4], -m[5], -m[6], -m[7], 1 - m[8]];
   const rows = [[0, 1], [1, 2], [2, 0]].map(([p, q]) => cross(a.slice(p! * 3, p! * 3 + 3) as Vec3, a.slice(q! * 3, q! * 3 + 3) as Vec3));
   const axis = rows.sort((x, y) => norm(y) - norm(x))[0]!;
   const len = norm(axis);
-  if (len < 1e-9) return o;
-  const u: Vec3 = [axis[0] / len, axis[1] / len, axis[2] / len];
-  const s = (near[0] - o[0]) * u[0] + (near[1] - o[1]) * u[1] + (near[2] - o[2]) * u[2];
-  return [o[0] + u[0] * s, o[1] + u[1] * s, o[2] + u[2] * s];
+  if (len < 1e-9) return null;
+  return [axis[0] / len, axis[1] / len, axis[2] / len];
 }
 
 function cross(a: Vec3, b: Vec3): Vec3 {
@@ -86,7 +93,13 @@ export interface BakedRotation {
   origin: Vec3;
   /** Group rotations were merged into the element rotation. */
   baked: boolean;
-  /** False when the combined motion is not a rotation around a point; the element rotation alone is returned. */
+  /**
+   * Translation (px) to add to the element's from/to before applying `rotation` around `origin`.
+   * Set when the merged motion also slides along its own axis (a screw motion: a tilted ear on a
+   * tilted head), which no rotation around a point reproduces alone.
+   */
+  offset?: Vec3;
+  /** False when Euler angles cannot reproduce the merged rotation; the element rotation alone is returned. */
   ok: boolean;
   /** The format has no bone rig (java_block): ancestor group rotations are ignored, as in Blockbench. */
   ignored?: boolean;
@@ -113,13 +126,28 @@ export function bakeGroupRotations(doc: ModelDoc, uuid: string): BakedRotation {
     return { rotation: g.rotation, origin: g.origin, baked: true, ok: true };
   }
   const t = doc.worldTransform(uuid);
-  const pivot = pivotOfRotation(t.m, t.t, ownOrigin);
-  if (!pivot) return { rotation: own, origin: ownOrigin, baked: false, ok: false };
+  const dropped: BakedRotation = { rotation: own, origin: ownOrigin, baked: false, ok: false };
   const rotation = matrixToEuler(t.m).map(round4) as Vec3;
   // Verify the merged rotation reproduces the world matrix (Euler extraction is exact, this guards gimbal cases).
   const back = eulerToMatrix(rotation);
-  if (back.some((v, i) => Math.abs(v - t.m[i]!) > 1e-3)) return { rotation: own, origin: ownOrigin, baked: false, ok: false };
-  return { rotation, origin: pivot.map(round4) as Vec3, baked: true, ok: true };
+  if (back.some((v, i) => Math.abs(v - t.m[i]!) > 1e-3)) return dropped;
+  const pivot = pivotOfRotation(t.m, t.t, ownOrigin);
+  if (pivot) return { rotation, origin: pivot.map(round4) as Vec3, baked: true, ok: true };
+  // p -> M p + t has a translation along the rotation axis u (a screw motion). Moving the element by
+  // s = (t . u) u first leaves t - s, which lies across the axis, so a pivot c with (I - M) c = t - s
+  // exists, and M (p + s - c) + c = M p + t, since M s = s. s is the shortest such move.
+  const u = rotationAxis(t.m);
+  if (!u) {
+    // The group rotations cancel out (M = I): only a translation is left.
+    const offset = t.t.map(round4) as Vec3;
+    return { rotation: [0, 0, 0], origin: ownOrigin.map((v, i) => round4(v + offset[i]!)) as Vec3, baked: true, offset, ok: true };
+  }
+  const along = t.t[0] * u[0] + t.t[1] * u[1] + t.t[2] * u[2];
+  const s: Vec3 = [u[0] * along, u[1] * along, u[2] * along];
+  const near: Vec3 = [ownOrigin[0] + s[0], ownOrigin[1] + s[1], ownOrigin[2] + s[2]];
+  const screwPivot = pivotOfRotation(t.m, [t.t[0] - s[0], t.t[1] - s[1], t.t[2] - s[2]], near);
+  if (!screwPivot) return dropped;
+  return { rotation, origin: screwPivot.map(round4) as Vec3, baked: true, offset: s, ok: true };
 }
 
 /** Last path segment without a file extension, e.g. "textures/block/stone.png" -> "stone". */

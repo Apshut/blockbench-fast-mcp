@@ -32,6 +32,11 @@ jobs:
         run: npm run test:perf
         continue-on-error: true
       - run: npm run build
+      # The committed Claude Code plugin bundle must equal a fresh build; one OS is enough (the
+      # output does not depend on the OS, esbuild runs from the repo root).
+      - name: Committed plugin bundle is up to date
+        if: matrix.os == 'ubuntu-latest'
+        run: npm run check:bundle
       - name: Upload plugin bundle
         uses: actions/upload-artifact@v4
         with:

@@ -48,6 +48,25 @@ Not published yet (no npm package, no plugin release URL).
   `model_render`'s structured result).
 - Integration tests over real stdio for two roots (create, edit, list, history, exports, cross-root
   reads, escapes) and for the animation round trip through `model_convert`.
+- **Audit improvements.**
+  - New lint `lint.hidden_element` (warning, also at edit time): an element strictly inside an
+    unrotated cube whose six faces are opaque can never be seen. When that cube hides only it, the
+    suggested op deletes it (the render does not change); when it hides several, the message says
+    to delete the cube if it is a leftover, such as the java_block template's "block" (the trap the
+    README example fell into). See D-IMP-HIDDEN-ELEMENT.
+  - New rule `java.texture_namespace` (info): a used texture with neither namespace nor folder is
+    exported as a bare name ("lantern"), which Minecraft reads as `minecraft:lantern`, a file no
+    pack ships; the message gives the `texture_edit set` call that fixes it.
+  - `model_history list` works for a deleted model: it lists the snapshots (no `revision`, a
+    `note`), and `revert` writes the file back. The history index records the model path, and at
+    start the headless server (not `--read-only`) removes the history of models missing for more
+    than 30 days, counted from the first start that found them gone; folders written before this
+    version are left alone.
+  - Packaging: `npm pack` in `packages/headless` gives a self-contained tarball (one bundled file,
+    no dependencies, `engines`, `repository`, LICENSE, no `.tsbuildinfo`); `@bbmcp/core` is
+    private. CI checks that the committed plugin bundle equals a fresh build and answers
+    `initialize` through `launch.mjs` (`npm run check:bundle`), and a test pins one version across
+    the manifests, the constants and the bundle.
 
 ### Changed
 - Eleven tools: `animation_edit` comes after `texture_edit` (it is not always loaded).
@@ -215,6 +234,22 @@ Not published yet (no npm package, no plugin release URL).
   outline box (or, for an element name next to its faces, clear of every outline), never touch each
   other, and are drawn after all outlines. In a render
   sheet, the corner under the "uv" caption takes no label.
+- **Audit improvements (fixes).**
+  - Java export of rotations that combine into a screw motion (a tilted ear on a tilted head: the
+    combined motion also slides along its axis) no longer drops the group rotation: the cube is
+    moved along the axis by that slide, then rotated, which is exact (the audit's creature ears
+    were 1.93 px off, now 0 in 1.21.11). See D-IMP-JAVA-SCREW.
+  - `model_render` with `uv` on a texture without readable pixels (file missing, over the decode
+    budget, invalid) draws the tile as outlines over the missing-texture checker and says why,
+    instead of failing with no image at all. The tile now shares the call's decode budget.
+  - A model larger than the history byte cap no longer erases its whole history on each save: its
+    snapshot is skipped and the older ones are kept.
+  - A png export (`model_convert format "png"`) requires an `out` ending in `.png`
+    (`out: "b.bbmodel", overwrite: true` replaced a model with PNG bytes).
+  - `lint.face_transparent` on an animated texture maps the face UV onto one frame, as Blockbench
+    and the game do, and reports the face only when it is transparent in every frame (it read the
+    UV over the whole strip). `lint.hidden_element` needs every frame opaque. See
+    D-IMP-FACE-TRANSPARENT-FRAMES.
 
 ### Checked in real Blockbench 5.2.4 (Windows, 2026-12-08)
 - Plugin reload and several windows (MANUAL_TEST.md 5), with builds tagged by version and read

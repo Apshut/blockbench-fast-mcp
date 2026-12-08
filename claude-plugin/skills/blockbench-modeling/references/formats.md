@@ -37,6 +37,10 @@ Textures and UV
 - `java.particle_texture` (info): no particle texture is marked (break particles use the missing
   texture). Its `suggested_texture_ops` (`texture_edit {op: "set", texture, particle: true}`) fix it.
   `set` also takes `namespace` and `folder`, so the export writes `"<namespace>:<folder>/<name>"`.
+- `java.texture_namespace` (info): a used texture has neither namespace nor folder, so the export
+  writes the bare name (`"lantern"`), which Minecraft reads as `minecraft:lantern`, a file no pack
+  ships. Set the pack or mod location: `texture_edit {op: "set", texture, namespace, folder: "block"}`
+  (`"item"` for items). No suggested op: only you know the namespace.
 - Faces with `texture: null` are not drawn in game. `cullface` hides a face when the neighboring
   block covers that side: set it on faces flush with the block boundary.
 - A taller-than-wide Java texture is read as an animation strip: keep textures square
@@ -110,12 +114,13 @@ keyframes on the same exported time), `lint.anim_non_finite` (error: NaN or Infi
 | Rule | Default severity | Meaning / fix |
 |---|---|---|
 | `lint.z_fighting` | warning | coplanar same-facing faces overlap; `other_id` is the partner, the suggested op moves or shrinks the smaller cube's coplanar side by 0.01 px (box UV: move or inflate, layout kept) |
+| `lint.hidden_element` | warning | an element lies strictly inside an unrotated cube with six opaque faces (`other_id`), so it never shows; when that cube hides only it, the suggested op deletes it (render unchanged); when it hides several, no op: delete the cube if it is a leftover (the java_block template's `block`), else the hidden elements |
 | `lint.zero_size` | warning (info when flat on one axis) | a cube without volume; flat planes are OK for cards (bails, grass) |
 | `lint.uv_inverted` | info | mirrored face UV (expected on mirrored per-face cubes) |
 | `lint.uv_degenerate` | warning | textured face with a zero-area UV; suggested `auto_uv per_face` |
 | `lint.uv_out_of_bounds` | warning | UV leaves the texture; suggested `set_uv` shift |
 | `lint.face_without_texture` | warning | visible face has no texture; suggested `assign_texture` |
-| `lint.face_transparent` | warning | every texel under a face's UV is transparent (the face is invisible): paint it |
+| `lint.face_transparent` | warning | every texel under a face's UV is transparent, in every frame of an animated texture (the face is invisible): paint it |
 | `lint.unused_texture` | warning | a texture no face uses; `suggested_texture_ops` deletes it |
 | `lint.texel_density` | info (warning beyond 2x) | element density far from the model median; suggested `auto_uv` at the median density |
 | `java.display_limits` | warning | display translation outside ±80 or scale above 4 (the game clamps them) |

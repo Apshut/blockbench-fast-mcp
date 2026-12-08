@@ -20,11 +20,12 @@ Exports: `RULES`, `RuleInfo`, `RuleSet`, `ValidateOptions`, `validateModel`, `li
 ## Rules (id, default severity)
 Java block/item: `java.element_bounds` (error), `java.rotation_axes` (error), `java.rotation_angle`
 (error), `java.mesh_not_supported` (error), `java.element_ignored` (warning), `java.group_rotation`
-(warning), `java.texture_ref` (error), `java.texture_id` (warning), `java.particle_texture` (info).
+(warning), `java.texture_ref` (error), `java.texture_id` (warning), `java.particle_texture` (info),
+`java.texture_namespace` (info).
 Bedrock entity: `bedrock.bone_name_unique` (error), `bedrock.root_elements`, `bedrock.pivot`,
 `bedrock.mesh_not_supported`, `bedrock.box_uv_size`, `bedrock.texture_size` (warnings, the last is
 info for an integer multiple), `bedrock.uv_bounds` (error). Lints (every set): `lint.z_fighting`,
-`lint.zero_size` (info when flat on one axis), `lint.uv_inverted` (info), `lint.uv_degenerate`,
+`lint.hidden_element`, `lint.zero_size` (info when flat on one axis), `lint.uv_inverted` (info), `lint.uv_degenerate`,
 `lint.uv_out_of_bounds`, `lint.face_without_texture`, `lint.unused_texture`, `lint.texel_density`
 (info, warning beyond 2x), `lint.duplicate_name`, `lint.floating`, `lint.missing_symmetry`.
 Animation lints (every set): `lint.anim_empty`, `lint.anim_target_missing`, `lint.anim_keyframe_time`,
@@ -52,7 +53,23 @@ exist in Java models.
   for 200 touched nodes on the 2000-element model).
 - **Z-fighting** only compares axis-aligned cubes (no own or inherited rotation) with visible,
   same-facing faces on the same plane (1/1000 px) and positive overlap; opposite faces touching are
-  fine. No suggested op (the right fix depends on the artist's intent).
+  fine. Its suggested op is described under "Suggested ops" below.
+- **Hidden elements** (`lint.hidden_element`): an element (cube or mesh) whose world points all lie
+  strictly inside a cube (1/1000 px) that is unrotated in world space and has six drawn faces, each
+  fully opaque: an unassigned face is a solid colour; a textured face needs every texel under its UV
+  at alpha 255 in every animation frame, read like `lint.face_transparent` (embedded pixels
+  within the decode budget; otherwise the cube is not counted as an occluder). Single-texture
+  formats read the default texture, as the renderer does. Elements under a hidden node, not
+  exported, moved by a stored animation (own or ancestor keyframes) or rotated with Java `rescale`
+  are left out in both roles. Flush elements and exact duplicates are left to `lint.z_fighting`.
+  The smallest occluder is named (`other_id`). A `delete` of the hidden element is suggested only
+  when that occluder hides nothing else (the render does not change); when it hides several, the
+  occluder may itself be the leftover (the java_block template's cube "block"), so the message names
+  both fixes and no op is given. `lintNodes` reports touched elements that are hidden.
+- **Texture locations** (`java.texture_namespace`, info): a texture used by a face (or marked
+  particle) with neither a namespace (other than "minecraft") nor a folder exports as a bare name,
+  which Minecraft resolves to `minecraft:textures/<name>.png`. The message gives the
+  `texture_edit set` call; no op, since only the owner knows the namespace.
 - **Suggested ops** are produced only when unambiguous and are all valid `ModelOp`s (tested against
   the contract schema): clamp bounds (`update set from/to`), snap angle (`update set rotation`),
   `rename` for duplicates, `delete` for line/point cubes, `assign_texture` for unassigned faces,

@@ -17,29 +17,15 @@
 import { existsSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { bundleOptions, cliEntry } from './bundle-options.mjs';
 
-const here = (p) => fileURLToPath(new URL(p, import.meta.url));
-const entry = here('../../packages/headless/dist/cli.js');
-const outfile = here('../server/blockbench-mcp-headless.mjs');
+const outfile = fileURLToPath(new URL('../server/blockbench-mcp-headless.mjs', import.meta.url));
 
-if (!existsSync(entry)) {
-  console.error(`Missing ${entry}. Run "npm run build" at the repository root first.`);
+if (!existsSync(cliEntry)) {
+  console.error(`Missing ${cliEntry}. Run "npm run build" at the repository root first.`);
   process.exit(2);
 }
 
-await build({
-  entryPoints: [entry],
-  outfile,
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
-  target: 'node22',
-  // CommonJS dependencies (pngjs) call require() on Node built-ins; give the ESM bundle a require.
-  banner: {
-    js: "import { createRequire as __bbmcpCreateRequire } from 'node:module'; const require = __bbmcpCreateRequire(import.meta.url);",
-  },
-  legalComments: 'eof',
-  logLevel: 'info',
-});
+await build(bundleOptions(outfile));
 
 console.log(`Wrote ${outfile} (${Math.round(statSync(outfile).size / 1024)} KiB).`);

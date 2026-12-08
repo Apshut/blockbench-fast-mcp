@@ -6,6 +6,7 @@ import { FACE_NAMES, type BbCube, type BbCubeFace, type BbMesh, type FaceName, t
 import type { ModelDoc, NodeInfo, TextureInfo } from '../doc/model-doc.js';
 import { round4 } from '../doc/math.js';
 import type { Image } from '../image/image.js';
+import { textureFrameCount } from '../texture/frames.js';
 import { describeJavaRotation } from './java-version.js';
 import type { Reporter } from './report.js';
 
@@ -381,21 +382,79 @@ function textureImageOf(r: Reporter, tex: TextureInfo): Image | null {
   return decoded.image;
 }
 
-/** True when every texel of the UV rectangle (in UV space uvW x uvH) is fully transparent. */
-function rectTransparent(img: Image, uv: readonly number[], uvW: number, uvH: number): boolean {
-  const sx = img.width / uvW, sy = img.height / uvH;
-  const x0 = Math.max(0, Math.floor(Math.min(uv[0]!, uv[2]!) * sx + 1e-6));
-  const x1 = Math.min(img.width, Math.ceil(Math.max(uv[0]!, uv[2]!) * sx - 1e-6));
-  const y0 = Math.max(0, Math.floor(Math.min(uv[1]!, uv[3]!) * sy + 1e-6));
-  const y1 = Math.min(img.height, Math.ceil(Math.max(uv[1]!, uv[3]!) * sy - 1e-6));
-  if (x1 <= x0 || y1 <= y0) return false; // degenerate or outside: other lints report it
-  for (let y = y0; y < y1; y++) {
-    for (let x = x0; x < x1; x++) if (img.data[(y * img.width + x) * 4 + 3]! > 0) return false;
+/**
+ * Animation frames of a texture image, stacked vertically: Blockbench `Texture.frameCount`, as
+ * texture/preview.ts and the renderer count them (1 for a still texture).
+ */
+function framesOf(doc: ModelDoc, tex: TextureInfo, img: Image): number {
+  return textureFrameCount(
+    doc.format,
+    img.width,
+    img.height,
+    doc.perTextureUvSize ? tex.uvWidth : doc.resolution.width,
+    doc.perTextureUvSize ? tex.uvHeight : doc.resolution.height,
+  );
+}
+
+/** Pixel rectangle of a UV rectangle (UV space uvW x uvH) within ONE frame, unclamped. */
+interface FrameRect {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+  /** Height of one frame in pixels. */
+  frameHeight: number;
+}
+
+/** The UV space maps onto one frame of the strip (Blockbench, the renderer and the game all do). */
+function frameRect(img: Image, uv: readonly number[], uvW: number, uvH: number, frames: number): FrameRect {
+  const frameHeight = Math.floor(img.height / frames);
+  const sx = img.width / uvW, sy = frameHeight / uvH;
+  return {
+    x0: Math.floor(Math.min(uv[0]!, uv[2]!) * sx + 1e-6),
+    x1: Math.ceil(Math.max(uv[0]!, uv[2]!) * sx - 1e-6),
+    y0: Math.floor(Math.min(uv[1]!, uv[3]!) * sy + 1e-6),
+    y1: Math.ceil(Math.max(uv[1]!, uv[3]!) * sy - 1e-6),
+    frameHeight,
+  };
+}
+
+/** Whether `test` holds for the alpha of every texel of `rect` in every one of the `frames` frames. */
+function alphaInEveryFrame(img: Image, rect: FrameRect, frames: number, test: (alpha: number) => boolean): boolean {
+  for (let k = 0; k < frames; k++) {
+    const top = k * rect.frameHeight;
+    for (let y = rect.y0; y < rect.y1; y++) {
+      for (let x = rect.x0; x < rect.x1; x++) if (!test(img.data[((top + y) * img.width + x) * 4 + 3]!)) return false;
+    }
   }
   return true;
 }
 
-/** lint.face_transparent: faces whose whole UV rectangle is transparent render invisible (agent-UX F2). */
+/**
+ * True when every texel of the UV rectangle is fully transparent in every animation frame (the game
+ * plays them all), the part outside the image ignored; false when nothing of it is inside.
+ */
+function rectTransparent(img: Image, uv: readonly number[], uvW: number, uvH: number, frames: number): boolean {
+  const r = frameRect(img, uv, uvW, uvH, frames);
+  const rect = { ...r, x0: Math.max(0, r.x0), x1: Math.min(img.width, r.x1), y0: Math.max(0, r.y0), y1: Math.min(r.frameHeight, r.y1) };
+  if (rect.x1 <= rect.x0 || rect.y1 <= rect.y0) return false; // degenerate or outside: other lints report it
+  return alphaInEveryFrame(img, rect, frames, (a) => a === 0);
+}
+
+/**
+ * True when every texel of the UV rectangle is fully opaque in every animation frame; false when the
+ * rectangle has no area or leaves the frame.
+ */
+function rectOpaque(img: Image, uv: readonly number[], uvW: number, uvH: number, frames: number): boolean {
+  const rect = frameRect(img, uv, uvW, uvH, frames);
+  if (rect.x0 < 0 || rect.y0 < 0 || rect.x1 > img.width || rect.y1 > rect.frameHeight || rect.x1 <= rect.x0 || rect.y1 <= rect.y0) return false;
+  return alphaInEveryFrame(img, rect, frames, (a) => a === 255);
+}
+
+/**
+ * lint.face_transparent: faces whose whole UV rectangle is transparent (in every frame of an
+ * animated texture) render invisible (agent-UX F2).
+ */
 function checkTransparentFaces(r: Reporter, n: NodeInfo, c: BbCube): void {
   if (!r.enabled('lint.face_transparent') || !r.inScope(n.uuid)) return;
   const clear: FaceName[] = [];
@@ -405,11 +464,41 @@ function checkTransparentFaces(r: Reporter, n: NodeInfo, c: BbCube): void {
     if (ref.kind !== 'ok' || !Array.isArray(f.uv)) continue;
     visible++;
     const img = textureImageOf(r, ref.tex);
-    if (img && rectTransparent(img, f.uv, ref.tex.uvWidth, ref.tex.uvHeight)) clear.push(name);
+    if (img && rectTransparent(img, f.uv, ref.tex.uvWidth, ref.tex.uvHeight, framesOf(r.doc, ref.tex, img))) clear.push(name);
   }
   if (!clear.length) return;
   const all = clear.length === visible;
   r.node('lint.face_transparent', n.uuid, `Cube "${n.name}": ${all ? 'every face maps' : `faces ${clear.join(', ')} map`} onto fully transparent texels, so ${all ? 'the cube renders invisible' : 'they render invisible'}. Paint that texture area (texture_edit; model_render uv:true shows where).`);
+}
+
+/** Formats whose drawn faces all sample the default texture (as render/scene.ts; validate may not import render). */
+const SINGLE_TEXTURE_FORMATS = new Set(['bedrock', 'bedrock_old', 'skin', 'modded_entity']);
+
+/**
+ * Whether a drawn face is opaque everywhere, as the renderer draws it: single-texture formats sample
+ * the default texture (`use_as_default`, else the first) on every face; elsewhere a face without a
+ * texture is a solid colour (Blockbench's marker colour, Minecraft's missing texture) and a textured
+ * face is opaque when every texel under its UV rectangle is, in every frame of an animated texture
+ * (the game plays them all). False whenever it cannot be told: a
+ * dangling reference, a texture without readable pixels (external file, decode budget) or a UV
+ * rectangle that leaves the texture.
+ */
+export function faceOpaque(r: Reporter, f: BbCubeFace): boolean {
+  const doc = r.doc;
+  const single = SINGLE_TEXTURE_FORMATS.has(doc.format) && !(doc.format === 'bedrock' && doc.model['multi_file_ruleset']);
+  let tex: TextureInfo | undefined;
+  if (single) {
+    if (!r.textures.length) return true;
+    tex = r.textures.find((t) => t.data.use_as_default) ?? r.textures[0];
+  } else {
+    const ref = faceRef(r.textures, f);
+    if (ref.kind === 'unassigned') return true;
+    if (ref.kind !== 'ok') return false;
+    tex = ref.tex;
+  }
+  if (!tex || !Array.isArray(f.uv)) return false;
+  const img = textureImageOf(r, tex);
+  return !!img && rectOpaque(img, f.uv, tex.uvWidth, tex.uvHeight, framesOf(doc, tex, img));
 }
 
 function checkMeshFaces(r: Reporter, n: NodeInfo, m: BbMesh): void {

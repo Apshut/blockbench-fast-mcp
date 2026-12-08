@@ -91,8 +91,16 @@ export interface ModelStore {
    * (nested roots) is left to that root, so a file is listed once.
    */
   list(glob: string, limit: number, cursor?: string): Promise<{ files: Array<{ rel: string; bytes: number; modified: string }>; nextCursor?: string }>;
-  /** History snapshots of an existing model, newest first. */
+  /**
+   * History snapshots of a model, newest first. A model whose file was deleted still lists its
+   * snapshots (FILE_NOT_FOUND only when there are none).
+   */
   history(file: string, limit: number): Promise<HistoryEntry[]>;
+  /**
+   * Removes the history folders of models found missing for more than `maxAgeMs` (see
+   * HistoryStore.pruneOrphans); 0 and nothing touched when the guard is read-only. Best-effort.
+   */
+  pruneOrphanHistory(maxAgeMs: number): Promise<number>;
   /**
    * Restores a snapshot (the current content is snapshotted first, so a revert can be reverted).
    * @throws NOT_FOUND (unknown revision, candidates = recent revisions)
@@ -419,10 +427,25 @@ export function createModelStore(guard: PathGuard, opts: ModelStoreOptions = {})
     },
 
     async history(file, limit) {
-      const abs = await guard.resolveRead(file);
+      let abs: string;
+      let missing: BbmcpError | undefined;
+      try {
+        abs = await guard.resolveRead(file);
+      } catch (e) {
+        if (!(e instanceof BbmcpError) || e.code !== 'FILE_NOT_FOUND') throw e;
+        missing = e;
+        abs = await guard.resolveMissing(file);
+      }
       const at = historyOf(abs);
       const entries = await at.history.list(at.key);
+      if (missing && entries.length === 0) throw missing;
       return entries.slice(0, Math.max(0, Math.floor(limit)));
+    },
+
+    async pruneOrphanHistory(maxAgeMs) {
+      let n = 0;
+      for (const h of histories.values()) n += await h.pruneOrphans(maxAgeMs);
+      return n;
     },
 
     async snapshot(file, revision) {

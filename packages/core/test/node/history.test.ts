@@ -1,6 +1,8 @@
-import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { ModelDoc, type BbModel } from '../../src/index.js';
+import { createModelStore, createPathGuard } from '../../src/node/index.js';
 import { expectCode, linkDir } from './sandbox.js';
 import { allFiles, setup, variant } from './store-helpers.js';
 
@@ -141,5 +143,138 @@ describe('revert', () => {
     const out = await store.revert('m.bbmodel', variant(1).revision());
     expect(out.revertedFrom).toBe('none');
     expect((await store.load('m.bbmodel')).revision).toBe(variant(1).revision());
+  });
+});
+
+const DAY = 24 * 3600 * 1000;
+const stampOf = (ms: number): string => new Date(ms).toISOString().replace(/[-:]/g, '');
+
+/** The only history key folder of the sandbox. */
+const keyDirOf = (root: string): string => {
+  const base = join(root, '.bbmcp', 'history');
+  return join(base, readdirSync(base)[0]!);
+};
+
+/** Renames every snapshot of `dir` so that its stamp is `ageMs` old. */
+function ageSnapshots(dir: string, ageMs: number): void {
+  let i = 0;
+  for (const f of readdirSync(dir).filter((n) => n.endsWith('.bbmodel'))) {
+    const rev = /-([0-9a-f]+)\.bbmodel$/.exec(f)![1]!;
+    renameSync(join(dir, f), join(dir, `${stampOf(Date.now() - ageMs + i++)}-${rev}.bbmodel`));
+  }
+}
+
+describe('history: oversized snapshot (D-IMP-HISTORY-ORPHANS 11b)', () => {
+  it('writes nothing for a model larger than the byte cap and keeps the older snapshots', async () => {
+    const small = Buffer.byteLength(variant(0).serialize());
+    const { sb, store } = await setup({ historyMaxBytes: small + 200 });
+    const big = ModelDoc.fromModel({ ...variant(3).toJSON(), name: 'x'.repeat(small * 2) } as BbModel);
+    await store.save('m.bbmodel', variant(1));
+    await store.save('m.bbmodel', variant(2));
+    await store.save('m.bbmodel', big); // snapshots v2 (fits)
+    const before = await store.history('m.bbmodel', 9);
+    expect(before.map((e) => e.revision)).toEqual([variant(2).revision()]);
+    await store.save('m.bbmodel', variant(4)); // would snapshot the big model: skipped, v2 kept
+    await store.save('m.bbmodel', big); // snapshots v4 (fits): the big one is still never stored
+    expect((await store.history('m.bbmodel', 9)).map((e) => e.revision)).toEqual([variant(4).revision()]);
+    await store.save('m.bbmodel', variant(5)); // big again: skipped
+    expect((await store.history('m.bbmodel', 9)).map((e) => e.revision)).toEqual([variant(4).revision()]);
+    expect(snapshotFiles(sb.root)).toHaveLength(1);
+  });
+});
+
+describe('history: orphan folders (D-IMP-HISTORY-ORPHANS 11c)', () => {
+  const orphan = async () => {
+    const t = await setup();
+    await t.store.save('m.bbmodel', variant(1));
+    await t.store.save('m.bbmodel', variant(2));
+    return { ...t, dir: keyDirOf(t.sb.root) };
+  };
+  it('records the model path in the index', async () => {
+    const { dir } = await orphan();
+    expect(JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8')).path).toBe('m.bbmodel');
+  });
+  const indexOf = (dir: string) => JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8')) as Record<string, unknown>;
+  /** Pretends the model was first found missing `ageMs` ago. */
+  const missingFor = (dir: string, ageMs: number) => writeFileSync(join(dir, 'index.json'), JSON.stringify({ ...indexOf(dir), missingSince: Date.now() - ageMs }));
+  it('removes the folder of a model found missing for more than 30 days', async () => {
+    const { sb, store, dir } = await orphan();
+    rmSync(join(sb.root, 'm.bbmodel'));
+    ageSnapshots(dir, 31 * DAY);
+    // The first pass only records when the model was found missing.
+    expect(await store.pruneOrphanHistory(30 * DAY)).toBe(0);
+    expect(typeof indexOf(dir).missingSince).toBe('number');
+    missingFor(dir, 31 * DAY);
+    expect(await store.pruneOrphanHistory(30 * DAY)).toBe(1);
+    expect(existsSync(dir)).toBe(false);
+  });
+  it('keeps a model deleted today however old its last snapshot is', async () => {
+    const { sb, store, dir } = await orphan();
+    rmSync(join(sb.root, 'm.bbmodel'));
+    ageSnapshots(dir, 40 * DAY);
+    expect(await store.pruneOrphanHistory(30 * DAY)).toBe(0);
+    expect(await store.pruneOrphanHistory(30 * DAY)).toBe(0);
+    missingFor(dir, 10 * DAY);
+    expect(await store.pruneOrphanHistory(30 * DAY)).toBe(0);
+    expect(existsSync(dir)).toBe(true);
+  });
+  it('keeps a recent orphan, a live model and a folder without a recorded path', async () => {
+    const { sb, store, dir } = await orphan();
+    rmSync(join(sb.root, 'm.bbmodel'));
+    expect(await store.pruneOrphanHistory(30 * DAY)).toBe(0); // recent
+    ageSnapshots(dir, 31 * DAY);
+    missingFor(dir, 31 * DAY);
+    const index = join(dir, 'index.json');
+    const full = readFileSync(index, 'utf8');
+    writeFileSync(index, JSON.stringify({ version: 1, summaries: {}, missingSince: 0 })); // older version: no path
+    expect(await store.pruneOrphanHistory(30 * DAY)).toBe(0);
+    rmSync(index);
+    expect(await store.pruneOrphanHistory(30 * DAY)).toBe(0);
+    writeFileSync(index, full);
+    writeFileSync(join(sb.root, 'm.bbmodel'), variant(2).serialize()); // live again
+    expect(await store.pruneOrphanHistory(30 * DAY)).toBe(0);
+    expect(existsSync(dir)).toBe(true);
+    expect(indexOf(dir).missingSince).toBeUndefined(); // forgotten once the model is back
+  });
+  it('removes nothing on a read-only guard', async () => {
+    const { sb, store, dir } = await orphan();
+    rmSync(join(sb.root, 'm.bbmodel'));
+    ageSnapshots(dir, 31 * DAY);
+    const ro = createModelStore(await createPathGuard(sb.root, { readOnly: true }));
+    expect(await ro.pruneOrphanHistory(30 * DAY)).toBe(0);
+    expect(indexOf(dir).missingSince).toBeUndefined(); // not even the mark is written
+    missingFor(dir, 31 * DAY);
+    expect(await ro.pruneOrphanHistory(30 * DAY)).toBe(0);
+    expect(existsSync(dir)).toBe(true);
+    expect(await store.pruneOrphanHistory(30 * DAY)).toBe(1);
+  });
+  it('does not follow a link inside .bbmcp/history', async () => {
+    const { sb, store, dir } = await orphan();
+    rmSync(join(sb.root, 'm.bbmodel'));
+    ageSnapshots(dir, 31 * DAY);
+    missingFor(dir, 31 * DAY);
+    // Move the real folder's content outside and put a link in its place.
+    const target = join(sb.outside, 'elsewhere');
+    mkdirSync(target);
+    for (const f of readdirSync(dir)) renameSync(join(dir, f), join(target, f));
+    rmSync(dir, { recursive: true, force: true });
+    linkDir(target, dir);
+    const before = readdirSync(target).sort();
+    expect(await store.pruneOrphanHistory(30 * DAY)).toBe(0);
+    expect(readdirSync(target).sort()).toEqual(before);
+    expect(existsSync(dir)).toBe(true);
+  });
+});
+
+describe('history of a deleted model (D-IMP-HISTORY-ORPHANS 11d)', () => {
+  it('lists the snapshots of a deleted model and still says FILE_NOT_FOUND when there are none', async () => {
+    const { sb, store } = await setup();
+    await store.save('m.bbmodel', variant(1));
+    await store.save('m.bbmodel', variant(2));
+    rmSync(join(sb.root, 'm.bbmodel'));
+    expect((await store.history('m.bbmodel', 9)).map((e) => e.revision)).toEqual([variant(1).revision()]);
+    await expectCode(store.history('never.bbmodel', 9), 'FILE_NOT_FOUND');
+    const ro = createModelStore(await createPathGuard(sb.root, { readOnly: true }));
+    expect(await ro.history('m.bbmodel', 9)).toHaveLength(1);
   });
 });

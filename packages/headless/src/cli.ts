@@ -8,6 +8,8 @@
 import { isBbmcpError } from '@bbmcp/core';
 import { HELP, VERSION, createHeadlessContext, parseArgs, startStdio } from './index.js';
 
+const ORPHAN_HISTORY_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
 async function main(): Promise<void> {
   const parsed = parseArgs(process.argv.slice(2));
   switch (parsed.kind) {
@@ -35,6 +37,17 @@ async function main(): Promise<void> {
       startStdio(ctx, (e) => process.stderr.write(`[blockbench-mcp-headless] ${e.message}\n`));
       const served = ctx.guard.roots.length > 1 ? ctx.guard.roots.map((r) => `@${r.name}=${r.root}${r.primary ? ' (primary)' : ''}`).join(', ') : ctx.guard.root;
       process.stderr.write(`blockbench-mcp-headless ${VERSION}: serving ${served}${ctx.guard.readOnly ? ' (read-only)' : ''} on stdio\n`);
+      // Housekeeping once the server is up (D-IMP-HISTORY-ORPHANS): history of models found missing for more than 30 days.
+      if (!ctx.guard.readOnly) {
+        setTimeout(() => {
+          ctx.store
+            .pruneOrphanHistory(ORPHAN_HISTORY_MAX_AGE_MS)
+            .then((n) => {
+              if (n > 0) process.stderr.write(`[blockbench-mcp-headless] removed ${n} history folder(s) of models missing for more than 30 days\n`);
+            })
+            .catch(() => undefined);
+        }, 2000).unref();
+      }
     }
   }
 }
