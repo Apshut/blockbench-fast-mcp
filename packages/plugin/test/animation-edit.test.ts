@@ -168,6 +168,19 @@ describe('animation_edit (desktop)', () => {
     expect(next.isError).toBeFalsy();
   });
 
+  it('previewing in the Animate tab does not change the revision (empty animators Blockbench adds on demand)', async () => {
+    const r = await call('animation_edit', edit(WALK));
+    // Animation.getBoneAnimator creates an animator for every previewed or selected bone, and
+    // Animation.getUndoCopy saves it: no "keyframes" key, its options at their defaults.
+    const animators = dataOf(world.animations[0]!)['animators'] as Data;
+    animators[TAIL] = { name: 'tail', type: 'bone', rotation_global: false, quaternion_interpolation: false };
+    const rev = sc(await call('model_inspect', { detail: 'summary', limit: 300 }))['revision'];
+    expect(rev).toBe(sc(r)['revision']);
+    // An animator with an option set is data: it counts.
+    animators[TAIL] = { name: 'tail', type: 'bone', rotation_global: true };
+    expect(sc(await call('model_inspect', { detail: 'summary', limit: 300 }))['revision']).not.toBe(rev);
+  });
+
   it('cancels the undo step when Blockbench throws; nothing changes', async () => {
     const Real = world.bb.Animation!;
     world.bb.Animation = class extends (Real as unknown as new () => LiveAnimation & { add(): LiveAnimation }) {

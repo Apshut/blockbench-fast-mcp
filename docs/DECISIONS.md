@@ -1268,7 +1268,16 @@ because they are in neither undo save and `cancelEdit` would leave them. The Ani
 (reselect, `Animator.preview`) runs after `finishEdit` in its own try: a failure there is logged
 and does not turn a done change into an error. The returned frames are rendered from the live project. Revisions now ignore the
 `selected` flag of animations (`withoutSelectionState`): picking an animation in the Animate tab
-no longer changes the revision and so no longer fails the next `if_revision`.
+no longer changes the revision and so no longer fails the next `if_revision`. The live run of
+2026-12-08 (MANUAL_TEST.md 8.2) showed that this was not enough: Blockbench's
+`Animation.getBoneAnimator` creates an empty animator for every bone the Animate tab previews or
+the user selects, and `Animation.getUndoCopy` saves every animator (`GeneralAnimator.getUndoCopy`
+only omits `keyframes` when there is none). `withoutSelectionState` therefore also drops the
+animators that have no keyframe and no option set to a truthy value (`rotation_global`,
+`quaternion_interpolation`...), and an `animators` object left empty. They hold no animation data
+and Blockbench recreates them on demand; an animation rebuilt by the adapter simply starts
+without them. Checked live: after selecting both animations, two bones and playing, the revision
+of the creating edit still applied as `if_revision`.
 
 **D-ANIM-WEBGL — posed WebGL captures.** A capture with a pose first sets every group's bone
 object to rest (`fix_position`, `fix_rotation`, scale 1, as `Animator.showDefaultPose`), then adds

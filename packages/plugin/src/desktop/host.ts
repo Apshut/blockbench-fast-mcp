@@ -147,9 +147,9 @@ export class DesktopHost {
 const SELECTION_KEYS = ['selected', 'primary_selected'] as const;
 
 /**
- * Drops selection flags from compiled groups and elements, and normalizes outliner `isOpen` (folding)
- * and animation `selected` to false, so that clicking or folding in the outliner, or picking an
- * animation in the Animate tab, does not change the revision (and fail the agent's next
+ * Drops selection flags from compiled groups and elements, normalizes outliner `isOpen` (folding)
+ * and animation `selected` to false, and drops empty animators, so that clicking or folding in the
+ * outliner, or looking at an animation in the Animate tab, does not change the revision (and fail the agent's next
  * `if_revision`). Not needed for patching: `extend` keeps the live selection when the keys are
  * absent, and rebuilt animations are re-selected by the adapter. Mutates and returns `model`.
  */
@@ -177,7 +177,34 @@ export function withoutSelectionState(model: Record<string, unknown>): Record<st
   // Picking an animation in the Animate tab is UI state too (`Animation.getUndoCopy` saves `selected`).
   const animations = model['animations'];
   if (Array.isArray(animations)) {
-    for (const a of animations) if (a && typeof a === 'object' && 'selected' in a) (a as Record<string, unknown>)['selected'] = false;
+    for (const a of animations) {
+      if (!a || typeof a !== 'object') continue;
+      const anim = a as Record<string, unknown>;
+      if ('selected' in anim) anim['selected'] = false;
+      dropEmptyAnimators(anim);
+    }
   }
   return model;
+}
+
+/**
+ * Removes the animators that hold nothing: no keyframe and no option set. Blockbench creates them
+ * on demand (`Animation.getBoneAnimator` runs for every bone while the Animate tab previews an
+ * animation, and for the bone you select) and `Animation.getUndoCopy` saves every animator, so
+ * without this, looking at an animation would change the revision. They come back by themselves
+ * the next time Blockbench needs them.
+ */
+function dropEmptyAnimators(anim: Record<string, unknown>): void {
+  const animators = anim['animators'];
+  if (!animators || typeof animators !== 'object' || Array.isArray(animators)) return;
+  const all = animators as Record<string, unknown>;
+  for (const [key, value] of Object.entries(all)) {
+    if (!value || typeof value !== 'object') continue;
+    const a = value as Record<string, unknown>;
+    const keyframes = a['keyframes'];
+    if (Array.isArray(keyframes) && keyframes.length) continue;
+    const option = Object.entries(a).some(([k, v]) => k !== 'name' && k !== 'type' && k !== 'keyframes' && !!v);
+    if (!option) delete all[key];
+  }
+  if (!Object.keys(all).length) delete anim['animators'];
 }

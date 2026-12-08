@@ -13,8 +13,9 @@ Status: version 0.2.0, not published yet (no npm package, no plugin release URL)
 clone, see below. The desktop plugin was run in Blockbench 5.2.4 on Windows, including the main paths of the 0.2.0
 WebGL renderer and animation import; several items of the
 [manual checklist](packages/plugin/MANUAL_TEST.md) (fallback modes, billboards, forced failures,
-bezier keyframes, and the animation authoring added after that run) are still to run. What is
-new: [CHANGELOG](CHANGELOG.md).
+bezier keyframes) are still to run. Animation authoring and posed renders were checked in Blockbench
+5.2.4 on 2026-12-08 (section 8 of the checklist, except models with armatures). What is new:
+[CHANGELOG](CHANGELOG.md).
 
 ## Why it is built for agents
 

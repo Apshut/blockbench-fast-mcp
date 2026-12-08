@@ -63,6 +63,10 @@ Not published yet (no npm package, no plugin release URL).
   reference is left (Blockbench hides it from plugins).
 
 ### Fixed
+- Desktop: previewing an animation, selecting a bone or playing in the Animate tab no longer
+  changes the revision. Blockbench creates empty bone animators for that and saves them; the
+  revision now leaves out animators without keyframes or options, so an `if_revision` taken
+  before looking at the animation still applies. Found in the live run of MANUAL_TEST.md 8.2.
 - Desktop: a plugin reload serves the new build without restarting Blockbench, in whichever
   window it is reloaded (checked in Blockbench 5.2.4 on 2026-12-08, see below).
   Every Blockbench window runs its own copy of the plugin, and only one copy can listen on the
@@ -133,15 +137,27 @@ Not published yet (no npm package, no plugin release URL).
   context menu, not Animation > Export Animations) wrote a file equal to
   `creature_animated.animation.json` as JSON: same keys, order and numbers; whitespace differs.
 
+### Checked in real Blockbench 5.2.4 (Windows, 2026-12-08): animation authoring
+- MANUAL_TEST.md section 8 on `examples/models/fox_kit.bbmodel`: one `animation_edit` batch made a
+  walk cycle; Ctrl+Z / Ctrl+Y undo and redo an `animation_edit` batch in one step (checked on a
+  later batch that added a second animation); the keyframe panel shows the values
+  sent; playback swings the legs in diagonal pairs; Blockbench's East view at 0.5 s and the
+  plugin's render of the same time show the same pose, and so do a Molang head nod at 0.125 s;
+  `update_animation` keeps the animation's place and selection; `remove_keyframes` and
+  `delete_animation` undo in one step; `model_history` lists and reverts the edits.
+- Posed renders use Blockbench's WebGL renderer in Edit mode and in the Animate tab; afterwards the
+  viewport shows its own pose again (rest in Edit mode, the timeline's pose in Animate).
+- Found and fixed: previewing an animation in the Animate tab changed the desktop revision (see
+  Fixed).
+
 ### Known limits
 - Not yet run in real Blockbench (MANUAL_TEST.md): the Renderer setting set to Software (6.1; the
   comparison above used the software silhouette path), the checker background and
   `compare: "previous"` (6.2), Animate/Display mode and Solid view fallbacks, Paint mode and
   preview scenes (6.4), billboards (6.4b), projects in other tabs (6.5), forced WebGL error, blank
   render and failed preview creation (6.6), playback in the Animate tab and reverting an import
-  through `model_history` (7.1), bezier keyframes against Blockbench's export (7.2), and all of
-  animation authoring and posed renders (8: `animation_edit` as one undo step, playback of the
-  written keyframes, posed WebGL renders in Edit and Animate mode).
+  through `model_history` (7.1), bezier keyframes against Blockbench's export (7.2), and posed
+  renders of a model with armatures in the Animate tab (8.3).
 - Not yet run in real Blockbench: "Load Plugin from File" over a loaded copy, and closing the
   serving window (MANUAL_TEST.md 5). When the serving window closes, the other windows do not
   start serving by themselves (**Start server**). A window running a build older than this one

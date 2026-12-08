@@ -204,8 +204,10 @@ changed ones are `remove(false, false)`d, changed and new ones rebuilt (`new Ani
 Animate tab is shown again (else the first rebuilt one when the tab is open) and
 `Animator.preview()` refreshes the pose. Nothing happens, and no undo entry is made, when no
 animation changed. The entry is tagged for model_history. The returned frames are rendered from
-the re-compiled live project. `withoutSelectionState` also resets the animations' `selected` flag,
-so picking an animation in the Animate tab does not change the revision.
+the re-compiled live project. `withoutSelectionState` also resets the animations' `selected` flag
+and drops the empty animators Blockbench creates while previewing (`Animation.getBoneAnimator`;
+`getUndoCopy` saves them), so looking at an animation in the Animate tab does not change the
+revision (found and checked live, MANUAL_TEST.md 8.2).
 
 **D-PLUGIN-ANIM-POSE — posed WebGL renders** (D-ANIM-WEBGL). `model_render` with `animation` and
 `time` (and the `animation_edit` frames) take the poses from core (`renderPoses`). For each
