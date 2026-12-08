@@ -1,5 +1,5 @@
 /**
- * Headless software renderer. OWNER: render engineer. See ./README.md.
+ * Headless software renderer. See ./README.md.
  * Pure TypeScript: no canvas, no WebGL, no native deps. Output is an RGBA `Image` (image/).
  */
 import { RENDER_DEFAULTS } from '../contract/common.js';

@@ -80,7 +80,7 @@ project key (reported as a `desktop.unpatched` warning). Details:
   their default (`Property.reset` when the class registers one).
 - Compile uses `Codecs.project.compile({raw: true, bitmaps: true})`, so every texture is embedded
   and no file read is needed. Group `selected`/`primary_selected` flags are stripped and outliner
-  folding (`isOpen`) is normalized to false (integrator change) so clicking or folding in the
+  folding (`isOpen`) is normalized to false so clicking or folding in the
   outliner does not change the revision; the patcher restores the live folding state before
   `Outliner.loadJSON` (`withLiveFolding`), so edits never collapse the user's outliner. Revisions returned to the agent are always those of the
   re-compiled live project.
@@ -121,7 +121,7 @@ is a 2D texture preview (no 3D view) and stays on core `texturePreview`.
   `only`. Everything is restored in `finally`, and errors are rethrown, because
   `withoutGizmos` itself swallows them.
 - **Camera:** core's own `makeCamera` (exported by @bbmcp/core since 0.2.0; the plugin first had
-  a port, replaced by the integrator to remove drift), so view names, conventions, auto-fit, 8%
+  a port, replaced to remove drift), so view names, conventions, auto-fit, 8%
   margin, 45° perspective and eye distance are core's by construction. The
   model-space camera goes through `model_3d.matrixWorld`. Ortho uses `camOrtho`
   left/right/top/bottom with zoom 1 and a symmetric depth range. Perspective uses an off-center
@@ -181,7 +181,7 @@ Import opens the result as a new project through `Codecs.project.load`, except
 `bedrock_animation`, which adds the animations to the target project (D-PLUGIN-ANIM-IMPORT).
 
 **D-PLUGIN-ANIM-IMPORT — Bedrock animations are imported into the live project as one undo step**
-(integrator, 0.2.0). The core import runs on the compiled project; the animation records it added
+(0.2.0). The core import runs on the compiled project; the animation records it added
 or changed (compared by uuid) are rebuilt live exactly the way Blockbench's undo system rebuilds
 them ([undo.js][undo] `loadSave`: `new Animation()`, `uuid = ...`, `extend(data).add(false)`; a
 replaced animation is `remove(false, false)`d first), inside
@@ -193,13 +193,13 @@ exception cancels the edit (`Undo.cancelEdit(true)`). The undo entry is tagged, 
 lists and reverts it. `path` is the absolute source path (what Blockbench's own import stores).
 Export writes `<project name>.animation.json` (or `out`) in the export folder.
 
-**D-PLUGIN-NET-RESET — client resets are not errors** (integrator, 0.2.0). A socket error with
+**D-PLUGIN-NET-RESET — client resets are not errors** (0.2.0). A socket error with
 code ECONNRESET, EPIPE or ECONNABORTED only means the client went away (for example a client
 process that exits); it is no longer passed to `onError`, which logged it and filled the
 20-entry diagnostics log. `close` still cleans up. Test: `http.test.ts` "does not report a client
 that resets its connection as a server error" (fails without the filter).
 
-**D-PLUGIN-PROCESS-SHIM — no free `process` in the bundle** (integrator, 0.2.0). Blockbench
+**D-PLUGIN-PROCESS-SHIM — no free `process` in the bundle** (0.2.0). Blockbench
 deletes `window.process` for plugins. The only remaining references were `process.nextTick` in
 pngjs's async stream code (never reached: core uses the sync API). `build.mjs` injects
 `src/shims/process.mjs` (esbuild `inject`), so every free `process` binds to a nextTick-only stub

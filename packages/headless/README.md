@@ -131,7 +131,7 @@ to reach another root the author never meant to expose through that folder.
 No root, an empty or missing root, a file as root, the same folder twice (also through a link or a case
 variant), and a root inside another root's `.bbmcp` folder.
 
-### Deviations from the brief
+### Deviations from the original requirements
 - `HeadlessOptions` keeps `root` (the primary) and adds `additionalRoots` (only when more than one
   `--root` was given), so single-root options are unchanged.
 - `PathGuard` (core/node, additive) gained `roots`, `resolveReadIn`, `locate`, `toDisplay`,

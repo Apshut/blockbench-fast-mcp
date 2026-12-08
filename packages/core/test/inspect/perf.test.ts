@@ -1,4 +1,4 @@
-/** Inspect performance budget (brief: outline < 50 ms on 2000 elements). Runs in the serial perf pass. */
+/** Inspect performance budget (requirement: outline < 50 ms on 2000 elements). Runs in the serial perf pass. */
 import { describe, expect, it } from 'vitest';
 import { ModelDoc } from '../../src/doc/model-doc.js';
 import { inspectModel as inspectFull, type InspectRequest } from '../../src/inspect/index.js';

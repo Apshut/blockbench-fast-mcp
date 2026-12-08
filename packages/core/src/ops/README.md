@@ -1,6 +1,6 @@
 # ops/ + inspect/ — op engine and inspect formatter
 
-**Owner:** ops engineer. **Status:** implemented and tested (`packages/core/test/ops/**`,
+**Status:** implemented and tested (`packages/core/test/ops/**`,
 `packages/core/test/inspect/**`).
 
 ## Scope
@@ -32,7 +32,7 @@
 `inspectModel`, `InspectRequest`, `formatOutline`. Additive: `LintFn`, `LintStatus`,
 `ApplyOpsOptions.lint`, `ApplyOpsResult.lints`.
 
-## Design decisions (D-OPS-*) — for the integrator to merge into docs/DECISIONS.md
+## Design decisions (D-OPS-*)
 
 **D-OPS-VALIDATE-OPS — every op is re-parsed with the contract's `ModelOp` inside `applyOps`.**
 Servers already validate, but the desktop adapter and tests pass raw objects; parsing applies zod

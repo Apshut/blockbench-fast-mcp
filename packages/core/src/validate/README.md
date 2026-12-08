@@ -1,6 +1,6 @@
 # validate/ - rules and lints
 
-**Owner:** validate/convert engineer. **Status:** implemented, tested (`packages/core/test/validate`).
+**Status:** implemented, tested (`packages/core/test/validate`).
 
 Exports: `RULES`, `RuleInfo`, `RuleSet`, `ValidateOptions`, `validateModel`, `lintNodes`, plus
 `resolveRuleSet`, `javaRotationRules`, `describeJavaRotation`, `LATEST_JAVA_VERSION`, `mirrorName`

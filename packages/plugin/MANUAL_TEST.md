@@ -1,6 +1,6 @@
 # Desktop manual checklist (Blockbench 5.x)
 
-The brief's acceptance checklist, step by step. Record the Blockbench version, OS and result of
+The acceptance checklist, step by step. Record the Blockbench version, OS and result of
 each step in the final report.
 
 ## 0. Build

@@ -1,6 +1,6 @@
 # node/ — path guard, model store, history (Node-only)
 
-**Owner:** node engineer. **Status:** implemented and tested. Exported as `@bbmcp/core/node`; never
+**Status:** implemented and tested. Exported as `@bbmcp/core/node`; never
 imported by the plugin or by any other core module.
 
 ## Files
@@ -80,7 +80,7 @@ primary. Everything below applies only with more than one root; with one root ev
   The external texture reader accepts any root, still through the link rule.
 - Tests: `packages/core/test/node/multi-root.test.ts`.
 
-## Deviations from the stub contract (additive; the integrator merges them into DECISIONS.md)
+## Deviations from the stub contract (additive)
 - `PathGuard` gained `caseInsensitive: boolean` (list globbing and history verification need it) and
   `resolveReadSync(path)` (the texture reader is synchronous). A test double of `PathGuard` must provide them.
 - `ModelStoreOptions.maxTextureSize` (default 4096, same as D-LIMITS) enforces "texture dimensions".

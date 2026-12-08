@@ -1,8 +1,8 @@
 # convert/ - Java and Bedrock converters
 
-**Owner:** validate/convert engineer. **Status:** implemented, tested (`packages/core/test/convert`,
+**Status:** implemented, tested (`packages/core/test/convert`,
 goldens in `packages/core/test/fixtures/convert`). Pure: no filesystem. PNG render export belongs to
-the integrator.
+the servers.
 
 Exports: `exportJava`, `exportBedrock`, `importJava`, `importBedrock`, `exportBedrockAnimation`,
 `importBedrockAnimation`, `BEDROCK_ANIMATION_FORMAT_VERSION`, `ExportResult`, `ExportedTexture`,
@@ -142,10 +142,10 @@ replaced}`; `doc` is cloned, never mutated):
   by `generate.mjs` in the same folder. Not yet compared with a file exported by the real app.
 
 ## Decisions and deviations
-- Goldens live in `test/fixtures/convert/*.json` (task statement) instead of `test/golden/convert`.
+- Goldens live in `test/fixtures/convert/*.json` instead of `test/golden/convert`.
   Regenerate with `UPDATE_GOLDEN=1 npx vitest run packages/core/test/convert`, then review the diff.
 - Texture folder: the exporter never invents `block/` or `item/`; a texture without folder is
-  written as its bare name. The integrator may want to default a folder from `kind`.
+  written as its bare name. A later version may default a folder from `kind`.
 - Vanilla default face UVs on import (north `[16-x2,16-y2,16-x1,16-y1]`, ...) were written from
   knowledge of `BlockElement` and cross-checked only with the wiki sentence "generated from the
   element's position"; Blockbench uses the same idea (`autouv = 2`).

@@ -540,7 +540,7 @@ describe('UV overlay', () => {
   });
 });
 
-describe('integration fixes (integrator)', () => {
+describe('integration fixes', () => {
   it('refuses a ramp on a transparent base instead of producing black', () => {
     const e = catchError(() => withA({ op: 'ramp', as: 'r', base: 'transparent', tones: 4, hue_shift: 15, contrast: 0.5 }));
     expect(e.code).toBe('INVALID_OP');

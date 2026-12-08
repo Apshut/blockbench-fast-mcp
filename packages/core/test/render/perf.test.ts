@@ -1,4 +1,4 @@
-/** Budget (brief): a 4-view sheet at 512 px per view on the 2000-element model in < 500 ms. */
+/** Budget: a 4-view sheet at 512 px per view on the 2000-element model in < 500 ms. */
 import { describe, expect, it } from 'vitest';
 import { ModelDoc } from '../../src/doc/model-doc.js';
 import { encodePng } from '../../src/image/png.js';

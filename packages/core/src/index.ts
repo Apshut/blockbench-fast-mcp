@@ -1,7 +1,7 @@
 /**
  * @bbmcp/core — pure library (no filesystem). Node-only code lives in `@bbmcp/core/node`.
  *
- * Module map (owner in docs/ARCHITECTURE.md):
+ * Module map (details in docs/ARCHITECTURE.md):
  *   bbmodel/   file format types, lossless parse/serialize          (foundation, frozen)
  *   doc/       ModelDoc: indexes, addressing, mutations, bounds     (foundation, frozen)
  *   image/     RGBA images, PNG, data URLs                          (foundation, frozen)

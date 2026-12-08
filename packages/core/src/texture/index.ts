@@ -1,5 +1,5 @@
 /**
- * Texture ops (texture_edit), previews and the UV overlay. OWNER: texture engineer. See ./README.md.
+ * Texture ops (texture_edit), previews and the UV overlay. See ./README.md.
  */
 export { applyTextureOps, buildTextureEditOutput } from './ops.js';
 export type { TextureOpsOptions, TextureOpsResult } from './ops.js';

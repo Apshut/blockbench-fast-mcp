@@ -22,7 +22,7 @@ const DEFAULT_LIMIT = 300;
 /**
  * Character budget of one page (outline text, or the JSON of the nodes for detail "full"): a
  * page stops early, with next_cursor, once it reaches this size, so a result stays well under
- * ~25k tokens whatever "limit" says (brief; agent-UX F6). At least one node is always returned.
+ * ~25k tokens whatever "limit" says (agent-UX F6). At least one node is always returned.
  */
 export const PAGE_CHAR_BUDGET = 60_000;
 

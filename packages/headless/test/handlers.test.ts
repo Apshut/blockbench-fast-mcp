@@ -65,27 +65,27 @@ describe('open_in_desktop', () => {
     // Output shape of `reg query ... /s /f Blockbench /d` (the footer line is localized).
     const reg = [
       '',
-      'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\f73268a5-4451-5bb0-b2b7-a92a16ee01d9',
+      'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\00000000-0000-0000-0000-000000000000',
       '    DisplayName    REG_SZ    Blockbench 5.2.4',
-      '    UninstallString    REG_SZ    "E:\\BlockBench\\Uninstall Blockbench.exe" /currentuser',
-      '    DisplayIcon    REG_SZ    E:\\BlockBench\\Blockbench.exe,0',
+      '    UninstallString    REG_SZ    "D:\\Games\\Blockbench\\Uninstall Blockbench.exe" /currentuser',
+      '    DisplayIcon    REG_SZ    D:\\Games\\Blockbench\\Blockbench.exe,0',
       '',
       'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\other',
       '    DisplayName    REG_SZ    Not Blockbench Helper',
       '    DisplayIcon    REG_SZ    C:\\evil\\Blockbench.exe',
       '',
-      'Fin de la recherche : 8 correspondance(s) trouvée(s).',
+      'End of search: 8 match(es) found.',
     ].join('\r\n');
-    expect(registryCandidates(reg)).toEqual(['E:\\BlockBench\\Blockbench.exe', join('E:\\BlockBench', 'Blockbench.exe')].filter((v, i, a) => a.indexOf(v) === i));
+    expect(registryCandidates(reg)).toEqual(['D:\\Games\\Blockbench\\Blockbench.exe', join('D:\\Games\\Blockbench', 'Blockbench.exe')].filter((v, i, a) => a.indexOf(v) === i));
     expect(registryCandidates('    InstallLocation    REG_SZ    D:\\Apps\\BB\n')).toEqual([]); // no key line, no entry
     expect(registryCandidates('HKEY_X\n    DisplayName    REG_SZ    Blockbench\n    InstallLocation    REG_SZ    "D:\\Apps\\BB"\n')).toEqual([join('D:\\Apps\\BB', 'Blockbench.exe')]);
     let queried = 0;
     const withReg = (files: string[]): LaunchEnv => ({ ...env(files), queryRegistry: () => (queried++, reg) });
-    expect(findBlockbench(withReg(['E:\\BlockBench\\Blockbench.exe']))).toBe('E:\\BlockBench\\Blockbench.exe');
+    expect(findBlockbench(withReg(['D:\\Games\\Blockbench\\Blockbench.exe']))).toBe('D:\\Games\\Blockbench\\Blockbench.exe');
     // A standard location wins without querying the registry.
     queried = 0;
     const std = join('C:\\Users\\u\\AppData\\Local', 'Programs', 'Blockbench', 'Blockbench.exe');
-    expect(findBlockbench(withReg([std, 'E:\\BlockBench\\Blockbench.exe']))).toBe(std);
+    expect(findBlockbench(withReg([std, 'D:\\Games\\Blockbench\\Blockbench.exe']))).toBe(std);
     expect(queried).toBe(0);
     expect(() => findBlockbench(withReg([]))).toThrow(/No installed Blockbench/);
   });

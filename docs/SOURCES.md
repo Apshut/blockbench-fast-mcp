@@ -1,7 +1,7 @@
 # Sources
 
 Everything here was looked up on 2026-12-07 (not from memory). Versions are the ones installed in
-`package-lock.json`. Later engineers: add your own sources at the end of the matching section.
+`package-lock.json`. New sources are added at the end of the matching section.
 
 ## Blockbench `.bbmodel` format
 
@@ -76,8 +76,8 @@ accepted `^3.25 || ^4.0`. Installed: **zod 4.6.7** (one deduped copy). Schemas u
 - [Minecraft snapshot 25w46a](https://www.minecraft.net/en-us/article/minecraft-snapshot-25w46a)
   (→ 1.21.11): block model elements can rotate around several axes with new `x/y/z` fields; the
   `[-45, 45]` angle restriction was removed; old `axis/angle` still accepted. Older versions: one
-  axis, angle in {-45, -22.5, 0, 22.5, 45}. The validate/ engineer must confirm the exact rules and
-  add the release article.
+  axis, angle in {-45, -22.5, 0, 22.5, 45}. validate/ implements these rules per version; the
+  1.21.6 step is confirmed in the next section.
 
 ## Tooling versions
 
@@ -87,10 +87,10 @@ Node 22.18.0, npm 11.5.2, TypeScript **7.0.2**, vitest **5.1.2**, esbuild **0.28
 ## Added during integration (2026-12-07)
 
 - Minecraft Wiki, [Java Edition 25w16a](https://minecraft.wiki/w/Java_Edition_25w16a) (a 1.21.6
-  snapshot), read by the integrator: "Block model rotations are no longer limited to multiplies of
+  snapshot), read: "Block model rotations are no longer limited to multiplies of
   22.5" and `elements[].rotation.angle` "can now be any angle from -45 to +45". Confirms the 1.21.6
-  row of the validate engineer's rotation table (contract text D-INT-ROTATION-TEXT).
-- Blockbench `js/outliner/outliner.js` at commit a9603c8 (raw file read by the integrator):
+  row of the validate/ rotation table (contract text D-INT-ROTATION-TEXT).
+- Blockbench `js/outliner/outliner.js` at commit a9603c8 (raw file read):
   `Outliner.loadJSON` sets `isOpen = !!item.isOpen` on every node, `Outliner.toJSON` writes `isOpen`
   for nodes with children (D-INT-PLUGIN-FOLDING).
 - MCP TypeScript SDK 2.4.0 (installed dist): `ResourceTemplate` matching is regex-based, `{+var}`
@@ -116,7 +116,7 @@ Node 22.18.0, npm 11.5.2, TypeScript **7.0.2**, vitest **5.1.2**, esbuild **0.28
   (Euler ZYX), `js/outliner/types/group.js` (pivot defaults), three.js `Euler.setFromRotationMatrix`.
 - render: Blockbench files listed in packages/core/src/render/README.md "Sources" (cube/mesh
   geometry and UV, texture shaders, canvas face order and render sides, preview camera presets).
-  The integrator checked that the texture module's box-UV face rectangles equal the renderer's
+  It was checked that the texture module's box-UV face rectangles equal the renderer's
   cube.js-derived ones (`boxUvFaces`), including the mirror_uv east/west swap.
 - texture: OKLab/OKLCH (<https://bottosson.github.io/posts/oklab/>); Bresenham line.
 - plugin: Blockbench files and client config docs cited in packages/plugin/README.md.

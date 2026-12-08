@@ -1,5 +1,5 @@
 /**
- * Brief performance budgets measured THROUGH THE HEADLESS SERVER (SDK client over the in-memory
+ * Performance budgets measured THROUGH THE HEADLESS SERVER (SDK client over the in-memory
  * transport: zod validation, handler, model store with its cache and atomic saves, result
  * serialization) on a 2000-element model, plus the stdio cold start of the built CLI.
  * Runs in the serial perf pass (vitest.perf.config.ts). Numbers are printed as [perf] lines.

@@ -29,7 +29,7 @@ import { lstat, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, parse, resolve, sep } from 'node:path';
 import { BbmcpError, nearestNames } from '../contract/errors.js';
 
-/** Extensions the servers may write (brief: Safety → Writes). */
+/** Extensions the servers may write (Safety → Writes). */
 export const WRITE_EXTENSIONS = ['.bbmodel', '.json', '.png', '.gltf', '.glb', '.bin', '.obj', '.mtl'] as const;
 
 /** Name of the private folder under the root that holds history; never a valid user path. */

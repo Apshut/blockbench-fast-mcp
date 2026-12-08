@@ -1,5 +1,5 @@
 /**
- * Deterministic large-model builder for performance tests (brief: budgets on a 2000-element model).
+ * Deterministic large-model builder for performance tests (budgets on a 2000-element model).
  * Produces a canonical Blockbench 5.x bbmodel object: `groupCount` nested groups (depth up to 3)
  * holding `elementCount` cubes, some rotated, all textured with one embedded 64x64 texture.
  */

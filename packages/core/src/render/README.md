@@ -1,6 +1,6 @@
 # render/ — headless software rasterizer
 
-**Owner:** render engineer. **Status:** implemented, tested (`packages/core/test/render`).
+**Status:** implemented, tested (`packages/core/test/render`).
 
 ## Scope
 `renderModel(doc, req)`, `renderThumb(doc, opts)`, `composeSheet(tiles, opts)`, `drawText(...)`:
@@ -89,7 +89,7 @@ All Blockbench facts below were read from `JannisX11/blockbench` at commit
   overlapping labels skipped (max 64); highlight = 45% mix with orange + 1 px outline;
   silhouette = flat black, alpha test kept so cut-outs stay open.
 
-## Decisions and deviations (for the integrator → docs/DECISIONS.md)
+## Decisions and deviations
 - **D-RENDER-ALPHA — alpha test at 128/255 (1/2).** Blockbench discards texels with
   `alpha < 0.01` (`texture.frag.glsl`) and alpha-blends the rest (`transparent: true`). Without
   depth sorting, blending is order-dependent, so (as the task specifies) texels below 1/2 are
@@ -111,7 +111,7 @@ All Blockbench facts below were read from `JannisX11/blockbench` at commit
   uv, reference or compare).
 - **composeSheet signature widened (compatible):** tiles may contain `null` (empty cell) and
   `opts.columns` fixes the column count (used by compare).
-- **Golden directory:** `packages/core/test/render/golden/` (as assigned by the lead), not
+- **Golden directory:** `packages/core/test/render/golden/`, not
   `test/golden/render/` as the stub README said.
 - Untextured faces: flat pastel marker color (no `missing.png` pattern).
 

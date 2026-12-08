@@ -244,7 +244,7 @@ export function applyOps(doc: ModelDoc, ops: ModelOpT[], options: ApplyOpsOption
   };
 }
 
-/** Result size caps (brief: results stay small, never past ~25k tokens in either channel). */
+/** Result size caps (results stay small, never past ~25k tokens in either channel). */
 export const MAX_RESULT_WARNINGS = 50;
 export const MAX_RESULT_CHANGES = 100;
 

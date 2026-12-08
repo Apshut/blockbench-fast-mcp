@@ -1,13 +1,12 @@
 # Decisions and deviations
 
-Each entry: the decision, the reason, and whether it deviates from the brief
-(`prompt-blockbench-mcp.md`). Later engineers append entries (D-<module>-<topic>), never rewrite
-existing ones silently.
+Each entry: the decision, the reason, and whether it deviates from the original requirements.
+New entries are appended (D-<module>-<topic>); existing ones are never rewritten silently.
 
 ## Toolchain
 
-**D-SDK — MCP SDK v2 split packages, not `@modelcontextprotocol/sdk`.** *Deviation from the task
-text (it named `@modelcontextprotocol/sdk` 1.32.x), in line with the brief.* `sdk@1.32.2` (latest v1)
+**D-SDK — MCP SDK v2 split packages, not `@modelcontextprotocol/sdk`.** *Deviation from the original
+requirements (they named `@modelcontextprotocol/sdk` 1.32.x), in line with their intent.* `sdk@1.32.2` (latest v1)
 only supports protocol revisions up to 2025-11-25. The stable v2 line (`@modelcontextprotocol/server`
 / `client` / `core` 2.4.0) implements 2026-07-28 (stateless requests, `server/discover`) and falls
 back to 2025-era serving by default (`serveStdio`/`createMcpHandler`, `legacy: 'serve'`), which is
@@ -81,7 +80,7 @@ Rz·Ry·Rx) in degrees around `origin`, for groups and elements; cube coordinate
 meshes are `origin + R·vertex`. Group rotations are applied in every format (Java groups normally
 have none; validate flags them). Bounds include inflate and stretch, include hidden elements,
 exclude non-geometry elements (locators, null objects). `reparent` does not compensate coordinates
-(Blockbench behaviour). If a format turns out to use 'XYZ' order, the render engineer reports it.
+(Blockbench behaviour). If a format turns out to use 'XYZ' order, it is recorded here.
 
 **D-PRIMITIVE-DEFAULTS — doc primitives are format-agnostic:** new group origin [0,0,0], cube
 origin = box center, six faces with UV [0,0,0,0] and no texture, `box_uv` = project setting. The op
@@ -95,7 +94,7 @@ engine applies format-aware defaults (Java group pivot [8,8,8], auto UV) as stat
 **D-TARGET — model addressing.** All model tools take optional `file` and `project`. Headless:
 `file` (relative to `--root`) is required at runtime (INVALID_ARGUMENT with a hint naming model_list
 when missing); `project` ignored. Desktop: `project` (id from model_list) > `file` (open project
-saved at that path) > active project. One schema serves both modes, as the brief requires.
+saved at that path) > active project. One schema serves both modes, as the requirements ask.
 
 **D-MODES — the tool list is identical in both modes.** `registerTools` registers all ten tools in
 the fixed order; actions that make no sense in a mode answer `WRONG_MODE` with a hint naming the
@@ -106,7 +105,7 @@ alternative (e.g. headless `app_control select`).
 `revert`). An agent never sees an option that cannot work.
 
 **D-JAVA-ROTATION — `model_validate.java_version`** (default "latest"; since integration optional, defaulting to the project's java_block_version: D-INT-JAVA-VERSION) was added because Java's
-element rotation rules changed in 25w46a/1.21.11 (multi-axis, any angle). The brief asks for "the
+element rotation rules changed in 25w46a/1.21.11 (multi-axis, any angle). The requirements ask for "the
 rules for the target game version"; Blockbench stores `java_block_version` in java_block projects,
 which validate may use as the default.
 
@@ -118,7 +117,7 @@ camera: `front` sees north faces, `right` sees east (+X), `iso` = front-right-to
 back-left-top.
 
 **D-RENDER-DEFAULTS — 512 px per view, sheet long edge 1024 (cap 1568), thumb 256,** background
-`solid #3c3f45` (the brief gives no default; a solid mid-dark gray reads best for both light and dark
+`solid #3c3f45` (the requirements give no default; a solid mid-dark gray reads best for both light and dark
 textures; `checker`/`transparent` remain options). From the vision docs: 1568 px long edge is the
 standard-tier limit; 1024x1024 is never resampled.
 
@@ -156,18 +155,18 @@ bbmodel JSON (`Codecs.project.compile({raw: true})`), run the same core op engin
 compute `diffDocs(before, after)`, then apply the structural diff to live Blockbench objects inside
 one `Undo.initEdit`/`Undo.finishEdit` (one Ctrl+Z per batch). Reason: one op engine, one behaviour,
 headless-testable. Fallback if patching live objects is impractical: rebuild via the project codec
-inside the undo edit. The plugin engineer records the outcome here.
+inside the undo edit. The outcome is recorded here.
 
 **D-PLUGIN-NATIVE — resolved (see "plugin" below: `net` via requireNativeModule + own HTTP/1.1 layer; pngjs with shims).** Original note: The placeholder bundle (`build.mjs`) marks Node built-ins external.
-The plugin engineer must choose between `requireNativeModule` shims (permission prompts) and a
+The plugin had to choose between `requireNativeModule` shims (permission prompts) and a
 canvas `PngCodec` + Blockbench's own HTTP access, and record it.
 
-## Integration (integrator, 2026-12-07)
+## Integration (2026-12-07)
 
 Changes made while integrating the six modules. Contract changes are listed first; each says why.
 
 **D-INT-EDIT-LINTS — `model_edit` output gained `lints`** (`'ran' | 'disabled' | 'unavailable' |
-'failed'`, optional). Contract addition requested by the ops engineer and flagged by its watcher:
+'failed'`, optional). Contract addition needed by ops/ and flagged in review:
 without it an agent cannot tell "no warnings" from "lints skipped". `buildEditOutput` copies
 `ApplyOpsResult.lints`; both servers return it.
 
@@ -180,7 +179,7 @@ with `.default('latest')` the project's `java_block_version` was never used. Omi
 **D-INT-ROTATION-TEXT — Java rotation wording.** `contract/model-ops.ts` (`rotation` field),
 `contract/instructions.ts` and the reference resource now say: before 1.21.6 one axis, -45..45 in
 22.5 steps; 1.21.6-1.21.10 one axis, any angle in -45..45; 1.21.11+ any axes, any angle. The
-1.21.6 step (snapshot 25w16a) was re-checked by the integrator on the Minecraft Wiki page
+1.21.6 step (snapshot 25w16a) was re-checked on the Minecraft Wiki page
 "Java Edition 25w16a" ("Block model rotations are no longer limited to multiplies of 22.5" ... "any
 angle from -45 to +45"); the 25w46a change is in SOURCES.md.
 
@@ -233,7 +232,7 @@ install folder exists but is empty, so a real launch was not verified.
 
 **D-INT-RESOURCES — URIs.** `bbmodel://{+path}` (outline, text/plain; listed for up to 200 models)
 and `bbmodel://{+path}/textures/{name}` (PNG blob). `{+path}` (RFC 6570 reserved expansion) is used
-instead of the brief's `{path}` so the path keeps its `/`; the textures template is registered first
+instead of the originally specified `{path}` so the path keeps its `/`; the textures template is registered first
 because the SDK matches templates in registration order. Text resources: `bbmcp://reference/
 java-block`, `bbmcp://reference/bedrock-entity` (rule lists generated from `RULES`, so they never
 drift from model_validate) and `bbmcp://guide/style`. Prompts: `new-model` (subject, format),
@@ -245,7 +244,7 @@ plugin over real HTTP: a client with `versionNegotiation: {mode: 'auto'}` gets *
 `StdioClientTransport` runs the 2026-07-28 probe on a separate short-lived process, so a modern
 stdio connect spawns the server twice (~950 ms here vs ~500 ms in place).
 
-**D-INT-TEXTURE-FIXES (watcher alerts).** `applyTextureOps` re-parses each op with the contract's
+**D-INT-TEXTURE-FIXES (review findings).** `applyTextureOps` re-parses each op with the contract's
 `TextureOp` (zod defaults for raw callers; `INVALID_OP`, or `LIMIT_EXCEEDED` for too-large values,
 with `opIndex`). `import_png` is capped at `LIMITS.maxTextureSide` (1024) like create/resize
 (supersedes the texture README's 4096). A `ramp` on a transparent base is INVALID_OP (it produced a
@@ -260,7 +259,7 @@ not recursive). Added `snapshot(file, revision)`.
 **D-INT-PLUGIN-FOLDING — outliner folding no longer changes the desktop revision.** The compiled
 document normalizes group/outliner `isOpen` to false; the patcher restores each group's live
 `isOpen` before `Outliner.loadJSON` (which sets `isOpen = !!item.isOpen`, Blockbench
-`js/outliner/outliner.js`), so edits never collapse the outliner. Resolves the plugin engineer's
+`js/outliner/outliner.js`), so edits never collapse the outliner. Resolves the plugin's
 `isOpen` request without a foundation change.
 
 **D-INT-UVSIZE — rejected for now: no format-aware `doc.uvSize` foundation helper.** The renderer
@@ -278,22 +277,22 @@ frozen `doc/` for that edge case was not worth the risk at integration time; fol
 - `packages/plugin/test` is now a composite project referenced by the root `tsconfig.json`, so
   `npm run typecheck` covers the plugin tests (it was standalone with `paths`).
 - Golden files live in `packages/core/test/render/golden/` and `packages/core/test/fixtures/convert/`
-  (module engineers' choice), not `test/golden/<module>/`. `test/render/__out__/` is review output
+  (per module), not `test/golden/<module>/`. `test/render/__out__/` is review output
   (gitignored).
 - `npm run eval` runs `packages/headless/eval/round-trip.mjs` against the built CLI and writes the
   review renders to `examples/renders/`.
 
 **D-INT-RESULT-SIZE — inspect default page vs the 2k-token target.** The default outline page (300
-lines) of the 2000-element model is 13 915 characters (about 3.5k tokens): above the brief's "about
+lines) of the 2000-element model is 13 915 characters (about 3.5k tokens): above the "about
 2k tokens by default", far below the 25k cap. Kept: a smaller page costs agents extra turns on
-medium models, which the brief ranks higher; `limit` and `path` reduce it.
+medium models, which the requirements rank higher; `limit` and `path` reduce it.
 
-## Module decisions (merged from the module READMEs by the integrator)
+## Module decisions (merged from the module READMEs)
 
-The module READMEs stay the detailed reference; their decision sections are copied here verbatim (headings demoted). Where an integrator entry (D-INT-*, above) changed a module decision, the integrator entry wins.
+The module READMEs stay the detailed reference; their decision sections are copied here verbatim (headings demoted). Where an integration entry (D-INT-*, above) changed a module decision, the integration entry wins.
 
-### ops/ and inspect/ (ops engineer)
-#### Design decisions (D-OPS-*) — for the integrator to merge into docs/DECISIONS.md
+### ops/ and inspect/
+#### Design decisions (D-OPS-*)
 
 **D-OPS-VALIDATE-OPS — every op is re-parsed with the contract's `ModelOp` inside `applyOps`.**
 Servers already validate, but the desktop adapter and tests pass raw objects; parsing applies zod
@@ -443,8 +442,8 @@ The tests replay diffs on a simulated live tree and compare with `after`.
 - `InspectRequest` keeps the contract's parsed type (`detail`, `limit` required); the function
   still defaults them (`outline`, 300) for robustness.
 
-### render/ (render engineer)
-#### Decisions and deviations (for the integrator → docs/DECISIONS.md)
+### render/
+#### Decisions and deviations
 - **D-RENDER-ALPHA — alpha test at 128/255 (1/2).** Blockbench discards texels with
   `alpha < 0.01` (`texture.frag.glsl`) and alpha-blends the rest (`transparent: true`). Without
   depth sorting, blending is order-dependent, so (as the task specifies) texels below 1/2 are
@@ -466,17 +465,17 @@ The tests replay diffs on a simulated live tree and compare with `after`.
   uv, reference or compare).
 - **composeSheet signature widened (compatible):** tiles may contain `null` (empty cell) and
   `opts.columns` fixes the column count (used by compare).
-- **Golden directory:** `packages/core/test/render/golden/` (as assigned by the lead), not
+- **Golden directory:** `packages/core/test/render/golden/`, not
   `test/golden/render/` as the stub README said.
 - Untextured faces: flat pastel marker color (no `missing.png` pattern).
 
-### texture/ (texture engineer) — D-TEXTURE
+### texture/ — D-TEXTURE
 #### Behaviour and decisions
 - **Atomicity.** Ops run on `doc.clone()`; pixels of every touched texture are decoded once into a working
   `Image` cache and re-embedded (PNG data URL via `textureSourcePatch`) only after the last op succeeds.
   Any throw discards the clone; the first failing op's error carries `opIndex`.
-- **uv size.** `create` and `import_png` (new texture) set `uv_width/uv_height` to the *project resolution*
-  (brief). `resize` and `import_png replace` leave uv size untouched. `width/height` always equal the PNG size.
+- **uv size.** `create` and `import_png` (new texture) set `uv_width/uv_height` to the *project resolution*.
+  `resize` and `import_png replace` leave uv size untouched. `width/height` always equal the PNG size.
   Consequence: a 64x64 texture created in a 16x16 project covers UV space 16x16; set the project resolution
   first (model_edit) when the texture should map 1:1.
 - **Texture ids.** New textures get the lowest unused numeric `id` >= texture count (Java `#0`, `#1` variables).
@@ -521,7 +520,7 @@ The tests replay diffs on a simulated live tree and compare with `after`.
 - **Direct callers must pass zod-parsed ops** (defaults such as `x`/`y` of `pixels`, `filled`, `mode`,
   `tones` are applied by the tool schema, not here).
 
-### validate/ (validate/convert engineer) — D-VALIDATE
+### validate/ — D-VALIDATE
 #### Java rotation rules (looked up 2026-12-07)
 | Java version | Rotation of an element |
 |---|---|
@@ -562,7 +561,7 @@ exist in Java models.
   descendants of an already reported node, and tests mirror images across x or z by size and the
   other two center coordinates (tolerance 0.01 px). The suggested mirror plane is 8 for Java, 0 else.
 
-### convert/ (validate/convert engineer) — D-CONVERT
+### convert/ — D-CONVERT
 #### Java (follows Blockbench `java_block.ts`)
 - Output keys: `format_version` (target version, as Blockbench writes `java_block_version`), `credit`,
   `parent`, `ambientocclusion` (only `false`, blocks only), `render_type`/unknown root fields,
@@ -609,16 +608,16 @@ exist in Java models.
   each face and swaps east/west - reconstructed from `mapAutoUV`, not verified against the source).
 
 #### Decisions and deviations
-- Goldens live in `test/fixtures/convert/*.json` (task statement) instead of `test/golden/convert`.
+- Goldens live in `test/fixtures/convert/*.json` instead of `test/golden/convert`.
   Regenerate with `UPDATE_GOLDEN=1 npx vitest run packages/core/test/convert`, then review the diff.
 - Texture folder: the exporter never invents `block/` or `item/`; a texture without folder is
-  written as its bare name. The integrator may want to default a folder from `kind`.
+  written as its bare name. A later version may default a folder from `kind`.
 - Vanilla default face UVs on import (north `[16-x2,16-y2,16-x1,16-y1]`, ...) were written from
   knowledge of `BlockElement` and cross-checked only with the wiki sentence "generated from the
   element's position"; Blockbench uses the same idea (`autouv = 2`).
 - `ExportedTexture.ref` is the JSON value (`block/lantern`, `textures/entity/creature`), not `#0`.
 
-### node/ (node engineer) — D-NODE
+### node/ — D-NODE
 #### Path guard: how it works
 1. **Lexical screen** (before any fs access): empty, > 4096 chars, NUL; on Windows also UNC/device/
    extended prefixes (any leading double separator, so `\\?\`, `\\.\`, `\\server\share`, `//x`),
@@ -630,7 +629,7 @@ exist in Java models.
    existing ancestor plus the missing tail. A link that exists but cannot be resolved (dangling
    symlink/junction) is refused instead of walked past, otherwise a write would create the link's
    outside target. realpath also expands 8.3 short names and fixes the case.
-3. **Containment** on the canonical path, compared EXACTLY (fixer, SEC-3: realpath already gives the
+3. **Containment** on the canonical path, compared EXACTLY (review SEC-3: realpath already gives the
    on-disk case on both sides; folding case let a sibling "root" next to "Root" in a case-sensitive
    folder pass). Case variants of the root itself still work because realpath maps them to the real
    case. `.bbmcp` is refused as first segment (case-insensitively). All later I/O uses the canonical path, never the user string (so `link/../x`
@@ -662,7 +661,7 @@ write access to the root already). Cross-process locking is not provided (`ifRev
   (`.bbmcp`, `history`, `<key>`) is lstat'd and must be a plain folder, created one at a time only
   after its parent passed, and the key folder's realpath must be exactly `<root>/.bbmcp/history/<key>`;
   a link anywhere there gives IO_ERROR before anything is created, written, pruned or read through it
-  (fixer, SEC-1: only `.bbmcp` itself was checked before). Snapshot reads refuse non-regular files.
+  (review SEC-1: only `.bbmcp` itself was checked before). Snapshot reads refuse non-regular files.
   Snapshots and `index.json` are written atomically but without fsync (best-effort history; the
   model file itself is always fsynced). Revert snapshots the current file first and writes the snapshot's
   bytes verbatim; reverting to the current revision is a no-op.
@@ -672,7 +671,7 @@ write access to the root already). Cross-process locking is not provided (`ifRev
 - `externalTextureReader`: tries `relative_path` (against the model folder) then `path`, each through
   `resolveReadSync`; only `.png`, regular files, within `maxFileBytes`; everything else is `undefined`.
 
-#### Deviations from the stub contract (additive; the integrator merges them into DECISIONS.md)
+#### Deviations from the stub contract (additive)
 - `PathGuard` gained `caseInsensitive: boolean` (list globbing and history verification need it) and
   `resolveReadSync(path)` (the texture reader is synchronous). A test double of `PathGuard` must provide them.
 - `ModelStoreOptions.maxTextureSize` (default 4096, same as D-LIMITS) enforces "texture dimensions".
@@ -683,7 +682,7 @@ write access to the root already). Cross-process locking is not provided (`ifRev
   `revertedFrom: "unreadable"`.
 - `historyLimit: 0` disables snapshots.
 
-### plugin (plugin engineer) — D-PLUGIN
+### plugin — D-PLUGIN
 #### Decisions and deviations (for docs/DECISIONS.md)
 
 **D-PLUGIN-NATIVE — resolved: `net` via `requireNativeModule`, own HTTP layer; pngjs kept, with
@@ -730,7 +729,7 @@ project key (reported as a `desktop.unpatched` warning). Details:
   their default (`Property.reset` when the class registers one).
 - Compile uses `Codecs.project.compile({raw: true, bitmaps: true})`, so every texture is embedded
   and no file read is needed. Group `selected`/`primary_selected` flags are stripped and outliner
-  folding (`isOpen`) is normalized to false (integrator change) so clicking or folding in the
+  folding (`isOpen`) is normalized to false so clicking or folding in the
   outliner does not change the revision; the patcher restores the live folding state before
   `Outliner.loadJSON` (`withLiveFolding`), so edits never collapse the user's outliner. Revisions returned to the agent are always those of the
   re-compiled live project.
@@ -780,7 +779,7 @@ is a 2D texture preview (no 3D view) and stays on core `texturePreview`.
   when the session ends. If billboards are visible and that controller is missing, the call uses
   the software renderer.
 - **Camera:** core's own `makeCamera` (exported by @bbmcp/core since 0.2.0; the plugin first had
-  a port, replaced by the integrator to remove drift), so view names, conventions, auto-fit, 8%
+  a port, replaced to remove drift), so view names, conventions, auto-fit, 8%
   margin, 45° perspective and eye distance are core's by construction. The
   model-space camera goes through `model_3d.matrixWorld`. Ortho uses `camOrtho`
   left/right/top/bottom with zoom 1 and a symmetric depth range. Perspective uses an off-center
@@ -840,7 +839,7 @@ Import opens the result as a new project through `Codecs.project.load`, except
 `bedrock_animation`, which adds the animations to the target project (D-PLUGIN-ANIM-IMPORT).
 
 **D-PLUGIN-ANIM-IMPORT — Bedrock animations are imported into the live project as one undo step**
-(integrator, 0.2.0). The core import runs on the compiled project; the animation records it added
+(0.2.0). The core import runs on the compiled project; the animation records it added
 or changed (compared by uuid) are rebuilt live exactly the way Blockbench's undo system rebuilds
 them ([undo.js][undo] `loadSave`: `new Animation()`, `uuid = ...`, `extend(data).add(false)`; a
 replaced animation is `remove(false, false)`d first), inside
@@ -852,13 +851,13 @@ exception cancels the edit (`Undo.cancelEdit(true)`). The undo entry is tagged, 
 lists and reverts it. `path` is the absolute source path (what Blockbench's own import stores).
 Export writes `<project name>.animation.json` (or `out`) in the export folder.
 
-**D-PLUGIN-NET-RESET — client resets are not errors** (integrator, 0.2.0). A socket error with
+**D-PLUGIN-NET-RESET — client resets are not errors** (0.2.0). A socket error with
 code ECONNRESET, EPIPE or ECONNABORTED only means the client went away (for example a client
 process that exits); it is no longer passed to `onError`, which logged it and filled the
 20-entry diagnostics log. `close` still cleans up. Test: `http.test.ts` "does not report a client
 that resets its connection as a server error" (fails without the filter).
 
-**D-PLUGIN-PROCESS-SHIM — no free `process` in the bundle** (integrator, 0.2.0). Blockbench
+**D-PLUGIN-PROCESS-SHIM — no free `process` in the bundle** (0.2.0). Blockbench
 deletes `window.process` for plugins. The only remaining references were `process.nextTick` in
 pngjs's async stream code (never reached: core uses the sync API). `build.mjs` injects
 `src/shims/process.mjs` (esbuild `inject`), so every free `process` binds to a nextTick-only stub
@@ -916,7 +915,7 @@ fails an applied edit: the result carries a text note instead of the image.
 [screenshot]: https://github.com/JannisX11/blockbench/blob/a9603c8f144de07ef2fad03102fe0ef648ff014e/js/preview/screenshot.js
 [canvas]: https://github.com/JannisX11/blockbench/blob/a9603c8f144de07ef2fad03102fe0ef648ff014e/js/preview/canvas.js
 
-## Fixer pass (2026-12-07)
+## Review fixes (2026-12-07)
 
 Triage of the security, fidelity and agent-UX verifications. Each change has a regression test.
 
@@ -1001,8 +1000,8 @@ summarized by op counts ("28 ops: fill, 24 line, 2 rect").
 
 **D-FIX-LAUNCH.** open_in_desktop discovery: `--blockbench` / `BLOCKBENCH_PATH`, then the standard
 folders, then (Windows) `reg query` of the HKCU/HKLM/WOW6432Node Uninstall keys for a DisplayName
-starting with "Blockbench" (DisplayIcon, InstallLocation, UninstallString folder). Found
-`E:\BlockBench\Blockbench.exe` on the dev machine.
+starting with "Blockbench" (DisplayIcon, InstallLocation, UninstallString folder). This finds
+installs in custom folders, on another drive for example.
 
 **D-FIX-PERF.** `serializeBbmodel` / `canonicalJson` use JSON.stringify without a replacer unless a
 cheap scan finds NaN/Infinity (-0 already prints as 0): 19 → 9 ms on the 2000-element model, which
@@ -1012,10 +1011,10 @@ save + history snapshot went from 154 ms to about 120 ms (dry run ~95 ms).
 **D-FIX-CI.** CI gates on typecheck, unit/integration tests and build; the perf budgets run as an
 informational step (`continue-on-error`), because shared runners are noisy.
 
-Rejected or left as is: see the fixer report (zero-size planes stay info; plugin import does not look
-for textures; no wireframe for transparent faces in thumbnails).
+Rejected or left as is: zero-size planes stay info; plugin import does not look
+for textures; no wireframe for transparent faces in thumbnails.
 
-## 0.2.0: several roots, Bedrock animations, desktop renderer (integrator, 2026-12-07)
+## 0.2.0: several roots, Bedrock animations, desktop renderer (2026-12-07)
 
 Three features were built in parallel and integrated here. Desktop renderer decisions are above
 (D-PLUGIN-WEBGL, D-PLUGIN-HTTP-BLOCKED-LOOP, D-PLUGIN-ANIM-IMPORT, D-PLUGIN-NET-RESET,
@@ -1090,7 +1089,7 @@ step whose before-state holds no animation) leaves the `saved` property at its d
 **D-ANIM-QUIRKS.** Kept on purpose, as Blockbench does: a scalar value imports unflipped; step
 detection never resets within a channel; a falsy `pre` is ignored; same snapped time codes
 overwrite each other; `loop` is true for an animation with neither length nor keyframes. The
-integrator checked the import-side quirks against the shipped 5.2.4 bundle's `loadFile` (scalar
+import-side quirks were checked against the shipped 5.2.4 bundle's `loadFile` (scalar
 values without inversion, `pre` only when truthy, step detection on equal post/pre pairs,
 `relative_to.rotation == "entity"`). Models saved before bbmodel 5.0 get the load-time conversion
 in both directions. Not reproduced (preview side effects): the variable placeholder panel,

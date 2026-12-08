@@ -1,6 +1,6 @@
 # Architecture
 
-The brief (`prompt-blockbench-mcp.md`) is the spec. This file maps it onto code; `DECISIONS.md`
+This file maps the design onto code; `DECISIONS.md`
 records every choice and deviation; `SOURCES.md` lists what was looked up.
 
 ## Packages
@@ -17,26 +17,26 @@ npm workspaces; TypeScript project references (`tsc -b`); one vitest config at t
 
 ## Module map (packages/core/src)
 
-| Module | Purpose | Status | Owner |
-|---|---|---|---|
-| `bbmodel/` | `.bbmodel` types, lossless `parseBbmodel` / `serializeBbmodel`, uuid helpers, `newTextureRecord`, per-format project keys | implemented, tested | foundation (frozen) |
-| `doc/` | `ModelDoc`: indexes, short ids, name paths, `resolve`, `matchPath`, traversal, mutation primitives, `clone`, `revision`, world transforms & bounds; `math.ts` (Euler ZYX, affine, AABB) | implemented, tested | foundation (frozen) |
-| `image/` | RGBA `Image`, pixels/blit/scale, PNG (pngjs, swappable `PngCodec`), data URLs, `decodeTextureImage`, `textureSourcePatch` | implemented, tested | foundation (frozen) |
-| `contract/` | zod schemas of every tool input/output, model & texture op unions, tool metadata (`TOOLS`), `serverInstructions`, `BbmcpError` + `toolErrorResult`, `registerTools` | implemented, tested (incl. against the real SDK) | foundation (frozen) |
-| `templates/` | `createFromTemplate` for model_create | implemented, tested | foundation |
-| `ops/` + `inspect/` | `applyOps`, `buildEditOutput`, `diffDocs`; `inspectModel`, `formatOutline` | implemented, tested | ops engineer |
-| `render/` | software rasterizer: `renderModel`, `renderThumb`, `composeSheet`, `drawText`; cameras and overlays shared with the plugin's WebGL path (`makeCamera`, `drawGrid`, `drawAxisGizmo`...) | implemented, tested | render engineer |
-| `texture/` | `applyTextureOps`, `buildTextureEditOutput`, `texturePreview`, `renderUvOverlay`, `makeRamp` | implemented, tested | texture engineer |
-| `validate/` + `convert/` | `RULES` (incl. `lint.anim_*`), `validateModel`, `lintNodes`; `exportJava`, `exportBedrock`, `importJava`, `importBedrock`, `exportBedrockAnimation`, `importBedrockAnimation`, `summarizeAnimations` | implemented, tested | validate/convert engineer, animation engineer (0.2.0) |
-| `node/` | `createPathGuard` (one or several roots, `@name/` addressing), `createModelStore` (cache, atomic save, history per root) | implemented, tested | node engineer, multi-root engineer (0.2.0) |
+| Module | Purpose | Status |
+|---|---|---|
+| `bbmodel/` | `.bbmodel` types, lossless `parseBbmodel` / `serializeBbmodel`, uuid helpers, `newTextureRecord`, per-format project keys | implemented, tested |
+| `doc/` | `ModelDoc`: indexes, short ids, name paths, `resolve`, `matchPath`, traversal, mutation primitives, `clone`, `revision`, world transforms & bounds; `math.ts` (Euler ZYX, affine, AABB) | implemented, tested |
+| `image/` | RGBA `Image`, pixels/blit/scale, PNG (pngjs, swappable `PngCodec`), data URLs, `decodeTextureImage`, `textureSourcePatch` | implemented, tested |
+| `contract/` | zod schemas of every tool input/output, model & texture op unions, tool metadata (`TOOLS`), `serverInstructions`, `BbmcpError` + `toolErrorResult`, `registerTools` | implemented, tested (incl. against the real SDK) |
+| `templates/` | `createFromTemplate` for model_create | implemented, tested |
+| `ops/` + `inspect/` | `applyOps`, `buildEditOutput`, `diffDocs`; `inspectModel`, `formatOutline` | implemented, tested |
+| `render/` | software rasterizer: `renderModel`, `renderThumb`, `composeSheet`, `drawText`; cameras and overlays shared with the plugin's WebGL path (`makeCamera`, `drawGrid`, `drawAxisGizmo`...) | implemented, tested |
+| `texture/` | `applyTextureOps`, `buildTextureEditOutput`, `texturePreview`, `renderUvOverlay`, `makeRamp` | implemented, tested |
+| `validate/` + `convert/` | `RULES` (incl. `lint.anim_*`), `validateModel`, `lintNodes`; `exportJava`, `exportBedrock`, `importJava`, `importBedrock`, `exportBedrockAnimation`, `importBedrockAnimation`, `summarizeAnimations` | implemented, tested |
+| `node/` | `createPathGuard` (one or several roots, `@name/` addressing), `createModelStore` (cache, atomic save, history per root) | implemented, tested |
 
 Outside core: `packages/headless` (stdio server: CLI, handlers, resources, prompts, Blockbench
 launcher; integrated) and `packages/plugin` (desktop plugin; implemented, unit-tested against fakes
 and checked in Blockbench 5.2.4). Each module's README holds its details; `DECISIONS.md` holds every decision.
 
-**Frozen foundation:** engineers must not edit `doc/`, `bbmodel/`, `image/` or `contract/`. If a
-change is needed there, report it to the lead with the exact proposal (signature + reason). Each
-stub directory has a README stating its scope, the files its owner may touch and what it must export.
+**Shared foundation:** `doc/`, `bbmodel/`, `image/` and `contract/` are the foundation every other
+module builds on. Change them deliberately and record each change, with its reason, in
+`DECISIONS.md`. Each module directory has a README stating its scope and what it exports.
 
 ### Dependency rules
 - `bbmodel/` → contract/errors only. `doc/` → bbmodel, contract/errors. `image/` → bbmodel types,
@@ -114,17 +114,17 @@ system. `model_convert` uses the core converters in both modes (D-PLUGIN-CONVERT
 - Install: `ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm install` (blockbench-types depends on electron; only
   its types are needed).
 
-## Performance budgets (brief) and where they are tested
-| Budget | Owner | Fixture |
-|---|---|---|
-| inspect outline < 50 ms | ops (inspect) | `large.ts` |
-| 200-op batch with lints < 150 ms | ops + validate | `large.ts` |
-| 4-view sheet at 512 px < 500 ms | render | `large.ts` |
-| server cold start < 1 s | headless | `packages/headless/test/perf.test.ts` (spawned CLI) |
-| text results ≲ 2k tokens default, never > 25k | ops/inspect, headless | — |
+## Performance budgets and where they are tested
+| Budget | Fixture |
+|---|---|
+| inspect outline < 50 ms | `large.ts` |
+| 200-op batch with lints < 150 ms | `large.ts` |
+| 4-view sheet at 512 px < 500 ms | `large.ts` |
+| server cold start < 1 s | `packages/headless/test/perf.test.ts` (spawned CLI) |
+| text results ≲ 2k tokens default, never > 25k | — |
 
 Measured foundation costs on the 2000-element model (this machine): parse ~50 ms (cold),
 index ~9 ms, all bounds ~16 ms, revision+serialize ~38 ms cold / ~19 ms warm, clone ~15 ms warm.
 
 Budgets measured through the headless server (SDK client, in-memory transport, real store and
-saves) are in `packages/headless/test/perf.test.ts`; the integrator's numbers are in the final report.
+saves) are in `packages/headless/test/perf.test.ts`; the perf tests print the measured numbers.

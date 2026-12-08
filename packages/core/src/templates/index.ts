@@ -1,5 +1,5 @@
 /**
- * model_create templates. Owner: foundation (small, implemented here). Each template produces a
+ * model_create templates. Small, implemented here. Each template produces a
  * ModelDoc in the exact layout Blockbench 5.x writes (format_version "5.0").
  */
 import { formatProjectKeys, newTextureRecord } from '../bbmodel/defaults.js';

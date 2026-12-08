@@ -114,7 +114,7 @@ First version. Not published to npm and no plugin release URL exists yet.
   mirror, texture, render, validate, history, live viewport update, and Ctrl+Z / Ctrl+Y undoing and
   redoing one whole MCP batch per step.
 
-### Fixed after review (see docs/DECISIONS.md, "Fixer pass")
+### Fixed after review (see docs/DECISIONS.md, "Review fixes")
 - Security: history refuses links anywhere under `.bbmcp`; exact path containment after realpath;
   bounded inflate for interlaced PNGs; bounded texture coordinates and names; desktop exports refuse
   links in the export folder and are written atomically; the desktop HTTP layer caps buffering,

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Round-trip eval (brief "Acceptance criteria"), scripted against the BUILT headless server over
+ * Round-trip eval (the acceptance criteria), scripted against the BUILT headless server over
  * real stdio with the SDK v2 client. Counts every tool call of each task:
  *   1. "Create a 16x16 Java lantern block with a texture, validate it, export it" (target <= 4 calls).
  *      The "validate" step is the edit-time lints in the model_edit result (touched nodes only);

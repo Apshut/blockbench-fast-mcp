@@ -1,6 +1,6 @@
 # texture/ — texture ops, previews, UV overlay
 
-**Owner:** texture engineer. **Status:** implemented, tested (`packages/core/test/texture`).
+**Status:** implemented, tested (`packages/core/test/texture`).
 
 ## Files
 - `ops.ts` — `applyTextureOps`, `buildTextureEditOutput`, `TextureOpsOptions`, `TextureOpsResult`
@@ -12,8 +12,8 @@
 - **Atomicity.** Ops run on `doc.clone()`; pixels of every touched texture are decoded once into a working
   `Image` cache and re-embedded (PNG data URL via `textureSourcePatch`) only after the last op succeeds.
   Any throw discards the clone; the first failing op's error carries `opIndex`.
-- **uv size.** `create` and `import_png` (new texture) set `uv_width/uv_height` to the *project resolution*
-  (brief). `resize` and `import_png replace` leave uv size untouched. `width/height` always equal the PNG size.
+- **uv size.** `create` and `import_png` (new texture) set `uv_width/uv_height` to the *project resolution*.
+  `resize` and `import_png replace` leave uv size untouched. `width/height` always equal the PNG size.
   Consequence: a 64x64 texture created in a 16x16 project covers UV space 16x16; set the project resolution
   first (model_edit) when the texture should map 1:1.
 - **Texture ids.** New textures get the lowest unused numeric `id` >= texture count (Java `#0`, `#1` variables).

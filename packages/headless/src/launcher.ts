@@ -71,7 +71,7 @@ function exeOfValue(value: string): string {
 /**
  * Executable candidates from `reg query` output: for each key whose DisplayName starts with
  * "Blockbench", the DisplayIcon (when it is Blockbench.exe), InstallLocation\Blockbench.exe and the
- * folder of the UninstallString. Custom install folders (e.g. E:\BlockBench) are found this way.
+ * folder of the UninstallString. Custom install folders (e.g. D:\Games\Blockbench) are found this way.
  */
 export function registryCandidates(regOutput: string): string[] {
   const out: string[] = [];
