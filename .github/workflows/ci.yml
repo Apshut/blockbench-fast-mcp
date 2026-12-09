@@ -12,7 +12,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        # No macOS: its runners queued 5 to 26 minutes for a 1-minute job (D-CI-NO-MACOS).
+        os: [windows-latest, ubuntu-latest]
     env:
       # blockbench-types depends on electron; only its type declarations are needed.
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
