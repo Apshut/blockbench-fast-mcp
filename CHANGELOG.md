@@ -14,6 +14,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   edited or animated (regression of 0.2.0). The depth check walked the project compiled by
   Blockbench before copying it, and followed the menus of the `Group` class; the copy now reads
   only the data, as Blockbench's own save does (D-FIX-LIVE-GROUPS).
+- **Windows: `if_revision` could miss a change made on disk, and the save then overwrote it.** The
+  model cache was checked against the file's mtime, size, inode and ctime; on Windows the ctime
+  moves by clock steps (15.6 ms by default), so a same-size replacement that keeps the mtime, made
+  in the clock step of the load, changed none of them. `model_history` revert could likewise report
+  the file already at the requested revision. The cache is now checked against the file's bytes
+  (SHA-1): every load reads the file and only the parse is reused (D-FIX-CACHE-CONTENT).
 
 ## 0.2.0 - 2026-12-09
 
