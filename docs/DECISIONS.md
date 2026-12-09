@@ -1844,12 +1844,32 @@ opens the segment containing the source time it stands for (the last one at or b
 interpolation (and bezier handles) follow that segment; the value is unchanged (`boundaryPoint`).
 Limit: on a bezier segment the opener's handles are kept as they are, not split.
 
-**D-FIX-MINOR-CACHE-IDENT — the model cache notices a same-size, same-mtime replacement.** The cache
+**D-FIX-MINOR-CACHE-IDENT — the model cache notices a same-size, same-mtime replacement (superseded
+by D-FIX-CACHE-CONTENT).** The cache
 was keyed by (mtimeMs, size) only, so D-NODE's promise that if_revision checks the file ON DISK
 failed for a same-size replacement that keeps the mtime (an mtime-preserving copy, FAT/exFAT 2 s
 timestamps): the stale cached revision matched and a save overwrote the external change. The key is
 now (mtimeMs, size, ino, ctimeMs), from the stat that was already done; a replacement changes the
 inode or the ctime even when mtime and size are equal.
+
+**D-FIX-CACHE-CONTENT — the model cache is checked against the file's bytes, not its stat
+(2026-12-09).** On Windows the (mtimeMs, size, ino, ctimeMs) key of D-FIX-MINOR-CACHE-IDENT can
+miss a replacement: a rewrite in place keeps the inode, and NTFS stamps the ctime with the system
+time, which moves by clock steps (15.6 ms by default, 1 ms or less while a program raises the timer
+resolution). Measured on a Windows 11 PC at 1 ms steps: 3,000 utimes calls in 504 ms gave 469
+distinct ctimes, and the replacement of the cache test (same size, mtime put back) left the four
+fields unchanged 272 times out of 500. A GitHub Windows runner failed that test on both attempts of
+run 48385465896 (the save with if_revision succeeded), as when the load and the replacement fall in
+one clock step: the stale cached revision matches and the save overwrites the change on disk (the
+load and the replacement take about 2 ms here). `revert` was exposed the same way
+(its "already at this revision" check read the cache). Each load now reads the file, as a cache
+miss already did, and compares the SHA-1 of its bytes with those the cached parse came from; only
+the parse is reused. The snapshot before an overwrite reuses the bytes it read. Cost measured:
+read + SHA-1 take 1.3 ms for 1 MiB and 27 ms at the 32 MiB file cap. `LoadedModel` loses `ino` and
+`ctimeMs`. Rejected: checking the bytes only in save and revert (loads stay stale for a clock
+step); documenting the limit and making the test wait one clock step (the overwrite stays
+possible). Tests: model-store-content.test.ts freezes stat, so the unchanged stat happens on every
+OS (save with ifRevision, load, revert); they failed before the change.
 
 **D-FIX-MINOR-JAVA-TEXTURE-BUDGET — Java import stops before embedding more than a file can hold.**
 Java import read every distinct texture link string, and importJava then built one base64 data URL
