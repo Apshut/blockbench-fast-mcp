@@ -1,6 +1,6 @@
 {
   "name": "@bbmcp/core",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Pure library for Blockbench MCP: bbmodel schema, document model, tool contract, op engine, renderer, converters, lints.",
   "type": "module",
   "main": "./dist/index.js",

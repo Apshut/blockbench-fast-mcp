@@ -21,7 +21,7 @@ import { McpServerController, withActivity } from './mcp.js';
 import { installUi, type PluginUi } from './ui/panel.js';
 
 export const PLUGIN_ID = 'blockbench_mcp';
-export const PLUGIN_VERSION = '0.2.0';
+export const PLUGIN_VERSION = '0.2.1';
 
 /** Everything created by onload, torn down by onunload. */
 interface Session {

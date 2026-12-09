@@ -39367,7 +39367,7 @@ function joinRel(dir, name) {
 
 // packages/headless/dist/options.js
 var NAME = "blockbench-mcp-headless";
-var VERSION = "0.2.0";
+var VERSION = "0.2.1";
 var HELP = `${NAME} ${VERSION}
 Headless MCP server (stdio) for Blockbench .bbmodel files: inspect, edit, texture, render,
 validate, convert and export models without Blockbench. Every path stays inside a --root folder.

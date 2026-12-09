@@ -1,7 +1,7 @@
 {
   "name": "blockbench-mcp",
   "displayName": "Blockbench MCP",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Build, texture, animate, render, validate and export Blockbench models (Minecraft Java blocks/items, Bedrock entities, low-poly) through a headless MCP server, with a modeling skill for good-looking results in few turns.",
   "author": { "name": "Blockbench MCP contributors" },
   "license": "MIT",

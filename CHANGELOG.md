@@ -2,7 +2,10 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/).
 
-## Unreleased
+## 0.2.1 - 2026-12-09
+
+Bug-fix release on GitHub: the Blockbench plugin file `blockbench_mcp.js` is attached to the v0.2.1
+release, and the Claude Code plugin gets the new headless server on its next update. Not on npm yet.
 
 ### Changed
 - CI runs on Windows and Ubuntu; macOS is dropped, its runners kept every run waiting up to
