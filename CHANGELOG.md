@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## Unreleased
 
+### Changed
+- CI runs on Windows and Ubuntu; macOS is dropped, its runners kept every run waiting up to
+  26 minutes (D-CI-NO-MACOS).
+
 ### Fixed
 - **Desktop: projects with groups failed on every tool** with `LIMIT_EXCEEDED: JSON is nested too
   deeply (max depth 256)`, so no Bedrock entity or generic model with bones could be inspected,

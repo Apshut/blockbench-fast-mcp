@@ -467,7 +467,7 @@ packages/
   plugin/    @bbmcp/plugin: Blockbench 5 plugin, bundled to dist/blockbench_mcp.js
 docs/        architecture, decisions, sources
 examples/    rendered eval output
-.github/     CI (Windows, macOS, Ubuntu on Node 22)
+.github/     CI (Windows, Ubuntu on Node 22)
 ```
 
 ## License

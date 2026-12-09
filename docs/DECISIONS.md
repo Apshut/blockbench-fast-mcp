@@ -2147,3 +2147,14 @@ marketplace also `npm install` and a build. Now:
   file is the documented path.
 - npm is still not used: publishing `blockbench-mcp-headless` (ready since D-IMP-NPM) needs the
   owner's npm account.
+
+## CI (2026-12-09)
+
+**D-CI-NO-MACOS — CI runs on Windows and Ubuntu only (owner's decision).** On the first four runs
+the macOS job always passed and ran in 1 to 1.5 minutes, but waited 5 to 26 minutes for a GitHub
+runner, while Windows and Ubuntu started within seconds; PR #2 was merged with its macOS job still
+queued. The matrix is now `windows-latest, ubuntu-latest`. Lost: a run on a real macOS file system
+(APFS, case-insensitive by default) and macOS Node. The case-insensitive path rules stay covered by
+the tests that force that mode on any OS (path-guard), and the macOS install paths of the launcher by
+unit tests. Departs from the original brief's "CI on Windows, macOS and Linux"
+(prompt-blockbench-mcp.md).
