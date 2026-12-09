@@ -2,11 +2,17 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/).
 
-## 0.2.0 - unreleased
+## 0.2.0 - 2026-12-09
 
-Not published yet (no npm package, no plugin release URL).
+Released on GitHub: the Claude Code plugin installs from this repository's marketplace, and the
+Blockbench plugin file `blockbench_mcp.js` is attached to the v0.2.0 release. Not on npm yet.
 
 ### Added
+- **Distribution.** A marketplace at the repository root (`.claude-plugin/marketplace.json`,
+  named `blockbench-fast-mcp`): `claude plugin marketplace add Apshut/blockbench-fast-mcp` then
+  `claude plugin install blockbench-mcp@blockbench-fast-mcp`, no clone and no build. The GitHub
+  release v0.2.0 carries `blockbench_mcp.js` for Blockbench's **Load Plugin from File** (from URL:
+  `releases/latest/download/blockbench_mcp.js`, not tested yet).
 - **Animation authoring.** New tool `animation_edit` (both modes): an atomic batch of
   `create_animation`, `update_animation`, `delete_animation`, `set_keyframes` (per bone:
   rotation, position, scale tracks; linear, catmullrom, step; Molang values), `remove_keyframes`

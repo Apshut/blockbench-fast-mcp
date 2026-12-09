@@ -1,0 +1,12 @@
+{
+  "name": "blockbench-fast-mcp",
+  "description": "Marketplace of the Blockbench MCP Claude Code plugin: a headless Blockbench MCP server plus the blockbench-modeling skill.",
+  "owner": { "name": "Blockbench MCP contributors" },
+  "plugins": [
+    {
+      "name": "blockbench-mcp",
+      "source": "./claude-plugin",
+      "description": "Headless Blockbench MCP server plus the blockbench-modeling skill."
+    }
+  ]
+}

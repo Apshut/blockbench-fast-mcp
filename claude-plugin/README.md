@@ -68,12 +68,15 @@ You can also run `/plugin marketplace add /path/to/repo/claude-plugin` inside Cl
 install from `/plugin`. Claude Code copies the plugin into its plugin cache. After you rebuild the
 bundle, update the plugin from `/plugin` so the cache gets the new files.
 
-**C. Install it from GitHub, once the repository is published.** Add a marketplace file at the
-repository root (`.claude-plugin/marketplace.json`) whose entry is
-`{"name": "blockbench-mcp", "source": "./claude-plugin"}`. Then users run
-`claude plugin marketplace add Apshut/blockbench-fast-mcp` and
-`claude plugin install blockbench-mcp@<marketplace-name>`. The bundled server is inside
-`claude-plugin/`, so it is copied with the plugin. Users do not need npm.
+**C. Install it from GitHub (no clone).** The repository root holds a marketplace named
+`blockbench-fast-mcp` (`.claude-plugin/marketplace.json`, entry `"source": "./claude-plugin"`):
+```sh
+claude plugin marketplace add Apshut/blockbench-fast-mcp
+claude plugin install blockbench-mcp@blockbench-fast-mcp
+```
+The bundled server is inside `claude-plugin/`, so it is copied with the plugin. Users need Node.js
+22.12 or newer, but no npm install and no build. When a newer version is published (its
+`plugin.json` version changes), `claude plugin update blockbench-mcp@blockbench-fast-mcp` installs it.
 
 After you install it, `claude mcp list` should show the server as connected:
 ```

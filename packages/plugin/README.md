@@ -4,7 +4,7 @@ Serves the shared tool contract (`@bbmcp/core` `TOOLS`) over MCP Streamable HTTP
 `http://127.0.0.1:37425/mcp` from inside Blockbench 5 desktop, and applies agent edits to the open
 project with the same core engines as headless, one undo step per batch.
 
-User-facing install steps, client configs and troubleshooting: see the [root README](../../README.md). Install now: Blockbench 5 desktop, **File > Plugins > Load Plugin from File**, pick `dist/blockbench_mcp.js` (Load from URL once a release URL exists). Defaults: port 37425, token required, export folder unset, edit image `thumb`, renderer Blockbench (WebGL, software fallback).
+User-facing install steps, client configs and troubleshooting: see the [root README](../../README.md). Install: download `blockbench_mcp.js` from the [latest release](https://github.com/Apshut/blockbench-fast-mcp/releases/latest) (or build `dist/blockbench_mcp.js`), then Blockbench 5 desktop, **File > Plugins > Load Plugin from File**. Load from URL with `https://github.com/Apshut/blockbench-fast-mcp/releases/latest/download/blockbench_mcp.js` is not tested yet. Defaults: port 37425, token required, export folder unset, edit image `thumb`, renderer Blockbench (WebGL, software fallback).
 
 Build: `node build.mjs` (or `npm run bundle -w @bbmcp/plugin`) → `dist/blockbench_mcp.js`, one file,
 no runtime npm. Tests: `npx vitest run packages/plugin/test`. Typecheck: `npx tsc -p packages/plugin --noEmit`

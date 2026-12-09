@@ -9,9 +9,11 @@ validate and export [Blockbench](https://www.blockbench.net/) models through
 | **Headless** | `blockbench-mcp-headless`: works on `.bbmodel` files inside a folder you choose, no Blockbench needed | stdio |
 | **Desktop** | `blockbench_mcp.js`: a Blockbench 5 plugin that works on the project open in the editor | Streamable HTTP on `127.0.0.1` |
 
-Status: version 0.2.0, not published yet (no npm package, no plugin release URL). Install from a
-clone, see below. (`npm pack` in `packages/headless` already produces a self-contained tarball:
-one bundled file, no dependencies, Node >= 22.12.) The desktop plugin was run in Blockbench 5.2.4 on Windows, including the main paths of the 0.2.0
+Status: version 0.2.0, released on GitHub: the Claude Code plugin installs from this repository
+(no clone), and the Blockbench plugin file `blockbench_mcp.js` is attached to the
+[latest release](https://github.com/Apshut/blockbench-fast-mcp/releases/latest). Not on npm yet:
+other MCP clients run the headless server from a clone (`npm pack` in `packages/headless` already
+produces a self-contained tarball: one bundled file, no dependencies, Node >= 22.12). The desktop plugin was run in Blockbench 5.2.4 on Windows, including the main paths of the 0.2.0
 WebGL renderer and animation import; several items of the
 [manual checklist](packages/plugin/MANUAL_TEST.md) (fallback modes, billboards, forced failures,
 bezier keyframes) are still to run. Animation authoring and posed renders were checked in Blockbench
@@ -51,9 +53,23 @@ The goal is few model turns from idea to a valid, good-looking model.
   results return a `revision`; pass it as `if_revision` to guard against concurrent edits.
 - **Desktop edits are undoable.** One `model_edit` call is one Ctrl+Z.
 
+## Quickstart: Claude Code plugin (1 minute)
+
+Requires Node.js 22.12 or newer (the plugin starts the bundled headless server with `node`). No
+clone, no npm install:
+
+```sh
+claude plugin marketplace add Apshut/blockbench-fast-mcp
+claude plugin install blockbench-mcp@blockbench-fast-mcp
+```
+
+Inside Claude Code, `/plugin marketplace add Apshut/blockbench-fast-mcp` then `/plugin` does the
+same. The plugin brings the headless server (models live in `<your project>/models`) and the
+`blockbench-modeling` skill; see [claude-plugin/README.md](claude-plugin/README.md).
+
 ## Quickstart: headless (2 minutes)
 
-Requires Node.js 22.12 or newer.
+For other MCP clients, or to run from source. Requires Node.js 22.12 or newer.
 
 ```sh
 # from a clone
@@ -94,14 +110,17 @@ claude mcp add --transport stdio blockbench -- npx -y blockbench-mcp-headless --
 
 > Tested once in a running Blockbench 5.2.4 on Windows: install from file, the network permission
 > prompt, the Tools > Blockbench MCP panel, a Claude Code connection, the 10 tools of 0.2.0 over HTTP (`animation_edit`, the eleventh, came later), and
-> Ctrl+Z/Ctrl+Y undoing and redoing one MCP batch per step. Install from URL is not tested yet
-> (no release URL exists). In Blockbench 5.2.4, Ctrl+J does not reload file plugins: use
+> Ctrl+Z/Ctrl+Y undoing and redoing one MCP batch per step. Install from URL is not tested yet.
+> In Blockbench 5.2.4, Ctrl+J does not reload file plugins: use
 > File > Plugins, right-click Blockbench MCP > Reload.
 
-1. Build the bundle (`npm run build`). The result is `packages/plugin/dist/blockbench_mcp.js`.
+1. Download `blockbench_mcp.js` from the
+   [latest release](https://github.com/Apshut/blockbench-fast-mcp/releases/latest). From a clone,
+   `npm run build` produces the same file at `packages/plugin/dist/blockbench_mcp.js`.
 2. In Blockbench 5 (desktop app): **File > Plugins**, then **Load Plugin from File**, and pick that file.
-   Once a release URL exists, use **Load Plugin from URL** instead (Blockbench requires an https URL;
-   none is published yet).
+   **Load Plugin from URL** with
+   `https://github.com/Apshut/blockbench-fast-mcp/releases/latest/download/blockbench_mcp.js` should
+   work too (Blockbench requires an https URL), but it is not tested yet.
 3. Blockbench asks for network permission (the plugin needs Node's `net` module to listen on
    localhost). Choose **Always allow** to avoid being asked again.
 4. Open **Tools > Blockbench MCP**. The dialog shows the URL (`http://127.0.0.1:37425/mcp` by

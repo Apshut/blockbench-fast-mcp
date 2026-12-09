@@ -2088,3 +2088,25 @@ downloaded or run in the game.
   4.7e-7).
 Not checked: a render in the running game, and the `rescale` path (the scaled matrix) numerically.
 The scripts are outside the repository (they need the game's jar and JOML, which CI does not have).
+
+## Distribution (2026-12-09)
+
+**D-DIST-GITHUB — 0.2.0 is distributed from GitHub: a root marketplace for Claude Code and a
+release asset for Blockbench.** Installing meant cloning, and for every path except the local
+marketplace also `npm install` and a build. Now:
+- `.claude-plugin/marketplace.json` at the repository root, a marketplace named
+  `blockbench-fast-mcp` listing `blockbench-mcp` with `"source": "./claude-plugin"`. Claude Code
+  fetches the repository and copies `claude-plugin/` (manifest, skill, `.mcp.json`, and the committed
+  server bundle kept fresh by D-IMP-CI-GUARDS), so users run two commands and need Node 22.12+, no
+  npm. The local marketplace inside `claude-plugin/` (`blockbench-mcp-local`) stays for
+  development. Checked with `claude plugin validate` on both manifests and a real
+  `marketplace add` + `install` from a local checkout into a throwaway `CLAUDE_CONFIG_DIR` (the
+  plugin cache received `server/blockbench-mcp-headless.mjs`); the GitHub form is checked once
+  the file is on `main`.
+- The GitHub release v0.2.0 attaches `blockbench_mcp.js` built from the tagged commit, under that
+  exact file name, so `releases/latest/download/blockbench_mcp.js` is a stable https URL for
+  Blockbench's **Load Plugin from URL**. Loading from that URL (GitHub answers with a redirect to
+  its download host) is not tested in Blockbench yet; **Load Plugin from File** with the downloaded
+  file is the documented path.
+- npm is still not used: publishing `blockbench-mcp-headless` (ready since D-IMP-NPM) needs the
+  owner's npm account.
