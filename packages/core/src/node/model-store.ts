@@ -5,7 +5,7 @@
  * folder per root (`<root>/.bbmcp/history`), and listing runs per root.
  */
 import { createHash } from 'node:crypto';
-import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readSync, type Stats } from 'node:fs';
 import { lstat, readdir, stat } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
 import type { ParseLimits } from '../bbmodel/parse.js';
@@ -39,9 +39,6 @@ export interface LoadedModel {
   revision: string;
   mtimeMs: number;
   size: number;
-  /** With ctimeMs: a same-size replacement that keeps the mtime still changes the inode or the ctime. */
-  ino: number;
-  ctimeMs: number;
 }
 
 export interface HistoryEntry {
@@ -54,7 +51,8 @@ export interface HistoryEntry {
 
 /**
  * Loads and saves models under a PathGuard. Stateless from the protocol's point of view: the cache
- * is an optimization keyed by (realpath, mtimeMs, size, ino, ctimeMs) and may be dropped at any time.
+ * is an optimization keyed by realpath and checked against the SHA-1 of the bytes on disk (every
+ * load reads the file; only the parse is reused) and may be dropped at any time.
  */
 export interface ModelStore {
   readonly guard: PathGuard;
@@ -129,12 +127,16 @@ const PNG_HEADER_B64_CHARS = 32;
 
 interface CacheEntry {
   loaded: LoadedModel;
+  /** SHA-1 of the file bytes `loaded` was parsed from (or saved as). */
+  digest: string;
 }
 
 const positive = (name: string, v: number): number => {
   if (!Number.isFinite(v) || v < 0) throw new BbmcpError('INVALID_ARGUMENT', `${name} must be a non-negative number.`);
   return Math.floor(v);
 };
+
+const digestOf = (bytes: Uint8Array): string => createHash('sha1').update(bytes).digest('hex');
 
 /** Creates a ModelStore. History lives in `<root>/.bbmcp/history/<sha1-of-rel>/<time>-<revision>.bbmodel` + index.json. */
 export function createModelStore(guard: PathGuard, opts: ModelStoreOptions = {}): ModelStore {
@@ -165,9 +167,9 @@ export function createModelStore(guard: PathGuard, opts: ModelStoreOptions = {})
       cache.delete(abs);
     }
   };
-  const cachePut = (loaded: LoadedModel): void => {
+  const cachePut = (loaded: LoadedModel, digest: string): void => {
     cacheDrop(loaded.abs);
-    cache.set(loaded.abs, { loaded });
+    cache.set(loaded.abs, { loaded, digest });
     cachedBytes += loaded.size;
     for (const key of cache.keys()) {
       if (cache.size <= MAX_CACHE_ENTRIES && cachedBytes <= MAX_CACHE_FILE_BYTES) break;
@@ -223,26 +225,31 @@ export function createModelStore(guard: PathGuard, opts: ModelStoreOptions = {})
   };
 
   // ---------------------------------------------------------------- load
-  const loadAbs = async (abs: string): Promise<LoadedModel> => {
-    const rel = guard.toRelative(abs);
-    let st;
-    try {
-      st = await stat(abs);
-    } catch (e) {
-      throw fsError(e, rel);
+  /**
+   * The model in `bytes`, just read from `abs`: the cached parse when the bytes are those it came
+   * from, else a new parse (cached). Not a stat check: on Windows the ctime only moves with the
+   * system clock, so a same-size replacement that keeps the mtime can leave every stat field as it
+   * was (D-FIX-CACHE-CONTENT).
+   */
+  const fromBytes = (abs: string, rel: string, bytes: Uint8Array, st: Stats): LoadedModel => {
+    const digest = digestOf(bytes);
+    const hit = cache.get(abs);
+    if (hit?.digest === digest) {
+      const loaded = hit.loaded.mtimeMs === st.mtimeMs ? hit.loaded : { ...hit.loaded, mtimeMs: st.mtimeMs };
+      cachePut(loaded, digest); // also refreshes recency
+      return loaded;
     }
-    const hit = cache.get(abs)?.loaded;
-    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size && hit.ino === st.ino && hit.ctimeMs === st.ctimeMs) {
-      cache.delete(abs);
-      cache.set(abs, { loaded: hit }); // refresh recency
-      return hit;
-    }
-    const { bytes, stat: read } = await readFileCapped(abs, maxFileBytes, rel);
     const doc = ModelDoc.parse(bytes, parseLimits);
     checkTextures(doc, rel);
-    const loaded: LoadedModel = { doc, abs, rel, revision: doc.revision(), mtimeMs: read.mtimeMs, size: read.size, ino: read.ino, ctimeMs: read.ctimeMs };
-    cachePut(loaded);
+    const loaded: LoadedModel = { doc, abs, rel, revision: doc.revision(), mtimeMs: st.mtimeMs, size: st.size };
+    cachePut(loaded, digest);
     return loaded;
+  };
+
+  const loadAbs = async (abs: string): Promise<LoadedModel> => {
+    const rel = guard.toRelative(abs);
+    const { bytes, stat: read } = await readFileCapped(abs, maxFileBytes, rel);
+    return fromBytes(abs, rel, bytes, read);
   };
 
   // ---------------------------------------------------------------- commit (save / write / revert)
@@ -257,10 +264,10 @@ export function createModelStore(guard: PathGuard, opts: ModelStoreOptions = {})
     }
     let revision: string;
     try {
-      revision = (await loadAbs(abs)).revision;
+      revision = fromBytes(abs, rel, current.bytes, current.stat).revision;
     } catch (e) {
       if (!(e instanceof BbmcpError)) throw e;
-      revision = createHash('sha1').update(current.bytes).digest('hex').slice(0, 12); // unparsable: keep it anyway
+      revision = digestOf(current.bytes).slice(0, 12); // unparsable: keep it anyway
     }
     const at = historyOf(abs);
     await at.history.add(at.key, current.bytes, revision, summary);
@@ -308,7 +315,7 @@ export function createModelStore(guard: PathGuard, opts: ModelStoreOptions = {})
         if (existing) await snapshotCurrent(abs, rel, saveOpts.summary ? `Before ${saveOpts.summary}` : undefined);
         await writeFileAtomic(abs, bytes, rel);
         const st = await stat(abs);
-        cachePut({ doc, abs, rel, revision, mtimeMs: st.mtimeMs, size: st.size, ino: st.ino, ctimeMs: st.ctimeMs });
+        cachePut({ doc, abs, rel, revision, mtimeMs: st.mtimeMs, size: st.size }, digestOf(bytes));
         return { revision, rel, bytes: bytes.length };
       });
     },
@@ -492,7 +499,7 @@ export function createModelStore(guard: PathGuard, opts: ModelStoreOptions = {})
         await writeFileAtomic(abs, found.bytes, rel);
         const st = await stat(abs);
         const restored = doc.revision();
-        cachePut({ doc, abs, rel, revision: restored, mtimeMs: st.mtimeMs, size: st.size, ino: st.ino, ctimeMs: st.ctimeMs });
+        cachePut({ doc, abs, rel, revision: restored, mtimeMs: st.mtimeMs, size: st.size }, digestOf(found.bytes));
         return { revision: restored, revertedFrom };
       });
     },

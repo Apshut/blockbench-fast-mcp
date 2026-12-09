@@ -38041,6 +38041,7 @@ var positive = (name, v) => {
     throw new BbmcpError("INVALID_ARGUMENT", `${name} must be a non-negative number.`);
   return Math.floor(v);
 };
+var digestOf = (bytes) => createHash2("sha1").update(bytes).digest("hex");
 function createModelStore(guard, opts = {}) {
   const maxFileBytes = positive("maxFileBytes", opts.maxFileBytes ?? 32 * MIB);
   const maxTextureSize = positive("maxTextureSize", opts.maxTextureSize ?? 4096);
@@ -38064,9 +38065,9 @@ function createModelStore(guard, opts = {}) {
       cache.delete(abs);
     }
   };
-  const cachePut = (loaded) => {
+  const cachePut = (loaded, digest) => {
     cacheDrop(loaded.abs);
-    cache.set(loaded.abs, { loaded });
+    cache.set(loaded.abs, { loaded, digest });
     cachedBytes += loaded.size;
     for (const key of cache.keys()) {
       if (cache.size <= MAX_CACHE_ENTRIES && cachedBytes <= MAX_CACHE_FILE_BYTES)
@@ -38120,26 +38121,24 @@ function createModelStore(guard, opts = {}) {
       });
     }
   };
-  const loadAbs = async (abs) => {
-    const rel = guard.toRelative(abs);
-    let st;
-    try {
-      st = await stat3(abs);
-    } catch (e) {
-      throw fsError(e, rel);
+  const fromBytes = (abs, rel, bytes, st) => {
+    const digest = digestOf(bytes);
+    const hit = cache.get(abs);
+    if (hit?.digest === digest) {
+      const loaded2 = hit.loaded.mtimeMs === st.mtimeMs ? hit.loaded : { ...hit.loaded, mtimeMs: st.mtimeMs };
+      cachePut(loaded2, digest);
+      return loaded2;
     }
-    const hit = cache.get(abs)?.loaded;
-    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size && hit.ino === st.ino && hit.ctimeMs === st.ctimeMs) {
-      cache.delete(abs);
-      cache.set(abs, { loaded: hit });
-      return hit;
-    }
-    const { bytes, stat: read } = await readFileCapped(abs, maxFileBytes, rel);
     const doc = ModelDoc.parse(bytes, parseLimits);
     checkTextures2(doc, rel);
-    const loaded = { doc, abs, rel, revision: doc.revision(), mtimeMs: read.mtimeMs, size: read.size, ino: read.ino, ctimeMs: read.ctimeMs };
-    cachePut(loaded);
+    const loaded = { doc, abs, rel, revision: doc.revision(), mtimeMs: st.mtimeMs, size: st.size };
+    cachePut(loaded, digest);
     return loaded;
+  };
+  const loadAbs = async (abs) => {
+    const rel = guard.toRelative(abs);
+    const { bytes, stat: read } = await readFileCapped(abs, maxFileBytes, rel);
+    return fromBytes(abs, rel, bytes, read);
   };
   const snapshotCurrent = async (abs, rel, summary) => {
     let current;
@@ -38152,11 +38151,11 @@ function createModelStore(guard, opts = {}) {
     }
     let revision;
     try {
-      revision = (await loadAbs(abs)).revision;
+      revision = fromBytes(abs, rel, current.bytes, current.stat).revision;
     } catch (e) {
       if (!(e instanceof BbmcpError))
         throw e;
-      revision = createHash2("sha1").update(current.bytes).digest("hex").slice(0, 12);
+      revision = digestOf(current.bytes).slice(0, 12);
     }
     const at = historyOf(abs);
     await at.history.add(at.key, current.bytes, revision, summary);
@@ -38202,7 +38201,7 @@ function createModelStore(guard, opts = {}) {
           await snapshotCurrent(abs, rel, saveOpts.summary ? `Before ${saveOpts.summary}` : void 0);
         await writeFileAtomic(abs, bytes, rel);
         const st = await stat3(abs);
-        cachePut({ doc, abs, rel, revision, mtimeMs: st.mtimeMs, size: st.size, ino: st.ino, ctimeMs: st.ctimeMs });
+        cachePut({ doc, abs, rel, revision, mtimeMs: st.mtimeMs, size: st.size }, digestOf(bytes));
         return { revision, rel, bytes: bytes.length };
       });
     },
@@ -38382,7 +38381,7 @@ function createModelStore(guard, opts = {}) {
         await writeFileAtomic(abs, found.bytes, rel);
         const st = await stat3(abs);
         const restored = doc.revision();
-        cachePut({ doc, abs, rel, revision: restored, mtimeMs: st.mtimeMs, size: st.size, ino: st.ino, ctimeMs: st.ctimeMs });
+        cachePut({ doc, abs, rel, revision: restored, mtimeMs: st.mtimeMs, size: st.size }, digestOf(found.bytes));
         return { revision: restored, revertedFrom };
       });
     },
