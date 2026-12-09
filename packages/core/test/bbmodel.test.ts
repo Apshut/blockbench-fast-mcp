@@ -225,6 +225,20 @@ describe('parse repairs and limits (minor)', () => {
       expect((e as BbmcpError).code).toBe('LIMIT_EXCEEDED');
     }
   });
+
+  it('copies an object as JSON does: enumerable prototype fields that loop (a compiled Blockbench Group) are not data', () => {
+    // Blockbench's Group.getSaveCopy returns a Group instance; Group.prototype.menu and .buttons are
+    // enumerable (assigned, not declared), and the menu's actions refer back to it.
+    class SavedGroup {}
+    const menu: Record<string, unknown> = {};
+    menu.structure = [{ menus: [menu] }];
+    Object.assign(SavedGroup.prototype, { menu, buttons: [{ menu }] });
+    const group = Object.assign(new SavedGroup(), { uuid: 'g1', name: 'bone', origin: [0, 0, 0], children: [] });
+    const m = { ...base(), groups: [group], outliner: [{ uuid: 'g1', isOpen: false, children: ['e1'] }] };
+    const { model } = parseBbmodel(m);
+    expect(model.groups.map((g) => g.name)).toEqual(['bone']);
+    expect(model.groups[0]).not.toHaveProperty('menu');
+  });
 });
 
 describe('serializer fast path (perf)', () => {

@@ -81,10 +81,20 @@ export function parseBbmodel(
       throw new BbmcpError('PARSE_ERROR', `Not valid JSON: ${(e as Error).message}`);
     }
   } else {
-    // Deep copy (plain JSON semantics, faster than structuredClone for large models).
-    // Depth first: JSON.stringify recurses and throws a raw RangeError on very deep objects.
-    checkJsonDepth(input, lim.maxDepth);
-    raw = input === undefined ? undefined : JSON.parse(JSON.stringify(input));
+    // Deep copy (plain JSON semantics, faster than structuredClone for large models). The input is
+    // walked by JSON.stringify only: a project compiled by Blockbench holds class instances (a saved
+    // Group is a Group, whose prototype has enumerable menus that loop) and only their own keys are data.
+    let text: string | undefined;
+    try {
+      text = JSON.stringify(input);
+    } catch (e) {
+      // JSON.stringify recurses: a very deep object overflows the stack, a huge one the max string length.
+      if (e instanceof RangeError) {
+        throw new BbmcpError('LIMIT_EXCEEDED', `Model is nested too deeply or too large to copy (${e.message}).`);
+      }
+      throw e;
+    }
+    raw = text === undefined ? undefined : JSON.parse(text);
   }
 
   checkJsonDepth(raw, lim.maxDepth);

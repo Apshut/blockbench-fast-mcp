@@ -2,6 +2,15 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## Unreleased
+
+### Fixed
+- **Desktop: projects with groups failed on every tool** with `LIMIT_EXCEEDED: JSON is nested too
+  deeply (max depth 256)`, so no Bedrock entity or generic model with bones could be inspected,
+  edited or animated (regression of 0.2.0). The depth check walked the project compiled by
+  Blockbench before copying it, and followed the menus of the `Group` class; the copy now reads
+  only the data, as Blockbench's own save does (D-FIX-LIVE-GROUPS).
+
 ## 0.2.0 - 2026-12-09
 
 Released on GitHub: the Claude Code plugin installs from this repository's marketplace, and the
