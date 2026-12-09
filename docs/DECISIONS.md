@@ -1700,6 +1700,23 @@ INTERNAL). The iterative depth check (max 256), now exported as `checkJsonDepth`
 copy in `parseBbmodel` and at the start of `importJava`, giving LIMIT_EXCEEDED. The Bedrock importer
 copies no unknown data and was not affected.
 
+**D-FIX-LIVE-GROUPS — a project compiled by Blockbench is copied by JSON.stringify alone
+(2026-12-09).** D-FIX-MINOR-DEEP-OBJECT ran `checkJsonDepth` on the object handed to
+`parseBbmodel` before copying it. The desktop plugin hands it `Codecs.project.compile({raw: true})`,
+whose saved groups are `Group` instances (`Group.getSaveCopy` → `getChildlessCopy` →
+`new Group(...)`, js/outliner/types/group.js), and `Group.prototype.menu` and `.buttons` are
+enumerable fields (assigned, not declared) whose menus and actions refer to each other.
+`checkJsonDepth` walks with `for...in`, which also visits prototype fields, so it went round that
+loop and reported "JSON is nested too deeply (max depth 256)" for every desktop project with a
+group: every bone-rigged `bedrock` or `free` project failed on all tools (`model_create`
+bedrock_entity created its project, then failed compiling it). JSON.stringify reads own keys only,
+as Blockbench does when it saves. Object input is now walked by JSON.stringify alone; a RangeError it
+throws (stack overflow on a very deep object, or a string past the maximum length) becomes
+LIMIT_EXCEEDED, and `checkJsonDepth` runs on the plain copy as before. Rejected: raising the limit
+(the loop is endless), and walking own keys in `checkJsonDepth` (it would have to copy
+JSON.stringify's rules, `toJSON` included, to be exact). Tests: a parse of an object holding such a
+group, and the desktop end-to-end test, whose fake codec now compiles groups as Blockbench does.
+
 **D-FIX-MINOR-MOVE-DEDUP — `update.move` moves a node once.** With a target list holding a group and
 one of its descendants, for example `["body", "body/head"]` with `move [0, 4, 0]`, head moved by 8.
 A target that has a group ancestor in the same target set no longer moves on its own, because the

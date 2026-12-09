@@ -2279,8 +2279,16 @@ function parseBbmodel(input, limits = {}) {
       throw new BbmcpError("PARSE_ERROR", `Not valid JSON: ${e.message}`);
     }
   } else {
-    checkJsonDepth(input, lim.maxDepth);
-    raw = input === void 0 ? void 0 : JSON.parse(JSON.stringify(input));
+    let text;
+    try {
+      text = JSON.stringify(input);
+    } catch (e) {
+      if (e instanceof RangeError) {
+        throw new BbmcpError("LIMIT_EXCEEDED", `Model is nested too deeply or too large to copy (${e.message}).`);
+      }
+      throw e;
+    }
+    raw = text === void 0 ? void 0 : JSON.parse(text);
   }
   checkJsonDepth(raw, lim.maxDepth);
   if (!isObject(raw) || !isObject(raw.meta)) {

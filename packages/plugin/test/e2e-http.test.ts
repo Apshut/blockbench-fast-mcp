@@ -30,6 +30,16 @@ function saved(obj: object): Data {
   return out;
 }
 
+/**
+ * Blockbench's `Group.getSaveCopy` returns a `Group` instance, not a plain object, and
+ * `Group.prototype.menu` / `.buttons` are enumerable fields (assigned, js/outliner/types/group.js)
+ * whose actions refer back to the menu: only JSON's own-key view of a saved group is data.
+ */
+class SavedGroup {}
+const groupMenu: Data = {};
+groupMenu['structure'] = [{ menus: [groupMenu] }];
+Object.assign(SavedGroup.prototype, { menu: groupMenu, buttons: [{ menu: groupMenu }] });
+
 /** What `Codecs.project.compile({raw: true})` returns, built from the fake live state. */
 function compileFake(world: FakeWorld, meta: { format: string; boxUv: boolean; resolution: { width: number; height: number }; name: string }): Data {
   const bb = world.bb as unknown as { Texture: { all: Array<{ uuid: string }> }; Group: { all: LiveNode[] }; Outliner: { elements: LiveNode[] } };
@@ -43,7 +53,7 @@ function compileFake(world: FakeWorld, meta: { format: string; boxUv: boolean; r
     }
     return d;
   });
-  const groups = bb.Group.all.map((g) => ({ ...saved(g), children: [] }));
+  const groups = bb.Group.all.map((g) => Object.assign(new SavedGroup(), saved(g), { children: [] }));
   const outline = (list: LiveNode[]): unknown[] =>
     list.map((n) => (n.children ? { uuid: n.uuid, isOpen: false, children: outline(n.children) } : n.uuid));
   return {
