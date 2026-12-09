@@ -1,6 +1,6 @@
 {
   "name": "blockbench-mcp-headless",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Headless stdio MCP server for Blockbench .bbmodel files: inspect, edit, texture, validate, convert and render models without Blockbench.",
   "type": "module",
   "bin": {
@@ -20,7 +20,7 @@
     "prepack": "node scripts/prepack.mjs"
   },
   "devDependencies": {
-    "@bbmcp/core": "0.2.0",
+    "@bbmcp/core": "0.2.1",
     "@modelcontextprotocol/client": "^2.4.0",
     "@modelcontextprotocol/server": "^2.4.0",
     "zod": "^4.6.7"

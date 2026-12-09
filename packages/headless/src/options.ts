@@ -3,7 +3,7 @@
  * options or a usage error; the CLI prints `HELP` for --help.
  */
 export const NAME = 'blockbench-mcp-headless';
-export const VERSION = '0.2.0';
+export const VERSION = '0.2.1';
 
 export type RenderDefault = 'none' | 'thumb' | 'sheet';
 

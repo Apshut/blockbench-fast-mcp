@@ -9,7 +9,7 @@ validate and export [Blockbench](https://www.blockbench.net/) models through
 | **Headless** | `blockbench-mcp-headless`: works on `.bbmodel` files inside a folder you choose, no Blockbench needed | stdio |
 | **Desktop** | `blockbench_mcp.js`: a Blockbench 5 plugin that works on the project open in the editor | Streamable HTTP on `127.0.0.1` |
 
-Status: version 0.2.0, released on GitHub: the Claude Code plugin installs from this repository
+Status: version 0.2.1, released on GitHub: the Claude Code plugin installs from this repository
 (no clone), and the Blockbench plugin file `blockbench_mcp.js` is attached to the
 [latest release](https://github.com/Apshut/blockbench-fast-mcp/releases/latest). Not on npm yet:
 other MCP clients run the headless server from a clone (`npm pack` in `packages/headless` already
